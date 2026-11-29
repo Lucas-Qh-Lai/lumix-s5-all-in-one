@@ -1,0 +1,59 @@
+{
+  "hardware_tested": false,
+  "containers": {
+    "S5___V30_stock_ecdsa.bin": {
+      "size": 90238464,
+      "unchanged_partitions": 24,
+      "changed_partitions": [
+        [
+          3,
+          "program",
+          16674816
+        ],
+        [
+          7,
+          "postboot3",
+          8257536
+        ],
+        [
+          20,
+          "osdover",
+          10485760
+        ]
+      ]
+    },
+    "S5___V30.bin": {
+      "size": 90238464,
+      "unchanged_partitions": 24,
+      "changed_partitions": [
+        [
+          3,
+          "program",
+          16674816
+        ],
+        [
+          7,
+          "postboot3",
+          8257536
+        ],
+        [
+          20,
+          "osdover",
+          10485760
+        ]
+      ]
+    }
+  },
+  "checks": [
+    "27-entry AES-5 container audit passed for both stock_ecdsa and permanent_ecdsa (24/27 stock)",
+    "Fault tolerance passed: missing_s5_mod (load_err=1)",
+    "Fault tolerance passed: bad_magic_header (load_err=2)",
+    "Fault tolerance passed: corrupted_crc_payload (load_err=3)",
+    "Fault tolerance passed: wrong_abi_version (load_err=2)",
+    "All 8 runtime modules active simultaneously with zero RAM/hook collision",
+    "Saved 80B S5_CC.CFG v4 with all modules enabled",
+    "Direct-YCbCr JPEG baker (pb3_stub + hook.c) executed cleanly while all modules active",
+    "Cold-boot auto-restored ALL 8 modules cleanly from S5_CC.CFG (mod_err_flags=0)",
+    "Reset-All rolled back ALL firmware hooks, tables, caves & MBG3 100% bit-exact to stock"
+  ]
+}

@@ -3,17 +3,18 @@ MIT License
 Copyright (c) 2026 Lumix S5 All-in-One Community Integration Contributors
 
 Upstream credits & acknowledgements (open-source community reverse engineering,
-firmware modules, and tooling integrated in this repository):
-- lumimod/lumix-s5 (https://github.com/lumimod/lumix-s5)
-- lumimod/S5UpdateBypass (https://github.com/lumimod/S5UpdateBypass)
-- lumimod/Lumix_Tool (https://github.com/lumimod/Lumix_Tool)
-- lumimod/S5-reverse-engineering-core (https://github.com/lumimod/S5-reverse-engineering-core)
-- lumimod/s5-emulator (https://github.com/lumimod/s5-emulator)
-- lumimod/s5-unlocker (https://github.com/lumimod/s5-unlocker)
+firmware modules, and tooling integrated in this repository — all URLs verified):
+- LumiMod/lumix-s5-v29-firmware (https://github.com/LumiMod/lumix-s5-v29-firmware)
+- LumiMod/s5-update-bypass (https://github.com/LumiMod/s5-update-bypass)
+- LumiMod/Lumix_Tool (https://github.com/LumiMod/Lumix_Tool)
+- LumiMod/s5-emulator (https://github.com/LumiMod/s5-emulator)
+- williamwu1234/S5-reverse-engineering-core (https://github.com/williamwu1234/S5-reverse-engineering-core)
+- rileydeacon/s5-unlocker (https://github.com/rileydeacon/s5-unlocker) [Cinema Mode: John Druzbik]
 - huaimin233/DC-S5-Flash-Delay-Fix (https://github.com/huaimin233/DC-S5-Flash-Delay-Fix)
 - huaimin233/Panasonic-S5-flash-with-real-time-preview- (https://github.com/huaimin233/Panasonic-S5-flash-with-real-time-preview-)
 - huaimin233/S5-Custom-Menu-Background (https://github.com/huaimin233/S5-Custom-Menu-Background)
-- lumimod/panasonic-aes5 (https://github.com/lumimod/panasonic-aes5)
+- yis2014/Lumix_S5 (https://github.com/yis2014/Lumix_S5)
+- Siegfried82/s5-qemu-research (https://github.com/Siegfried82/s5-qemu-research)
 
 Note: Upstream repositories vary in licensing terms; third-party modules under
 `third_party/` retain their respective original notices and attributions.

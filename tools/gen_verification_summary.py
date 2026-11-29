@@ -43,6 +43,7 @@ def main() -> None:
     video = load_json("video_qemu_report.json")
     cc = load_json("control_center_qemu_report.json")
     mbg = load_json("menu_bg_qemu_report.json")
+    coex = load_json("coexistence_qemu_report.json")
     ttl = load_json("ttl_unicorn_report.json")
     fn2 = load_json("fn2_unicorn_report.json")
 
@@ -97,6 +98,11 @@ def main() -> None:
                 "checks": len(mbg["checks"]),
                 "menu_bg_bytes": mbg["menu_bg_bytes"],
                 "hardware_tested": bool(mbg.get("hardware_tested", False)),
+            },
+            "coexistence_qemu": {
+                "passed": len(coex["checks"]) == 10,
+                "checks": len(coex["checks"]),
+                "hardware_tested": bool(coex.get("hardware_tested", False)),
             },
             "ttl_flash120_unicorn": {
                 "passed": ttl["summary"]["failed"] == 0,

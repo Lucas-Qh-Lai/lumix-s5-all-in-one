@@ -58,6 +58,11 @@
       "menu_bg_bytes": 10544,
       "hardware_tested": false
     },
+    "coexistence_qemu": {
+      "passed": true,
+      "checks": 10,
+      "hardware_tested": false
+    },
     "ttl_flash120_unicorn": {
       "passed": true,
       "passed_count": 20,
