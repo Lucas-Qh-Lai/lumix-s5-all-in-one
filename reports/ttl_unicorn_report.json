@@ -1,0 +1,121 @@
+{
+  "program": "build/permanent_ecdsa/03_program.bin",
+  "s5_mod": "dist/S5_MOD.BIN",
+  "checks": [
+    {
+      "name": "mod_ttl_set(SAFE_SINGLE)",
+      "pass": true
+    },
+    {
+      "name": "mod_ttl_set(STOCK_OPT)",
+      "pass": true
+    },
+    {
+      "name": "adaptive:indoor_high_sv_t3",
+      "tier": 3,
+      "pf": 135,
+      "skip_ae": 1,
+      "pass": true
+    },
+    {
+      "name": "adaptive:indoor_mid_sv_t2",
+      "tier": 2,
+      "pf": 192,
+      "skip_ae": 1,
+      "pass": true
+    },
+    {
+      "name": "adaptive:indoor_low_sv_t1",
+      "tier": 1,
+      "pf": 271,
+      "skip_ae": 1,
+      "pass": true
+    },
+    {
+      "name": "adaptive:bright_6zone_fb_192",
+      "tier": 0,
+      "pf": 192,
+      "skip_ae": 0,
+      "pass": true
+    },
+    {
+      "name": "adaptive:macro_0.15m_close_fb_135",
+      "tier": 5,
+      "pf": 135,
+      "skip_ae": 0,
+      "pass": true
+    },
+    {
+      "name": "adaptive:bounce_90deg_0.2m_t1",
+      "tier": 1,
+      "pf": 271,
+      "skip_ae": 1,
+      "pass": true
+    },
+    {
+      "name": "adaptive:shot4_amb41k_fb135",
+      "tier": 5,
+      "pf": 135,
+      "skip_ae": 0,
+      "pass": true
+    },
+    {
+      "name": "adaptive:out6_shot5_fb135",
+      "tier": 4,
+      "pf": 135,
+      "skip_ae": 0,
+      "pass": true
+    },
+    {
+      "name": "adaptive:compat_no_bounce_0.2m",
+      "tier": 2,
+      "pf": 192,
+      "skip_ae": 1,
+      "pass": true
+    },
+    {
+      "name": "adaptive:ae_valid0_unstable_fb192",
+      "tier": 4,
+      "pf": 192,
+      "skip_ae": 0,
+      "pass": true
+    },
+    {
+      "name": "mod_ttl_set(OFF)_rollback",
+      "pass": true
+    },
+    {
+      "name": "flash120:m1_cmd0x0106_expEVF120",
+      "pass": true
+    },
+    {
+      "name": "flash120:m1_cmd0x0004_expSTOCK",
+      "pass": true
+    },
+    {
+      "name": "flash120:m1_cmd0x0106_expEVF120",
+      "pass": true
+    },
+    {
+      "name": "flash120:m1_cmd0x0106_expEVF120",
+      "pass": true
+    },
+    {
+      "name": "flash120:m1_cmd0x0106_expEVF120",
+      "pass": true
+    },
+    {
+      "name": "flash120:m2_cmd0x0106_expDFD120",
+      "pass": true
+    },
+    {
+      "name": "mod_flash120_set(OFF)_rollback",
+      "pass": true
+    }
+  ],
+  "summary": {
+    "total": 20,
+    "passed": 20,
+    "failed": 0
+  }
+}

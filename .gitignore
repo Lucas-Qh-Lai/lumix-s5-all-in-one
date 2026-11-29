@@ -1,0 +1,20 @@
+# Local working artifacts, official firmware & decrypted partitions (never commit)
+work/
+build/
+build_*/
+dist/*.bin
+dist/*.BIN
+dist/*.zip
+dist/MENU_BG.BIN
+tools/panasonic-aes5
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.o
+*.elf
+*.tmp
+.DS_Store
+
+# Workspace source prompt
+lumix-s5-all-in-one-firmware-dev-prompt.md

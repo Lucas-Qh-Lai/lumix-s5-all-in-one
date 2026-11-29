@@ -1,0 +1,60 @@
+{
+  "hardware_tested": false,
+  "checks": [
+    "Boot physical key loads S5_MOD.BIN and activates default video_unlock + pblut_fix",
+    "4 pointers + unlimited timer + Live HDMI + playback double-LUT fix verified in RAM",
+    "NTSC (40) & PAL (24) top-of-menu tables, 17+11 stock preservation, and LIVE_UI_BASE refresh verified",
+    "Native firmware QID validator (0x064629B2) & mode converter (0x06825296) passed for all 4 modes",
+    "Control Center toggle OFF restores all 4 pointers, timer, Live HDMI, and LIVE_UI_BASE to 100% stock"
+  ],
+  "native_qid_results": [
+    {
+      "qid": "0xed",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2a9"
+    },
+    {
+      "qid": "0x80ed",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2a9"
+    },
+    {
+      "qid": "0xf4",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2ac"
+    },
+    {
+      "qid": "0x80f4",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2ac"
+    },
+    {
+      "qid": "0xf1",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2ad"
+    },
+    {
+      "qid": "0x80f1",
+      "region": "NTSC",
+      "valid": 1,
+      "recording_mode": "0x2ad"
+    },
+    {
+      "qid": "0xf3",
+      "region": "PAL",
+      "valid": 1,
+      "recording_mode": "0x2ac"
+    },
+    {
+      "qid": "0x80f3",
+      "region": "PAL",
+      "valid": 1,
+      "recording_mode": "0x2ac"
+    }
+  ]
+}

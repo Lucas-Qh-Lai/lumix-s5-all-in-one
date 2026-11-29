@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "official_container_sha256": "b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1",
+  "official_program_sha256": "fc496d62a91f6e9b1b84807183bb805bc546c9105d2938546b58a66ad9d132fe",
+  "program_base": "0x06280000",
+  "scope": "Pinned loader components and audited early-startup/recovery/update regions, including shared validation. This list is not proof of exhaustive indirect-call coverage or hardware recovery.",
+  "loader_components": [
+    {
+      "index": 0,
+      "name": "loader1",
+      "size": 4096,
+      "sha256": "e009d688fb152a70d90fb4df88705b29f441e3dc50c57e4ea1fddf1a49c19d32"
+    },
+    {
+      "index": 1,
+      "name": "loader2",
+      "size": 38912,
+      "sha256": "4a925f2e019310a9a8f2029df652cc7a5e93be5fb8ee4b6b29c6c6d3805cea85"
+    },
+    {
+      "index": 2,
+      "name": "loader3",
+      "size": 49152,
+      "sha256": "67d44d7c2bb2091b7a56ca5118345e0ee604e6b2c6c31769cd6de06ae752d838"
+    }
+  ],
+  "program_regions": [
+    {
+      "name": "program before first existing patch",
+      "start": "0x6280000",
+      "end_exclusive": "0x64759be",
+      "sha256": "94f1973b0a6fd9ab58adaf746d5dd24254e466b82848ac2e33f1cb9979921da3"
+    },
+    {
+      "name": "early boot gate",
+      "start": "0x63c8be2",
+      "end_exclusive": "0x63c8c6c",
+      "sha256": "bd364a15ae6ffbde673149a9476ef98d14c71ebf2cc00a8f4e1f276e9bcdd285"
+    },
+    {
+      "name": "channel4 predicate",
+      "start": "0x65451f2",
+      "end_exclusive": "0x6545224",
+      "sha256": "7c13b5bb2a5d9b2475691cc18d67e79c71b542b00c31686ae554ecd166801c32"
+    },
+    {
+      "name": "channel4 progress, updater entry and paths",
+      "start": "0x63ca778",
+      "end_exclusive": "0x63ca95c",
+      "sha256": "5e814c5f661067b3301cfb97657795ffb1e0988915f1f9a3efcfe6c1c36cb557"
+    },
+    {
+      "name": "updater coordinator",
+      "start": "0x686749e",
+      "end_exclusive": "0x6867b4e",
+      "sha256": "403193e145e6c050785add1882dae7b5b3b541782c4d310a2491df7a3b480934"
+    },
+    {
+      "name": "header validation",
+      "start": "0x6867cc4",
+      "end_exclusive": "0x6867d5a",
+      "sha256": "bb8bcc7dc6d5e429498e150759f4967db94da19e9ea6f070dda401dff920835f"
+    },
+    {
+      "name": "package parser and dispatch",
+      "start": "0x68c697c",
+      "end_exclusive": "0x68c734c",
+      "sha256": "3e47dda39560ed81a801e614be80e38938a33587abd8c2a70fdc3f0ae5c15cbd"
+    },
+    {
+      "name": "loader write wrapper",
+      "start": "0x6860a52",
+      "end_exclusive": "0x6860a90",
+      "sha256": "d4065cef8cafe319a6ca472275d17fc4e7cf84f672f1056940f20e82292abc12"
+    },
+    {
+      "name": "loader write loop and literal pools",
+      "start": "0x6407758",
+      "end_exclusive": "0x6407824",
+      "sha256": "19678e82f3becc9c813c51127273e84add24b3c51123937e0e98c884d9948085"
+    },
+    {
+      "name": "file close/read wrappers",
+      "start": "0x685c660",
+      "end_exclusive": "0x685c850",
+      "sha256": "7d348abc487f7b050a532d89d65f4d94bf6e351871e0aacc364a651092cb4543"
+    },
+    {
+      "name": "menu update caller",
+      "start": "0x681e84e",
+      "end_exclusive": "0x681e90a",
+      "sha256": "6a9bd10de2dcd55c5b57e644344ef281ed66c324b01d2b483f9e82f1a0d9ffb2"
+    },
+    {
+      "name": "loader interface",
+      "start": "0x6860964",
+      "end_exclusive": "0x6860a90",
+      "sha256": "e883f4f52757e7f45e51bb2ad8389cfcaf5e6f28b8a3522479121225b0b77d7f"
+    },
+    {
+      "name": "NAND command dispatch",
+      "start": "0x64061fa",
+      "end_exclusive": "0x6406330",
+      "sha256": "90127f91dd6661a284f3d1c7e0a42cf43a9d75f198cf1948f93b1c51622e40c0"
+    },
+    {
+      "name": "NAND loader modes",
+      "start": "0x6412382",
+      "end_exclusive": "0x64125cc",
+      "sha256": "b44cc4d44524b2f17cee7419aa9aa457af87bb365d468e863ec875dee2326910"
+    },
+    {
+      "name": "erase and initial program path",
+      "start": "0x64117a0",
+      "end_exclusive": "0x64119b0",
+      "sha256": "fd8cc8e72bd59863e81ea8a3014626f06c04e386c5445ce6861de03e07633b47"
+    }
+  ]
+}

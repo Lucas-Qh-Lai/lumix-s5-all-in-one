@@ -1,0 +1,202 @@
+#ifndef MOD_TTL_FLASH_C
+#define MOD_TTL_FLASH_C
+
+#include <stdint.h>
+#include "mod_mem.h"
+#include "payloads_embed.h"
+
+/* TTL Flash Shutter-Lag Optimizer & Auto-120fps (FLASH120)
+ * Ported from huaimin233/DC-S5-Flash-Delay-Fix (ADAPTIVE v4.5):
+ * - Modes: 0=Stock OFF, 1=ADAPTIVE v4.5 (~19-35ms), 2=SAFE-SINGLE (~45-59ms), 3=STOCK-OPT (~80-95ms)
+ * - compat_no_bounce: 1 sets bounce_report=0 (for legacy/3rd-party triggers without bounce reporting)
+ * - flash120_mode: 0=OFF (60fps), 1=EVF120, 2=DFD120 (3-step 00e0 tear-free hook @ 0x86805A5E)
+ * - IMPORTANT SAFETY NOTICE: Disable (set mode=0) when shooting HSS (High-Speed Sync) to avoid overexposure!
+ */
+
+#define TTL_STUB_VA         0x86378000u
+#define TTL_FLASH120_VA     0x86378400u
+#define TTL_ADAPTIVE_VA     0x86378500u
+
+#define TTL_ADAPTIVE_GET_PF     (TTL_ADAPTIVE_VA + 0x000u)
+#define TTL_ADAPTIVE_AE_READY   (TTL_ADAPTIVE_VA + 0x008u)
+#define TTL_ADAPTIVE_O6_COMMIT  (TTL_ADAPTIVE_VA + 0x054u)
+#define TTL_ADAPTIVE_O6_ENTRY   (TTL_ADAPTIVE_VA + 0x060u)
+#define TTL_ADAPTIVE_DECIDE     (TTL_ADAPTIVE_VA + 0x07Cu)
+#define TTL_ADAPTIVE_STATE      (TTL_ADAPTIVE_VA + 0x1E0u)
+
+#define TTL_FLASH120_HOOK_VA    0x86805A5Eu
+#define TTL_TBL0_VA             0x86FAF7F8u
+#define TTL_TBL18_VA            0x86FAF8E8u
+
+#define TTL_MODE_OFF         0u
+#define TTL_MODE_ADAPTIVE    1u
+#define TTL_MODE_SAFE_SINGLE 2u
+#define TTL_MODE_STOCK_OPT   3u
+
+#define F120_MODE_OFF        0u
+#define F120_MODE_EVF120     1u
+#define F120_MODE_DFD120     2u
+
+static uint32_t ttl_movw_r0(uint16_t imm) {
+    uint32_t imm4 = (imm >> 12) & 0xFu;
+    uint32_t i = (imm >> 11) & 1u;
+    uint32_t imm3 = (imm >> 8) & 0x7u;
+    uint32_t imm8 = imm & 0xFFu;
+    uint32_t hw1 = 0xF240u | (i << 10) | imm4;
+    uint32_t hw2 = (imm3 << 12) | imm8;
+    return hw1 | (hw2 << 16);
+}
+
+static int ttl_is_movw_r0(uint32_t insn) {
+    uint16_t hw1 = (uint16_t)(insn & 0xFFFFu);
+    uint16_t hw2 = (uint16_t)(insn >> 16);
+    return ((hw1 & 0xFBF0u) == 0xF240u) && ((hw2 & 0x8F00u) == 0x0000u);
+}
+
+static int ttl_guards_ok(void) {
+    uint16_t c_034 = mod_read_u16(0x064C9034u);
+    uint16_t c_080 = mod_read_u16(0x064C9080u);
+    uint16_t c_0c8 = mod_read_u16(0x064C90C8u);
+    uint32_t c_0ca = mod_read_u32(0x064C90CAu);
+    uint16_t c_0ee = mod_read_u16(0x064C90EEu);
+    uint32_t c_23e = mod_read_u32(0x064C923Eu);
+    uint32_t c_254 = mod_read_u32(0x064C9254u);
+    uint32_t c_346 = mod_read_u32(0x064C9346u);
+    uint32_t c_3b6 = mod_read_u32(0x064C93B6u);
+    uint16_t c_3c0 = mod_read_u16(0x064C93C0u);
+    uint32_t c_604 = mod_read_u32(0x064C9604u);
+    uint16_t c_8f6 = mod_read_u16(0x064C98F6u);
+
+    if (c_034 != 0xD200u && c_034 != 0xE000u) return 0;
+    if (c_080 != 0x2001u && c_080 != 0x2000u) return 0;
+    if (c_0c8 != 0xB110u && c_0c8 != 0xBF00u) return 0;
+    if (!ttl_is_movw_r0(c_0ca) && c_0ca != mod_thumb_branch_u32(0x864C90CAu, TTL_ADAPTIVE_GET_PF, 1)) return 0;
+    if (c_0ee != 0xB100u && c_0ee != 0xBF00u) return 0;
+    if (c_23e != 0xFACAF256u && c_23e != mod_thumb_branch_u32(0x864C923Eu, TTL_ADAPTIVE_O6_ENTRY, 1)) return 0;
+    if (c_254 != 0xFC5BF22Du && c_254 != 0xBF00BF00u &&
+        c_254 != mod_thumb_branch_u32(0x864C9254u, TTL_ADAPTIVE_DECIDE, 1)) return 0;
+    if (c_346 != 0xFBE2F22Du && c_346 != 0xBF00BF00u &&
+        c_346 != mod_thumb_branch_u32(0x864C9346u, TTL_ADAPTIVE_O6_COMMIT, 1)) return 0;
+    if (c_3b6 != 0xFB4AF22Du && c_3b6 != mod_thumb_branch_u32(0x864C93B6u, TTL_ADAPTIVE_AE_READY, 1)) return 0;
+    if (c_3c0 != 0xD900u && c_3c0 != 0xBF00u) return 0;
+    if (c_604 != 0xE0CF2003u && c_604 != mod_thumb_branch_u32(0x864C9604u, TTL_STUB_VA, 0)) return 0;
+    if (c_8f6 != 0xB138u && c_8f6 != 0xE007u) return 0;
+    return 1;
+}
+
+int mod_ttl_set(uint8_t mode, uint8_t compat_no_bounce) {
+    if (mode > TTL_MODE_STOCK_OPT)
+        return 0;
+    if (!ttl_guards_ok())
+        return 0;
+
+    if (mode == TTL_MODE_OFF) {
+        mod_write_u16_dual(0x064C9034u, 0xD200u);
+        mod_write_u16_dual(0x064C9080u, 0x2001u);
+        mod_write_u16_dual(0x064C90C8u, 0xB110u);
+        mod_write_u32_dual(0x064C90CAu, ttl_movw_r0(280u));
+        mod_write_u16_dual(0x064C90EEu, 0xB100u);
+        mod_write_u32_dual(0x064C923Eu, 0xFACAF256u);
+        mod_write_u32_dual(0x064C9254u, 0xFC5BF22Du);
+        mod_write_u32_dual(0x064C9346u, 0xFBE2F22Du);
+        mod_write_u32_dual(0x064C93B6u, 0xFB4AF22Du);
+        mod_write_u16_dual(0x064C93C0u, 0xD900u);
+        mod_write_u32_dual(0x064C9604u, 0xE0CF2003u);
+        mod_write_u16_dual(0x064C98F6u, 0xB138u);
+        mod_zero_bytes_dual(TTL_STUB_VA, sizeof(PAY_TTL_STUB_16B));
+        mod_zero_bytes_dual(TTL_ADAPTIVE_VA, sizeof(PAY_TTL_ADAPTIVE_V45));
+        return 1;
+    }
+
+    /* Stage code caves before wiring branch hooks */
+    if (mode == TTL_MODE_SAFE_SINGLE || mode == TTL_MODE_ADAPTIVE) {
+        mod_write_bytes_dual(TTL_STUB_VA, PAY_TTL_STUB_16B, sizeof(PAY_TTL_STUB_16B));
+    }
+    if (mode == TTL_MODE_ADAPTIVE) {
+        uint8_t adaptive_buf[sizeof(PAY_TTL_ADAPTIVE_V45)];
+        for (uint32_t i = 0u; i < sizeof(adaptive_buf); ++i)
+            adaptive_buf[i] = PAY_TTL_ADAPTIVE_V45[i];
+        /* ADAPTIVE_STATE[+0x1c] = last_bounce (0 or 2), [+0x1d] = bounce_report (1 or 0) */
+        adaptive_buf[0x1E0u + 0x1Cu] = compat_no_bounce ? 2u : 0u;
+        adaptive_buf[0x1E0u + 0x1Du] = compat_no_bounce ? 0u : 1u;
+        mod_write_bytes_dual(TTL_ADAPTIVE_VA, adaptive_buf, sizeof(adaptive_buf));
+    }
+
+    if (mode == TTL_MODE_STOCK_OPT) {
+        mod_write_u16_dual(0x064C9034u, 0xD200u);
+        mod_write_u16_dual(0x064C9080u, 0x2001u);
+        mod_write_u16_dual(0x064C90C8u, 0xB110u);
+        mod_write_u32_dual(0x064C90CAu, ttl_movw_r0(280u));
+        mod_write_u16_dual(0x064C90EEu, 0xB100u);
+        mod_write_u32_dual(0x064C923Eu, 0xFACAF256u);
+        mod_write_u32_dual(0x064C9254u, 0xFC5BF22Du);
+        mod_write_u32_dual(0x064C9346u, 0xFBE2F22Du);
+        mod_write_u32_dual(0x064C93B6u, 0xFB4AF22Du);
+        mod_write_u16_dual(0x064C93C0u, 0xD900u);
+        mod_write_u32_dual(0x064C9604u, 0xE0CF2003u);
+        mod_write_u16_dual(0x064C98F6u, 0xE007u);
+    } else if (mode == TTL_MODE_SAFE_SINGLE) {
+        mod_write_u16_dual(0x064C9034u, 0xD200u);
+        mod_write_u16_dual(0x064C9080u, 0x2001u);
+        mod_write_u16_dual(0x064C90C8u, 0xBF00u);
+        mod_write_u32_dual(0x064C90CAu, ttl_movw_r0(280u));
+        mod_write_u16_dual(0x064C90EEu, 0xBF00u);
+        mod_write_u32_dual(0x064C923Eu, 0xFACAF256u);
+        mod_write_u32_dual(0x064C9254u, 0xFC5BF22Du);
+        mod_write_u32_dual(0x064C9346u, 0xFBE2F22Du);
+        mod_write_u32_dual(0x064C93B6u, 0xFB4AF22Du);
+        mod_write_u16_dual(0x064C93C0u, 0xD900u);
+        mod_write_u32_dual(0x064C9604u, mod_thumb_branch_u32(0x864C9604u, TTL_STUB_VA, 0));
+        mod_write_u16_dual(0x064C98F6u, 0xE007u);
+    } else {
+        /* TTL_MODE_ADAPTIVE */
+        mod_write_u16_dual(0x064C9034u, 0xE000u);
+        mod_write_u16_dual(0x064C9080u, 0x2001u);
+        mod_write_u16_dual(0x064C90C8u, 0xBF00u);
+        mod_write_u32_dual(0x064C90CAu, mod_thumb_branch_u32(0x864C90CAu, TTL_ADAPTIVE_GET_PF, 1));
+        mod_write_u16_dual(0x064C90EEu, 0xBF00u);
+        mod_write_u32_dual(0x064C923Eu, mod_thumb_branch_u32(0x864C923Eu, TTL_ADAPTIVE_O6_ENTRY, 1));
+        mod_write_u32_dual(0x064C9254u, mod_thumb_branch_u32(0x864C9254u, TTL_ADAPTIVE_DECIDE, 1));
+        mod_write_u32_dual(0x064C9346u, mod_thumb_branch_u32(0x864C9346u, TTL_ADAPTIVE_O6_COMMIT, 1));
+        mod_write_u32_dual(0x064C93B6u, mod_thumb_branch_u32(0x864C93B6u, TTL_ADAPTIVE_AE_READY, 1));
+        mod_write_u16_dual(0x064C93C0u, 0xD900u);
+        mod_write_u32_dual(0x064C9604u, mod_thumb_branch_u32(0x864C9604u, TTL_STUB_VA, 0));
+        mod_write_u16_dual(0x064C98F6u, 0xE007u);
+    }
+    return 1;
+}
+
+int mod_flash120_set(uint8_t mode) {
+    if (mode > F120_MODE_DFD120)
+        return 0;
+
+    uint32_t bl_patch = mod_thumb_branch_u32(TTL_FLASH120_HOOK_VA, TTL_FLASH120_VA, 1);
+    uint16_t p_hw1 = (uint16_t)(bl_patch & 0xFFFFu);
+    uint16_t p_hw2 = (uint16_t)(bl_patch >> 16);
+    /* orig bytes 84 f8 a2 01 => hw1=0xF884, hw2=0x01A2; stage 00 e0 => 0xE000 */
+    uint16_t o_hw1 = 0xF884u, o_hw2 = 0x01A2u;
+
+    if (mode == F120_MODE_OFF) {
+        if (!mod_patch_staged_u32(TTL_FLASH120_HOOK_VA, 0xE000u, o_hw1, o_hw2, p_hw1, p_hw2, o_hw1, o_hw2))
+            return 0;
+        /* Restore TBL0 & TBL18 to stock 60fps */
+        mod_write_u32_dual(TTL_TBL0_VA + 0x04u, 0u);
+        mod_write_u32_dual(TTL_TBL0_VA + 0x08u, 0u);
+        mod_write_u32_dual(TTL_TBL0_VA + 0x0Cu, 60u);
+        mod_write_u32_dual(TTL_TBL0_VA + 0x10u, 0x08AAC02Bu);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x04u, 0u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x08u, 0u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, 60u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x10u, 0x08AAC1D8u);
+        mod_zero_bytes_dual(TTL_FLASH120_VA, sizeof(PAY_TTL_FLASH120_EVF));
+        return 1;
+    }
+
+    const uint8_t *cave_src = (mode == F120_MODE_DFD120) ? PAY_TTL_FLASH120_DFD : PAY_TTL_FLASH120_EVF;
+    mod_write_bytes_dual(TTL_FLASH120_VA, cave_src, sizeof(PAY_TTL_FLASH120_EVF));
+    if (!mod_patch_staged_u32(TTL_FLASH120_HOOK_VA, 0xE000u, o_hw1, o_hw2, p_hw1, p_hw2, p_hw1, p_hw2))
+        return 0;
+    return 1;
+}
+
+#endif /* MOD_TTL_FLASH_C */

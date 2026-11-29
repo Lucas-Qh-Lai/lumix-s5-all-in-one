@@ -1,0 +1,10 @@
+{
+  "hardware_tested": false,
+  "menu_bg_bytes": 10544,
+  "checks": [
+    "Missing A:\\MENU_BG.BIN reports err=1 cleanly with zero hook modification",
+    "MBG3 engine, 6 single-halfword hooks, 4-channel colors & pal[421] sentinel verified",
+    "MBG3 LZ77 decode + upload + draw + warm-reboot self-heal verified (flushes=1)",
+    "MBG3 toggle OFF restores all 6 single-halfword BLs & UI colors to 100% stock"
+  ]
+}

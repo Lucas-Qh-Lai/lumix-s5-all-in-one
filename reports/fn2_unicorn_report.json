@@ -1,0 +1,107 @@
+{
+  "program": "build/permanent_ecdsa/03_program.bin",
+  "s5_mod": "dist/S5_MOD.BIN",
+  "checks": [
+    {
+      "name": "shutter_publish_intact",
+      "cases": 6,
+      "pass": true
+    },
+    {
+      "name": "iso_refresh_and_timeout",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:idle_keeps_mode",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:press_applies_preview",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:press_again_closes",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:half_press_arms_flash",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:full_press_arms_flash",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:redeye_preserved",
+      "pass": true
+    },
+    {
+      "name": "dispatcher:firmware_turns_flash_off",
+      "pass": true
+    },
+    {
+      "name": "settings_packet_0",
+      "expected_mode": 6,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_1",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_2",
+      "expected_mode": 6,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_3",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_4",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_5",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_6",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_7",
+      "expected_mode": 6,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_8",
+      "expected_mode": 6,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_9",
+      "expected_mode": 5,
+      "pass": true
+    },
+    {
+      "name": "settings_packet_10",
+      "expected_mode": 15,
+      "pass": true
+    },
+    {
+      "name": "mod_fn2_preview_set(0)_rollback",
+      "pass": true
+    }
+  ],
+  "summary": {
+    "total": 21,
+    "passed": 21,
+    "failed": 0
+  }
+}

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Static byte-guard & cave verification against official DC-S5 V2.9 decrypted partitions."""
+
+from __future__ import annotations
+
+import json
+import struct
+from pathlib import Path
+from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEC_DIR = REPO_ROOT / "work" / "s5_v29_decrypted"
+REPORT_PATH = REPO_ROOT / "reports" / "static_audit.json"
+
+PROG_BASE = 0x06280000
+PB1_BASE = 0x07267000
+PB3_BASE = 0x07707000
+
+
+def va_to_off(va: int, base: int) -> int:
+    return (va & 0x7FFFFFFF) - base
+
+
+def check_bytes(buf: bytes, base: int, va: int, expected: bytes, name: str) -> dict:
+    off = va_to_off(va, base)
+    actual = buf[off:off + len(expected)]
+    ok = actual == expected
+    return {
+        "name": name,
+        "va": f"0x{va:08x}",
+        "expected": expected.hex(),
+        "actual": actual.hex(),
+        "passed": ok,
+    }
+
+
+def check_u16(buf: bytes, base: int, va: int, expected: int, name: str) -> dict:
+    return check_bytes(buf, base, va, struct.pack("<H", expected), name)
+
+
+def check_u32(buf: bytes, base: int, va: int, expected: int, name: str) -> dict:
+    return check_bytes(buf, base, va, struct.pack("<I", expected), name)
+
+
+def check_fill(buf: bytes, base: int, va_start: int, size: int, fill_byte: int, name: str) -> dict:
+    off = va_to_off(va_start, base)
+    chunk = buf[off:off + size]
+    non_fill = sum(1 for b in chunk if b != fill_byte)
+    return {
+        "name": name,
+        "va_start": f"0x{va_start:08x}",
+        "size": size,
+        "expected_fill": f"0x{fill_byte:02x}",
+        "non_fill_bytes": non_fill,
+        "passed": len(chunk) == size and non_fill == 0,
+    }
+
+
+def disasm(buf: bytes, base: int, va: int, length: int) -> list[str]:
+    md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+    off = va_to_off(va, base)
+    return [f"0x{ins.address:08x}: {ins.mnemonic} {ins.op_str}" for ins in md.disasm(buf[off:off + length], va)]
+
+
+def main() -> None:
+    prog = (DEC_DIR / "03_program.bin").read_bytes()
+    pb1 = (DEC_DIR / "05_postboot1.bin").read_bytes()
+    pb3 = (DEC_DIR / "07_postboot3.bin").read_bytes()
+
+    checks = []
+
+    # 1. Base loader hook sites in 03_program.bin
+    checks.append(check_bytes(prog, PROG_BASE, 0x064759BE, bytes.fromhex("cdf1b0f9"), "ldr_raw_input_callsite"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x064759C6, bytes.fromhex("cdf15bfe"), "ldr_key_callsite"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x066BEEA6, bytes.fromhex("2de9f041"), "ui_event_prologue"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x068596AE, bytes.fromhex("ccf733fc"), "setup_menu_01b5"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0686A074, bytes.fromhex("fbf7c5f4"), "fn_lut_select"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x066AE7C4, bytes.fromhex("f2f716f8"), "lv_style_gate"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x064C3CDA, bytes.fromhex("2de9f041"), "egl_swap_prologue"))
+    checks.append(check_u16(prog, PROG_BASE, 0x0681E9A2, 0xD100, "ui_ver_button_gate"))
+    checks.append(check_u16(prog, PROG_BASE, 0x0681E9DE, 0xD009, "ui_subver_gate"))
+    checks.append(check_u16(prog, PROG_BASE, 0x068C704E, 0xD021, "ecdsa_pkg_dispatch"))
+
+    # 2. Video unlock & HDMI & unlimited & playback double-LUT (all in RAM via S5_MOD.BIN)
+    checks.append(check_u32(prog, PROG_BASE, 0x86462C34, 0x06F15E30, "ptr_ntsc_wl"))
+    checks.append(check_u32(prog, PROG_BASE, 0x86462C40, 0x06F15E9A, "ptr_pal_wl"))
+    checks.append(check_u32(prog, PROG_BASE, 0x866931B8, 0x08A68B6C, "ptr_ntsc_ui"))
+    checks.append(check_u32(prog, PROG_BASE, 0x866931D4, 0x08A68C84, "ptr_pal_ui"))
+    checks.append(check_u16(prog, PROG_BASE, 0x868261B6, 0x4628, "video_time_limit"))
+    checks.append(check_u16(prog, PROG_BASE, 0x866ACC9C, 0xD1E7, "hdmi_live_6k_1"))
+    checks.append(check_u16(prog, PROG_BASE, 0x8664425C, 0xD17B, "hdmi_live_6k_2"))
+    checks.append(check_u16(prog, PROG_BASE, 0x866AE770, 0xD013, "playback_double_lut"))
+
+    # 3. Cinema mode (12 halfwords)
+    cinema_sites = [
+        (0x86514FBC, 0xD006, "yctdnr_hw_bypass"),
+        (0x8652DA84, 0x201D, "vlog_main_yc_sharp"),
+        (0x867CD284, 0x201E, "vlog_sec_edge_sharp"),
+        (0x865256B4, 0x4879, "vlog_nr_55c6_0"),
+        (0x865256B6, 0xF24D, "vlog_nr_55c6_1"),
+        (0x865256B8, 0x433C, "vlog_nr_55c6_2"),
+        (0x867C936A, 0x488B, "vlog_nr_9332_0"),
+        (0x867C936C, 0xF64D, "vlog_nr_9332_1"),
+        (0x867C936E, 0x734E, "vlog_nr_9332_2"),
+        (0x86524AA8, 0x4891, "vlog_nr_4572_0"),
+        (0x86524AAA, 0xF64E, "vlog_nr_4572_1"),
+        (0x86524AAC, 0x61F4, "vlog_nr_4572_2"),
+    ]
+    for va, val, name in cinema_sites:
+        checks.append(check_u16(prog, PROG_BASE, va, val, f"cinema_{name}"))
+
+    # 4. TTL flash delay fix & FLASH120
+    ttl_sites = [
+        (0x864C9034, "00d2", "ttl_min_clamp"),
+        (0x864C9080, "0120", "ttl_frame_split"),
+        (0x864C90C8, "10b1", "ttl_pf1_sel"),
+        (0x864C90CA, "40f21810", "ttl_pf1_val"),
+        (0x864C90EE, "00b1", "ttl_single_pf"),
+        (0x864C923E, "56f2cafa", "ttl_out6_entry"),
+        (0x864C9254, "2df25bfc", "ttl_ae_drop"),
+        (0x864C9346, "2df2e2fb", "ttl_out6_commit"),
+        (0x864C93B6, "2df24afb", "ttl_ae_ready"),
+        (0x864C93C0, "00d9", "ttl_ae_wait"),
+        (0x864C9604, "0320cfe0", "ttl_out3_yield"),
+        (0x864C98F6, "38b1", "ttl_merge_out3_4"),
+        (0x86805A5E, "84f8a201", "flash120_hook"),
+    ]
+    for va, hx, name in ttl_sites:
+        checks.append(check_bytes(prog, PROG_BASE, va, bytes.fromhex(hx), name))
+
+    # 5. Fn2 preview
+    checks.append(check_bytes(prog, PROG_BASE, 0x866B1244, bytes.fromhex("2de9fc41"), "fn2_dispatch_hook"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x86805A4C, bytes.fromhex("95f8840a"), "fn2_settings_hook"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x867833E6, bytes.fromhex("2de9f041"), "fn2_gate6_guard"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x86410026, bytes.fromhex("08b5eff300800090"), "fn2_icache_routine"))
+
+    # 6. MBG3 hooks in 05_postboot1.bin (base 0x07267000) & 03_program tail cave
+    mbg_hooks = [
+        (0x8736D686, "2af00efa", "mbg_row"),
+        (0x8736D442, "2af030fb", "mbg_empty_row"),
+        (0x87372D2C, "fff788ff", "mbg_clear"),
+        (0x8736A51C, "cef787fd", "mbg_sidebar_bg"),
+        (0x8736A732, "cef77cfc", "mbg_sidebar_tab"),
+        (0x87372D44, "faf706fb", "mbg_page"),
+    ]
+    for va, hx, name in mbg_hooks:
+        checks.append(check_bytes(pb1, PB1_BASE, va, bytes.fromhex(hx), name))
+    # UI colors in 05_postboot1.bin
+    for va in (0x8744DB28, 0x8744DB3C, 0x8744DB50, 0x8744DB64, 0x8744DBA0, 0x8744DBB4, 0x8744DBC8):
+        checks.append(check_u32(pb1, PB1_BASE, va, 322, f"mbg_color_322_{va:08x}"))
+    for va in (0x8744DAD8, 0x8744DB00):
+        checks.append(check_u32(pb1, PB1_BASE, va, 236, f"mbg_color_236_{va:08x}"))
+    for va, orig in ((0x87369CFC, 0x1142), (0x8736A030, 0x1242),
+                     (0x8736DE66, 0x20EC), (0x8736EC7C, 0x21EC), (0x87371A00, 0x20EC),
+                     (0x8737299C, 0x22EC), (0x8736ABC2, 0x26EB), (0x8736ABCE, 0x26EC)):
+        checks.append(check_u16(pb1, PB1_BASE, va, orig, f"mbg_insn_{va:08x}"))
+
+    # 7. Code caves free space checks
+    caves = [
+        check_fill(prog, PROG_BASE, 0x06370000, 0x8700, 0xFF, "cave_06370000_fn2_ttl"),
+        check_fill(prog, PROG_BASE, 0x070DD200, 0x0320, 0xFF, "cave_070DD200_video_tables"),
+        check_fill(prog, PROG_BASE, 0x070F8000, 0x4000, 0xFF, "cave_070F8000_s5_loader"),
+        check_fill(prog, PROG_BASE, 0x070FC000, 0x1000, 0xFF, "cave_070FC000_s5_mod_table"),
+        check_fill(prog, PROG_BASE, 0x07100000, 0x100000, 0xFF, "cave_07100000_s5_mod_1mb"),
+        check_fill(prog, PROG_BASE, 0x07200000, 0x4000, 0xFF, "cave_07200000_cc_state"),
+        check_fill(prog, PROG_BASE, 0x0726102E, 0x5C30, 0xFF, "cave_0726102E_mbg3_engine"),
+        check_fill(pb3, PB3_BASE, 0x879F7900, 0x200, 0xFF, "cave_879F7900_pb3_stub"),
+        check_fill(pb3, PB3_BASE, 0x87C10000, 0xB0000, 0xFF, "cave_87C10000_mbg3_scratch_680kib"),
+    ]
+
+    # 8. Disassembly probes for VG_SCISSORING, WFM, and UI table usage
+    disasms = {
+        "vgSeti_0x065D93D6": disasm(prog, PROG_BASE, 0x065D93D6, 64),
+        "vgGeti_0x065D9450": disasm(prog, PROG_BASE, 0x065D9450, 64),
+        "AVIO_SetWfm_0x0678DA82": disasm(prog, PROG_BASE, 0x0678DA82, 96),
+        "WfmHwEnable_0x0658BDC4": disasm(prog, PROG_BASE, 0x0658BDC4, 96),
+        "VscHwEnable_0x0658BE06": disasm(prog, PROG_BASE, 0x0658BE06, 96),
+        "AVIO_WfmForceMute_0x0678DB1C": disasm(prog, PROG_BASE, 0x0678DB1C, 96),
+    }
+
+    # Check references to 0x066931B8 / 0x066931D4 in 03_program
+    ui_ptr_disasm = disasm(prog, PROG_BASE, 0x06693140, 180)
+    disasms["ui_ptr_func_0x06693140"] = ui_ptr_disasm
+
+    passed_guards = all(c["passed"] for c in checks)
+    passed_caves = all(c["passed"] for c in caves)
+    report = {
+        "guards_count": len(checks),
+        "guards_passed": sum(1 for c in checks if c["passed"]),
+        "guards_all_passed": passed_guards,
+        "caves_count": len(caves),
+        "caves_passed": sum(1 for c in caves if c["passed"]),
+        "caves_all_passed": passed_caves,
+        "failed_items": [x for x in checks + caves if not x["passed"]],
+        "checks": checks,
+        "caves": caves,
+        "disasms": disasms,
+    }
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_PATH.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Static guards: {report['guards_passed']}/{report['guards_count']} passed")
+    print(f"Code caves:    {report['caves_passed']}/{report['caves_count']} passed")
+    if report["failed_items"]:
+        print("FAILED ITEMS:", json.dumps(report["failed_items"], indent=2))
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

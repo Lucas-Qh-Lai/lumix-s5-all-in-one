@@ -1,0 +1,73 @@
+{
+  "target_hardware": "Panasonic Lumix DC-S5 (MC801 / FW V2.9)",
+  "architecture": "Mode-A Thin Resident Base + Full Runtime Hot-Loading (S5_MOD.BIN)",
+  "artifacts": {
+    "S5___V30.bin": {
+      "size_bytes": 90238464,
+      "sha256": "bedcbd46cde181ff3202e61162e82128b5c8bdbb995e7a3c4d6cc1582b76d1e5"
+    },
+    "S5___V30_stock_ecdsa.bin": {
+      "size_bytes": 90238464,
+      "sha256": "4acd137c2f64e3a015c4d400944e259285280a53ad485d89a5ba569301fabdd7"
+    },
+    "S5_MOD.BIN": {
+      "size_bytes": 62156,
+      "sha256": "bdc8e9bae1faa1c7ce8132a1fdaa1824dfc55a837b04d96fb0d3a0cab4bd41e5"
+    },
+    "MENU_BG.BIN": {
+      "size_bytes": 10544,
+      "sha256": "a4db862e69c3a3a9395f55fbdca30971f3346471e0ecdd3d86d0fd2aa23822df"
+    }
+  },
+  "suites": {
+    "static_guards": {
+      "passed": true,
+      "guards": "70/70",
+      "caves": "9/9"
+    },
+    "boot_integrity_stock_ecdsa": {
+      "status": "PASS",
+      "loaders_passed": 3,
+      "loaders_total": 3,
+      "program_regions_passed": 15,
+      "program_regions_official": 15,
+      "program_regions_total": 15
+    },
+    "boot_integrity_permanent_ecdsa": {
+      "status": "PASS",
+      "loaders_passed": 3,
+      "loaders_total": 3,
+      "program_regions_passed": 15,
+      "program_regions_official": 14,
+      "program_regions_total": 15
+    },
+    "video_qemu": {
+      "passed": true,
+      "checks": 5,
+      "native_qid_evaluations": 8,
+      "hardware_tested": false
+    },
+    "control_center_qemu": {
+      "passed": true,
+      "checks": 9,
+      "hardware_tested": false
+    },
+    "menu_bg_qemu": {
+      "passed": true,
+      "checks": 4,
+      "menu_bg_bytes": 10544,
+      "hardware_tested": false
+    },
+    "ttl_flash120_unicorn": {
+      "passed": true,
+      "passed_count": 20,
+      "total": 20
+    },
+    "fn2_preview_unicorn": {
+      "passed": true,
+      "passed_count": 21,
+      "total": 21
+    }
+  },
+  "all_passed": true
+}
