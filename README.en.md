@@ -6,7 +6,7 @@
 > **⚠️ Disclaimer & Brick Risk Warnings (Read Before Flashing)**
 > 1. **Warranty & Liability**: This open-source integration is provided **"AS IS"** strictly for educational and personal research purposes and has **no affiliation with Panasonic Corporation**. Custom firmware flashing, USB service-mode memory writes, and signature-bypass tools carry **real risk of warranty voidance, instability, or permanent hardware bricking**. All risks are assumed solely by the user.
 > 2. **Strict Model Scope**: For **Mark I Panasonic Lumix DC-S5 (`MC801` / `pvc03v`) ALREADY on official FW V2.9 ONLY**. **NEVER** flash to S5II, S5IIX, S5D, S1, S1H, or unknown/older base firmware.
-> 3. **Offline Verification Disclosure (`hardware_tested: false`)**: Every component has passed **10 offline verification suites** (static guards, boot integrity checks, full coexistence QEMU ARMv7-A emulation, and Unicorn CPU instruction emulation), **NOT yet tested on physical DC-S5 hardware**. Start with **Phase 1 (Base-only without `S5_MOD.BIN`)** in [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md).
+> 3. **Hardware Testing Status Disclosure (Base Flashed on Real S5; `S5_MOD.BIN` Live Load Pending)**: All components have passed **10 offline verification suites** (static guards, boot integrity checks, full coexistence QEMU ARMv7-A emulation, and Unicorn CPU instruction emulation). On real DC-S5 (V2.9) hardware, the **thin Mode-A NAND base has been flashed and booted cleanly** (`控制中心` appears in Setup; Version Disp. still shows `2.9` by design), while **live SD hot-loading of `S5_MOD.BIN` is pending next-round debugging (see [HANDOFF.md](HANDOFF.md))**. Always start with **Phase 1 (Base-only without `S5_MOD.BIN`)** in [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md).
 > 4. **Honest Boot & Recovery Boundaries**:
 >    - Even though `00..02_loader1..3.bin` contain zero byte diffs, **Panasonic's stock updater may still erase and rewrite `loader1/2/3`**. Power loss, battery removal, or SD ejection during NAND flashing can still brick the camera.
 >    - The shared version check at `0x06867D12` remains **100% stock**; flashing `V3.0` prevents naive stock-menu downgrade back to `V2.9` without recovery/bypass assistance.
@@ -33,10 +33,10 @@
 1. Confirm camera runs **official FW V2.9** and battery is **>70%**. Place `A:\S5___V30.bin` on SD Slot 1 (`A:\`). *(For safest first test, hold back `S5_MOD.BIN` until Phase 1 boots cleanly!)*
 2. Power off camera, set **Mode Dial = `P`**, **Drive Dial = `Single`**, then hold **`PLAY + AF-ON`** while powering on to enter USB Service Mode (`04DA:2370`). *(Windows: use Zadig to bind `WinUSB` strictly to `04DA:2370` only.)*
 3. Open [**S5UpdateBypass v0.1.3**](https://github.com/LumiMod/s5-update-bypass/releases/tag/v0.1.3), click **Connect**, verify `layout = V2.9` / `code = 0xD021` / `switch = 0x0000` (abort immediately if `unknown`/error), then apply default **`full`** bypass + service lock clear and verify halfword readback succeeds.
-4. **⚠️ Critical Mandatory Reboot (Keeping Battery Inserted!)**:
-   - Click **Disconnect** -> **unplug USB cable**;
-   - **Keep the battery inside** and turn the **power switch OFF then ON cleanly** (do NOT hold `PLAY + AF-ON`) to exit Service Mode into normal shooting mode. Updating directly in Service Mode will not work.
-5. Open **Setup → Version Disp. → Firmware Update** to `V3.0` and wait patiently (2–3 min) for automatic reboot without touching power/battery/SD card.
+4. **⚠️ Real-Hardware Verified Step — DO NOT Reboot Before Flashing! (Flash Directly in Same Session)**:
+   - Confirmed on real DC-S5 hardware (verified by reconnecting `S5UpdateBypass`): power-cycling the camera (even **without** removing the battery) reloads `03_program.bin` on real hardware and resets `0x8631801A` back to `0x0000` (`ECDSA on`), causing the updater to abort after 2–3 seconds ("Turn the camera off and then on again").
+   - **Correct Procedure**: Click **Disconnect** -> **unplug USB cable** -> **DO NOT power off or reboot!** Press `MENU` immediately in the same session and go directly to **Setup → Version Disp. → Firmware Update** (`full` mode already cleared the service-mode menu lock `0x88AA0DE4 = 0`, keeping `0x8631801A = 1` intact in RAM).
+5. Confirm update to `V3.0` and wait patiently (2–3 min) for automatic reboot without touching power/battery/SD card. *(Note: `Version Disp.` still shows `2.9` after flashing because internal program strings `0x063B0000`/`0x063181E2` stay stock — check Setup menu for `控制中心`/`ControlCenter` instead.)*
 6. After reboot succeeds, **delete/move `A:\S5___V30.bin` off the SD card** and add `A:\S5_MOD.BIN`.
 
 ### 1.3 Daily Controls & 2-Page Control Center Overview (14 Items)
@@ -75,7 +75,7 @@ This repository is an open-source engineering integration & Mode-A re-architectu
 | Upstream Repository | Author | Contribution Integrated / Referenced |
 |---|---|---|
 | [LumiMod/lumix-s5-v29-firmware](https://github.com/LumiMod/lumix-s5-v29-firmware) | `LumiMod` | Mode-A `s5_loader.c` + `pb3_stub.c`, Control Center, Direct-YCbCr LUT baker (`hook.c`), S5II LUT bar, `0x866AE770` fix, Live HDMI, `pack_firmware.py` & `panasonic-aes5` binary tooling |
-| [LumiMod/s5-update-bypass](https://github.com/LumiMod/s5-update-bypass) | `LumiMod` | `S5UpdateBypass v0.1.3` USB RAM bypass & battery-kept reboot procedure |
+| [LumiMod/s5-update-bypass](https://github.com/LumiMod/s5-update-bypass) | `LumiMod` | `S5UpdateBypass v0.1.3` USB RAM bypass & in-place service lock (`0x88AA0DE4`) clearing tool |
 | [LumiMod/Lumix_Tool](https://github.com/LumiMod/Lumix_Tool) | `LumiMod` | Sound replacement table (`0x06E35100`), `recover.py` / `s5svc.py`, 4-tier recovery research |
 | [LumiMod/s5-emulator](https://github.com/LumiMod/s5-emulator) | `LumiMod` | QEMU ARMv7-A dual-alias MMU (`0x8xxxxxxx <-> 0x0xxxxxxx`) emulation framework |
 | [williamwu1234/S5-reverse-engineering-core](https://github.com/williamwu1234/S5-reverse-engineering-core) | `williamwu1234` | FW V2.9 hashes, symbol map, Cinema Mode (`John Druzbik`), S1H WFM research |

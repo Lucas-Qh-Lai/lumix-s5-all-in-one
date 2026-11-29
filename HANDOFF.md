@@ -106,10 +106,13 @@
 对 `03_program.bin` @ `0x0678DA82` 反汇编证实其为 **5 参数信号量函数**（`r0=enable`, `r1..r3 -> sb+0x08..0x10`, `[sp+0x30] -> sb+0x14`，信号量 `#0x0C` @ `0x0668076C/0x066807E4`，内部调用 `0x0678DB82`）。参数完整域值未证伪前**严禁盲调**。
 
 ### 4.3 后续待办 (Backlog)
-1. **真机实测闭环 (MC801 S5 V2.9)**：按 [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md) 完成真机测试并收集各模块实拍稳定性数据。
-2. **S1H 硬件波形图 (`0x0678DA82`)**：逆向 `0x0678DB82` 及其上游 OSD 图层绑定条件。
-3. **ALL-Intra / 1080p 高帧率模式**：排查 `0x00B7`、5 个 ALL-I 候选与 `0x00EF/F0/EE/F2` 卡死/停滞问题后再决定是否开放。
-4. **USB `s5svc` 热更新流**：基于 `tools/s5svc.py` 实现 USB 直接更新 `S5_MOD.BIN`。
+1. **实机进展与 `S5_MOD.BIN` 加载排查 (MC801 S5 V2.9)**：
+   - **已实机验证**：(a) `S5UpdateBypass v0.1.3` `full` 模式写 `0x8631801A=1` + 清 `0x88AA0DE4=0` 后，保留电池重启会把 `0x8631801A` 清零，`断开 -> 拔 USB -> 不重启直接点固件更新` 实机成功进入 2~3 分钟 NAND 烧录并完成更新；(b) 底座已成功写入 NAND 并正常开机（设置菜单末尾已显示「控制中心」，`版本显示` 保持 `2.9` 属正常设计）。
+   - **当前待排查**：卡内已放 `S5_MOD.BIN` 时，点击「控制中心」仍透明退回原厂「像素刷新」。下一轮进入服务模式优先只读 `0x870FC000` (`S5ModTable`) 中的 `loaded / probed / load_err / drive_idx`（`1=not_found / 2=bad_hdr_or_abi / 3=bad_crc / 4=io_err`），确认是 `S5_MOD.BIN` ABI 版本/文件路径还是实机 `FN_FS_*` / `FN_FS_CHECK_DRIVE` 行为差异；并核对繁体中文 (`畫素更新 @ 0x92DDE4`) 等多语言 OSD 入口替换需求。
+2. **其余实机功能闭环**：按 [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md) 完成各模块实拍稳定性数据收集。
+3. **S1H 硬件波形图 (`0x0678DA82`)**：逆向 `0x0678DB82` 及其上游 OSD 图层绑定条件。
+4. **ALL-Intra / 1080p 高帧率模式**：排查 `0x00B7`、5 个 ALL-I 候选与 `0x00EF/F0/EE/F2` 卡死/停滞问题后再决定是否开放。
+5. **USB `s5svc` 热更新流**：基于 `tools/s5svc.py` 实现 USB 直接更新 `S5_MOD.BIN`。
 
 ---
 

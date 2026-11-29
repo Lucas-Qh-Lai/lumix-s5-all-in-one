@@ -6,7 +6,7 @@
 > **⚠️ 免责声明与变砖风险警告（刷机前必读）**
 > 1. **法律与保修声明**：本项目为面向个人自有设备的纯开源学习与工程整合成果，与 **Panasonic（松下）无任何关联**。非官方固件修改、服务模式写内存及绕过签名校验将导致**官方保修失效、系统异常甚至永久损坏（变砖）风险**；本仓库按“现状 (`AS IS`)”提供，不作任何明示或暗示担保，**刷机及使用的一切后果均由操作者自行承担**。
 > 2. **严格适用机型**：**仅限一代 Panasonic Lumix DC-S5 (`MC801` / `pvc03v`) 且机身当前已升级至官方 `FW V2.9`**！**严禁**刷入 S5II / S5IIX / S5D / S1 / S1H 或低于 V2.9 / 来源不明的系统，否则极大概率直接变砖。
-> 3. **实机测试状态诚实披露 (`hardware_tested: false`)**：截至本次提交，全部底座与 `S5_MOD.BIN` 已通过 **10 个离线验证套件**（静态守卫、双底座 Boot 完整性、QEMU ARMv7-A 双别名仿真与 Unicorn CPU 指令仿真，见第八章），但**尚未在实体 Lumix DC-S5 机身上完成真机上电实测**。首次上机请务必先从 [实机分级测试清单](docs/REAL_CAMERA_TEST_GUIDE.md) 的 **Phase 1（纯底座不含 `S5_MOD.BIN`）** 起步！
+> 3. **实机测试状态诚实披露（底座已真机上机，`S5_MOD.BIN` 待续测）**：全部底座与 `S5_MOD.BIN` 已通过 **10 个离线验证套件**（静态守卫、双底座 Boot 完整性、QEMU ARMv7-A 双别名仿真与 Unicorn CPU 指令仿真，见第八章）。在实机 DC-S5 (V2.9) 上，**极薄 Mode-A NAND 底座已完成实机刷入与开机验证**（设置菜单成功出现「控制中心」，版本显示仍为 `2.9` 属正常设计），**`S5_MOD.BIN` 实机热加载联调尚待下轮排查（见 [HANDOFF.md](HANDOFF.md)）**。首次上机仍请按 [实机分级测试清单](docs/REAL_CAMERA_TEST_GUIDE.md) 的 **Phase 1（纯底座不含 `S5_MOD.BIN`）** 起步！
 > 4. **不可绕过的硬件边界（不要被“永不变砖”误导）**：
 >    - 即使与官方对比 `00..02_loader1..3.bin` 保持 0 字节差异，**松下原厂固件更新器写入时仍可能擦写重刷包内 `loader1/2/3`**；一旦在写入阶段**断电、拔卡、拔电池或强行关机，依然可能永久变砖**。
 >    - 共享版本检查 `0x06867D12` 保持原厂未改；刷成 `V3.0` 版本号后，常规菜单不会直接允许退回同版或低版本 `V2.9` 原厂包，需要恢复通道或绕过工具配合。
@@ -47,12 +47,12 @@
    - 运行 [**S5UpdateBypass v0.1.3**](https://github.com/LumiMod/s5-update-bypass/releases/tag/v0.1.3)，点击「连接相机」；
    - 核对回读状态显示 `layout = V2.9`、`code = 0xD021`、`switch = 0x0000`（若出现 `unknown` 或报错请**立即中止**）；
    - 保留默认 **`full` / 全部跳过（固件开关）**，点击「关闭验签并解除服务锁」，等待设置与完整半字回读成功。
-5. **⚠️ 关键保命动作（必须不拔电池正常关开机一次，否则工程模式下无法刷机！）**：
-   - 在工具里点 **「断开」** → **拔掉 USB 线**；
-   - **保持电池在机身内（绝对不要拔电池或断电）**，用电源开关**正常关机再开机一次**（这次**不要**按任何组合键），退出工程模式进入普通拍摄界面。
+5. **⚠️ 实机重要经验：不要关机重启！断开拔线后直接更新（同会话内执行）**：
+   - 实机验证（通过 `S5UpdateBypass` 重连回读证实）：在部分 DC-S5 机身上，即使保留电池用电源开关关机再开机，也会重载 `03_program.bin` 并把内存里的 `0x8631801A` 清回 `0x0000`（导致随后的更新在 2~3 秒内因 ECDSA 验签失败退出并提示「关闭相机，再重新启动」）。
+   - **正确做法**：在工具里点 **「断开」** → **拔掉 USB 数据线** → **绝对不要关机或重启，也不要拔电池**，直接在当前会话里按机身 **`MENU` → 设置 → 其他 → 版本显示 → 固件更新**。因为第 4 步 `full` 模式已经同时清除了服务模式菜单锁 (`0x88AA0DE4 = 0`)，「固件更新」可直接点击并保持 `0x8631801A = 1` 存活。
 6. **执行机身固件更新**：
-   - 进入 `设置 → 其他 → 版本显示 → 固件更新`，确认更新至 **`V3.0`**；
-   - 写入期间约 2–3 分钟，**绝不触碰电源、SD 卡或电池**，也不得按固定时间估算强行中断，静待相机自动完成重启。
+   - 确认升级至 **`V3.0`**；写入期间约 2–3 分钟，**绝不触碰电源、SD 卡或电池**，也不得按固定时间估算强行中断，静待相机自动完成重启（刷完后 `版本显示` 仍显示 **`2.9`** 属于预期行为，因为 `0x063B0000`/`0x063181E2` 保持原厂字段）。
+   - *(如你极少数机身确实在当前会话内菜单仍置灰无法直接点「固件更新」，再尝试「保留电池电源开关关机再开机后重连 `S5UpdateBypass` 验证 `switch` 是否仍为 `0x0001`」)。*
 7. **清理安装包**：确认能正常开机后，**从 SD 卡删掉 `A:\S5___V30.bin`**（保留 `A:\S5_MOD.BIN` 即可，避免每次开机或进版本界面重复识别安装包）。
 
 ---
@@ -124,7 +124,7 @@
 | 上游开源仓库（点击访问） | 原作者 | 在本项目中的对应贡献 |
 |---|---|---|
 | [LumiMod/lumix-s5-v29-firmware](https://github.com/LumiMod/lumix-s5-v29-firmware) | `LumiMod` | Mode-A `s5_loader.c` + `pb3_stub.c`、控制中心 UI 框架、SD LUT + Direct-YCbCr JPEG (`hook.c`)、S5II 底部 LUT 条、`0x866AE770` 防双叠、Live HDMI、`pack_firmware.py` 与随库工具 `panasonic-aes5` |
-| [LumiMod/s5-update-bypass](https://github.com/LumiMod/s5-update-bypass) | `LumiMod` | `S5UpdateBypass v0.1.3` USB 临时跳签 + 服务锁解除与不拔电池重启标准流程 |
+| [LumiMod/s5-update-bypass](https://github.com/LumiMod/s5-update-bypass) | `LumiMod` | `S5UpdateBypass v0.1.3` USB 临时跳签 + 服务锁 (`0x88AA0DE4`) 清除工具 |
 | [LumiMod/Lumix_Tool](https://github.com/LumiMod/Lumix_Tool) | `LumiMod` | 自定义音效表 (`0x06E35100`)、`recover.py` / `s5svc.py` 工具链与四级救砖研究 |
 | [LumiMod/s5-emulator](https://github.com/LumiMod/s5-emulator) | `LumiMod` | QEMU ARMv7-A 双别名 MMU (`0x8xxxxxxx <-> 0x0xxxxxxx`) 固件离线仿真架构 |
 | [williamwu1234/S5-reverse-engineering-core](https://github.com/williamwu1234/S5-reverse-engineering-core) | `williamwu1234` | DC-S5 V2.9 官方 SHA-256 基线、固件符号逆向文档、Cinema Mode (`John Druzbik` 等) 与 S1H WFM 研究 |
