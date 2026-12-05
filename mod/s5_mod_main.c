@@ -1,19 +1,18 @@
 #include <stdint.h>
 #include "../loader/s5_mod_abi.h"
 
-/* Hot-pluggable SD-card All-in-One Module S5_MOD.BIN (linked at 0x07100000, up to 1 MB).
- * Bundles:
- *  - 2-page Chinese Control Center + S5II Live LUT Bar + 100 SD LUTs + Direct-YCbCr JPEG baker
- *  - Video expansion (4 verified top-of-menu modes, all stock preserved, unlimited, Live HDMI, playback double-LUT fix)
- *  - Cinema Mode (12 verified halfwords for true zero V-Log NR & sharpening)
- *  - TTL Flash Shutter-Lag Optimizer (ADAPTIVE v4.5 / SAFE-SINGLE / STOCK-OPT) + FLASH120
- *  - Fn2 Flash Ambient Live Exposure Preview
- *  - MBG3 OpenVG Custom Menu Background + 4-channel UI Colors (via A:\MENU_BG.BIN)
- *  - Custom Sound Replacement Loader (via A:\SOUNDS\00..27.wav)
+/* Hot-pluggable SD-card All-in-One V2 Module S5_MOD.BIN (linked at 0x07100000, up to 1 MB).
+ * Integrates V1 + verified V2 GitHub community features under central mod_hook rollback:
+ *  - Page 1 [视频画质]: 6K/5.9K/True24p, CinemaScope, ALL-I 13, 10-bit S&Q, HEVC 250/265M, Live HDMI, Cinema Mode
+ *  - Page 2 [拍照计算]: HHRS 0x501 96MP, Live ND2..16, TimeLapse AE 30s, DualISO CAS, 27-Lang, [实验]AF/LiDAR
+ *  - Page 3 [LUT胶片] : 100 SD LUTs + S5II Bar + Strength + StyleBind + QMenu + FMTFAC + Spektr[Beta] + PDeco
+ *  - Page 4 [闪光预览]: TTL v4.5/Single/Opt, EVF/DFD 120fps, MBURST v1.4, Fn2 Preview, Boot Sound, MenuBG
+ *  - Page 5 [监看硬件]: Hardware WFM/VSC + IRE, Cinema HUD NTC/REC/Guides, MSHUT Shutoff, SD Fix + Wi-Fi UHS-II
+ *  - Page 6 [系统诊断]: Theme, Playback 2x-LUT Fix, 96MP CH1 Lock, SD Rescan, Save v5, Atomic Reset, Telemetry
  */
 
 #define S5_MOD_BUILD         1
-#define CC_STATE_ADDR        S5_MOD_STATE_ADDR             /* 0x07200000 */
+#define CC_STATE_ADDR        S5_MOD_STATE_ADDR             /* 0x07200000 (256B, CcState=128B) */
 #define CC_LUT_LIST_ADDR     (S5_MOD_STATE_ADDR + 0x0100u) /* 0x07200100 (100 * 64 B) */
 #define CC_IO_BUF_ADDR       (S5_MOD_STATE_ADDR + 0x1A00u) /* 0x07201A00 (2048 B DMA) */
 #define CC_SD_LUT_BUF_ADDR   (S5_MOD_STATE_ADDR + 0x2200u) /* 0x07202200 (2920 B 0xBEEF) */
@@ -21,11 +20,17 @@
 #define HOOK_SD_LUT_BUF_ADDR CC_SD_LUT_BUF_ADDR
 
 #include "mod_mem.h"
+#include "mod_hook.h"
+#include "mod_heap.h"
 #include "payloads_embed.h"
 #include "mod_video.c"
 #include "mod_cinema.c"
+#include "mod_photo.c"
+#include "mod_lut_ext.c"
 #include "mod_ttl_flash.c"
 #include "mod_fn2_preview.c"
+#include "mod_monitor.c"
+#include "mod_sd_fix.c"
 #include "mod_menu_bg.c"
 #include "mod_extras.c"
 
@@ -39,6 +44,7 @@ static int mod_on_setup_menu(void) {
 
 /* Entry point called once by resident s5_loader.c after loading & verifying CRC32. */
 void s5_mod_main(volatile S5ModTable *tbl) {
+    mod_heap_init();
     volatile CcState *st = cc_get_state();
     cc_boot_autoload_once(st);
 

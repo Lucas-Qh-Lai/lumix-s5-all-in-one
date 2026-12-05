@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "mod_mem.h"
+#include "mod_hook.h"
 
 /* Cinema Mode (John Druzbik — Raw-Lite V-Log, MC801 FW 2.9):
  * - 11 halfwords zero V-Log sharpening & 2D/RAW NR at slider 0.0 (+0.5..+10.0 stays stock)
@@ -36,9 +37,18 @@ int mod_cinema_set(int enable) {
         if (cur != k_cinema_patches[i].stock && cur != k_cinema_patches[i].patch)
             return 0;
     }
+    if (!enable) {
+        mod_hook_rollback_module(MOD_ID_CINEMA);
+        for (uint32_t i = 0u; i < 12u; ++i) {
+            if (mod_read_u16(k_cinema_patches[i].va) != k_cinema_patches[i].stock) {
+                mod_write_u16_dual(k_cinema_patches[i].va, k_cinema_patches[i].stock);
+            }
+        }
+        return 1;
+    }
     for (uint32_t i = 0u; i < 12u; ++i) {
-        uint16_t val = enable ? k_cinema_patches[i].patch : k_cinema_patches[i].stock;
-        mod_write_u16_dual(k_cinema_patches[i].va, val);
+        if (!mod_hook_patch_u16(MOD_ID_CINEMA, k_cinema_patches[i].va, k_cinema_patches[i].patch))
+            return 0;
     }
     return 1;
 }

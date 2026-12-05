@@ -51,7 +51,7 @@
     "Fault tolerance passed: corrupted_crc_payload (load_err=3)",
     "Fault tolerance passed: wrong_abi_version (load_err=2)",
     "All 8 runtime modules active simultaneously with zero RAM/hook collision",
-    "Saved 80B S5_CC.CFG v4 with all modules enabled",
+    "Saved 128B S5_CC.CFG v5 with all modules enabled",
     "Direct-YCbCr JPEG baker (pb3_stub + hook.c) executed cleanly while all modules active",
     "Cold-boot auto-restored ALL 8 modules cleanly from S5_CC.CFG (mod_err_flags=0)",
     "Reset-All rolled back ALL firmware hooks, tables, caves & MBG3 100% bit-exact to stock"

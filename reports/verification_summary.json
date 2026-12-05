@@ -4,15 +4,15 @@
   "artifacts": {
     "S5___V30.bin": {
       "size_bytes": 90238464,
-      "sha256": "bedcbd46cde181ff3202e61162e82128b5c8bdbb995e7a3c4d6cc1582b76d1e5"
+      "sha256": "ddf0320779d1a7c1f61943a78a242b8692f5e01b313755c61ea5dae7b729c837"
     },
     "S5___V30_stock_ecdsa.bin": {
       "size_bytes": 90238464,
-      "sha256": "4acd137c2f64e3a015c4d400944e259285280a53ad485d89a5ba569301fabdd7"
+      "sha256": "066779b8ae84c597b698cc15dcc2f64d8ba335ad1ef87d9582c3cab7174a1897"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 62156,
-      "sha256": "bdc8e9bae1faa1c7ce8132a1fdaa1824dfc55a837b04d96fb0d3a0cab4bd41e5"
+      "size_bytes": 94752,
+      "sha256": "ae94048fda42a2bc88cd1607599d03564fa2976c5ef266d808eb0bdd2291e138"
     },
     "MENU_BG.BIN": {
       "size_bytes": 10544,
@@ -22,24 +22,24 @@
   "suites": {
     "static_guards": {
       "passed": true,
-      "guards": "70/70",
+      "guards": "86/86",
       "caves": "9/9"
     },
     "boot_integrity_stock_ecdsa": {
       "status": "PASS",
       "loaders_passed": 3,
       "loaders_total": 3,
-      "program_regions_passed": 15,
-      "program_regions_official": 15,
-      "program_regions_total": 15
+      "program_regions_passed": 54,
+      "program_regions_official": 53,
+      "program_regions_total": 54
     },
     "boot_integrity_permanent_ecdsa": {
       "status": "PASS",
       "loaders_passed": 3,
       "loaders_total": 3,
-      "program_regions_passed": 15,
-      "program_regions_official": 14,
-      "program_regions_total": 15
+      "program_regions_passed": 54,
+      "program_regions_official": 52,
+      "program_regions_total": 54
     },
     "video_qemu": {
       "passed": true,
@@ -61,6 +61,11 @@
     "coexistence_qemu": {
       "passed": true,
       "checks": 10,
+      "hardware_tested": false
+    },
+    "v2_modules_qemu": {
+      "passed": true,
+      "checks": 8,
       "hardware_tested": false
     },
     "ttl_flash120_unicorn": {

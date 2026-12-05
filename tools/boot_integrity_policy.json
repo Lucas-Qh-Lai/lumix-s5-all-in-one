@@ -114,6 +114,506 @@
       "start": "0x64117a0",
       "end_exclusive": "0x64119b0",
       "sha256": "fd8cc8e72bd59863e81ea8a3014626f06c04e386c5445ce6861de03e07633b47"
+    },
+    {
+      "name": "ch4_kept_alive_uart_tasks",
+      "start": "0x648f380",
+      "end_exclusive": "0x648f620",
+      "sha256": "8eb811482ad553482f522c21ffe905353f5dad83431b647253672f0d707a4b24"
+    },
+    {
+      "name": "ch4_gpio_adc_hw_sense",
+      "start": "0x6500780",
+      "end_exclusive": "0x6500820",
+      "sha256": "ecd4c160d23dd0316216ecd0e1acc8d2b5c8248198e1fa0ad11daded7ed41356"
+    },
+    {
+      "name": "rtos_sus_tsk_api",
+      "start": "0x6535968",
+      "end_exclusive": "0x6535a00",
+      "sha256": "b4d0c06c33d3f8b76e6a46980f25250ec8037eb34c1c4f2ce94720106118e95b"
+    },
+    {
+      "name": "ch4_dial_key_sd_and_ev125_prod_seg0",
+      "start": "0x65439c0",
+      "end_exclusive": "0x65451f2",
+      "sha256": "a95bcde80c49f003dbc05322d6ac5fd2d431dcf566614628bf68509de4a601f3"
+    },
+    {
+      "name": "ch4_dial_key_sd_and_ev125_prod_seg1",
+      "start": "0x6545224",
+      "end_exclusive": "0x6549620",
+      "sha256": "61ea9e4f11e44789985b8a7b65737b997cbe3557066c63b232ff3b3db7dfad01"
+    },
+    {
+      "name": "ch4_early_key_helpers",
+      "start": "0x6549d20",
+      "end_exclusive": "0x6549e80",
+      "sha256": "5cf4065819f81996f8a5101ca94eaa5158e52c1fb7b5cd7a22955fdb485113e5"
+    },
+    {
+      "name": "sd_file_exists_api",
+      "start": "0x65c6c60",
+      "end_exclusive": "0x65c6ce0",
+      "sha256": "f5c618efb0e2f7fa34febbef68b39f0e3b149fce52abb7dc86ba03398e4c458b"
+    },
+    {
+      "name": "sd_mount_unmount_api",
+      "start": "0x65d2f20",
+      "end_exclusive": "0x65d4480",
+      "sha256": "5730a2f549ad23dd37898de7f500863b01eae09885def9e1abec11e322a569ff"
+    },
+    {
+      "name": "irq_c_dispatcher",
+      "start": "0x65dd080",
+      "end_exclusive": "0x65dd180",
+      "sha256": "710abde900a53087b162bed8fb33edabc76d1af30e1cd1ff0ad9379492b634a3"
+    },
+    {
+      "name": "hw_reset_power_ctrl",
+      "start": "0x66806c0",
+      "end_exclusive": "0x6680740",
+      "sha256": "4f30b415e7dfcb3f59515100b20992f8ccf7c102de6849150b213082b494259e"
+    },
+    {
+      "name": "libc_strcmp_arm",
+      "start": "0x66bdd24",
+      "end_exclusive": "0x66bddf0",
+      "sha256": "8998df176f4806967bba838608d14d83a5c074bbde72e2dd678278a53d6eb002"
+    },
+    {
+      "name": "libc_mem_cache_rtos_helpers",
+      "start": "0x66c1a60",
+      "end_exclusive": "0x66c2670",
+      "sha256": "c19c075284a19a10b8a6dd98d0e8d39255d23599076ada20984d7ad68c833cdb"
+    },
+    {
+      "name": "libc_memcmp",
+      "start": "0x672d660",
+      "end_exclusive": "0x672d6c0",
+      "sha256": "2ed209dd9134ce533d532d258fb3ed35ab71974e942a9a255627d9b3a67f791d"
+    },
+    {
+      "name": "fs_close_and_open_fat_exfat",
+      "start": "0x67da140",
+      "end_exclusive": "0x67dc2a0",
+      "sha256": "0fb0581d9e6383ddf31aa9af82463dadaa8b5f596eabc392497ff21157c4531a"
+    },
+    {
+      "name": "model_id_mc801_getter",
+      "start": "0x67ff130",
+      "end_exclusive": "0x67ff180",
+      "sha256": "f6a3843e1847b8d627cbebbda7a8af77e649a31ffd29ed1723c9e350237d8888"
+    },
+    {
+      "name": "nand_block_io_wrapper",
+      "start": "0x68096da",
+      "end_exclusive": "0x6809b30",
+      "sha256": "e1875715cd1ad2e16b390b4238221e90a38ea5212796ccb5b62304f89b540bb9"
+    },
+    {
+      "name": "menu_service_update_pre_switch_seg0",
+      "start": "0x681e90a",
+      "end_exclusive": "0x681e9a2",
+      "sha256": "46e2051bb5161b96fa9d078adafce913fa4b50ae913e97a554c303ce5fb74026"
+    },
+    {
+      "name": "menu_service_update_mid",
+      "start": "0x681e9a4",
+      "end_exclusive": "0x681e9de",
+      "sha256": "3b53846a3e314f6dbc109128851fb867b13fb165d0e6eb589b57cb09408e9457"
+    },
+    {
+      "name": "menu_service_update_post",
+      "start": "0x681e9e0",
+      "end_exclusive": "0x681ea00",
+      "sha256": "4bafa470fbb70ba1ba079912d6f6472aa2c333044397b8247179d1dd55ecef21"
+    },
+    {
+      "name": "eeprom_cal_nvram_manager",
+      "start": "0x6832104",
+      "end_exclusive": "0x6832650",
+      "sha256": "0d1ed3026744336d88cc9f799b3a92bcad2e134c92ee1ea3aae399c651a0e57a"
+    },
+    {
+      "name": "outer_crc32_core",
+      "start": "0x6844438",
+      "end_exclusive": "0x68444cc",
+      "sha256": "81f3e239844941a027a492ccd1e5a7055c6c7a3a5dedaa949a2a8e3fceea73c9"
+    },
+    {
+      "name": "crypto_stream_crc_aes_wrap",
+      "start": "0x6854f7c",
+      "end_exclusive": "0x6855660",
+      "sha256": "9a80b9016aa9ae2749a0496f890bdebe9676bea0bfcd959c4955ec828b4eebbf"
+    },
+    {
+      "name": "nand_hal_and_led_ctrl_seg0",
+      "start": "0x68604fe",
+      "end_exclusive": "0x6860964",
+      "sha256": "44e6bc357f21eb57379b7c1780af558966aff14283f208f0e9a873b16ab2dd75"
+    },
+    {
+      "name": "nand_updater_core_engine_seg0",
+      "start": "0x6867476",
+      "end_exclusive": "0x686749e",
+      "sha256": "016f76268d57883d11e85dc46fd5e74ce5c4e74c330a8b0dd0f4053e7a897e65"
+    },
+    {
+      "name": "nand_updater_core_engine_seg1",
+      "start": "0x6867b4e",
+      "end_exclusive": "0x6867cc4",
+      "sha256": "fcc2750d15b3e312bfaecc6cfd72cba2af3dfc8aff491923dcddb8e7aba00fe6"
+    },
+    {
+      "name": "upd_hdr_usbcharge_eepfix_post_seg0",
+      "start": "0x6867d5a",
+      "end_exclusive": "0x6867ec0",
+      "sha256": "27a4dc0d22a292d3aefed93c5478d7000aaecdd78e72e9706d7c55c9d38da0ce"
+    },
+    {
+      "name": "hw_reboot_caller",
+      "start": "0x6878f60",
+      "end_exclusive": "0x6878fc0",
+      "sha256": "b29a0914d9def7fc4d9b46cd8d6e3bd657d9860a117992643a5bed65c4c21c92"
+    },
+    {
+      "name": "aes5_ecdsa_core_cipher",
+      "start": "0x68c0400",
+      "end_exclusive": "0x68c0928",
+      "sha256": "eb7259b27fcbd7cb2878a18924018d7c3fac00193bc9ccb06bb5cdf750b9ed50"
+    },
+    {
+      "name": "sha256_engine_and_phase_c_merge",
+      "start": "0x68c3264",
+      "end_exclusive": "0x68c38ec",
+      "sha256": "8ee849d3ce09cd2a3fe923a2a9f7bddd895934252bfec541a7a558f2bc08085b"
+    },
+    {
+      "name": "pkg_verify_post_commit_helpers_seg0",
+      "start": "0x68c734c",
+      "end_exclusive": "0x68c7388",
+      "sha256": "77459c66d91ee24d30d40fd27b8b731d91d1413f37b106d130f53e9fd80d1a6e"
+    },
+    {
+      "name": "arm32_rtos_kernel_irq_smp",
+      "start": "0x68e4684",
+      "end_exclusive": "0x68f9cfc",
+      "sha256": "6592e67d318cc367be40dc18a612bd30bef80b290306f80768252c2a3fc17f9a"
+    },
+    {
+      "name": "rodata_eeprom_magic_table",
+      "start": "0x6f0d9d8",
+      "end_exclusive": "0x6f0dcf0",
+      "sha256": "b1628d3e264c6fc3cc2703a6f7f72f8ebee0c7c8fff1f696da4b994e49404f81"
+    },
+    {
+      "name": "rodata_rtos_id_tables",
+      "start": "0x6f48eb0",
+      "end_exclusive": "0x6f49900",
+      "sha256": "6095e7253109e129210dd7a37fdb55c683c1e1b90d9038a46fc8fcaaea0b05e6"
+    },
+    {
+      "name": "rodata_aes_sbox_vtable",
+      "start": "0x6f503dc",
+      "end_exclusive": "0x6f50654",
+      "sha256": "6e55c5ad0ca27d2b07f8fd3d244180301d987bff0c5109ac16aa3aa7116b7c7c"
+    },
+    {
+      "name": "rodata_crc32_sha256_pb_tbl",
+      "start": "0x6f526b0",
+      "end_exclusive": "0x6f52d70",
+      "sha256": "f615ecc661d594c8f38e080a599233fc55e623ab924e7480fc2d61c469185e4d"
+    },
+    {
+      "name": "rodata_ecdsa_keys_nand_map",
+      "start": "0x6f53700",
+      "end_exclusive": "0x6f538c0",
+      "sha256": "1d207a2ae65f1e9e93f5f2d0f5b6e28982d9b6490b53cb064924dde5c92b74ed"
+    },
+    {
+      "name": "data_init_pre_vidtbl",
+      "start": "0x70879b8",
+      "end_exclusive": "0x7089500",
+      "sha256": "615f12da909dd55ea2b9ef413ba8416cb469e3e829b02fab610ee3726a34ded8"
+    },
+    {
+      "name": "data_init_post_vidtbl",
+      "start": "0x7089800",
+      "end_exclusive": "0x70dc95c",
+      "sha256": "ce176f9a65d896ed2bd4a40282ce1716bf2b65b00f0e0ddc34589192fc557a09"
+    }
+  ],
+  "hard_locked_partitions": [
+    {
+      "index": 0,
+      "name": "loader1",
+      "size": 4096,
+      "flash_addr": "0x0",
+      "encoding": 3,
+      "lock": "BOOT",
+      "sha256": "e009d688fb152a70d90fb4df88705b29f441e3dc50c57e4ea1fddf1a49c19d32"
+    },
+    {
+      "index": 1,
+      "name": "loader2",
+      "size": 38912,
+      "flash_addr": "0x1000",
+      "encoding": 3,
+      "lock": "BOOT",
+      "sha256": "4a925f2e019310a9a8f2029df652cc7a5e93be5fb8ee4b6b29c6c6d3805cea85"
+    },
+    {
+      "index": 2,
+      "name": "loader3",
+      "size": 49152,
+      "flash_addr": "0xa800",
+      "encoding": 3,
+      "lock": "BOOT",
+      "sha256": "67d44d7c2bb2091b7a56ca5118345e0ee604e6b2c6c31769cd6de06ae752d838"
+    },
+    {
+      "index": 4,
+      "name": "storage",
+      "size": 0,
+      "flash_addr": "0x1240000",
+      "encoding": 2,
+      "lock": "BOOT",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "index": 6,
+      "name": "postboot2",
+      "size": 131072,
+      "flash_addr": "0x16c0000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "76a627dc813626668f242f3da0001e9c7df6cb6983a68093951b42d4b8a81284"
+    },
+    {
+      "index": 8,
+      "name": "postboot4",
+      "size": 131072,
+      "flash_addr": "0x1ec0000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "a328d5508102bdb141469c4b6a6dc84b584f14dfbc34cfde54d5837a4f42f444"
+    },
+    {
+      "index": 10,
+      "name": "dram_sleep",
+      "size": 6144,
+      "flash_addr": "0x1fc0000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "d2bc9022b49fd9bfd908e5e95039604ab925d143b568ffc2964ed0355681bbee"
+    },
+    {
+      "index": 11,
+      "name": "eep_ow_a",
+      "size": 131072,
+      "flash_addr": "0x1fe0000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "6c4be51bd4c8fb00919ba3460313f31ea2f69bbc107ec4ce5f26ec1ab44ed013"
+    },
+    {
+      "index": 12,
+      "name": "eep_ow_b",
+      "size": 131072,
+      "flash_addr": "0x2000000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "6c4be51bd4c8fb00919ba3460313f31ea2f69bbc107ec4ce5f26ec1ab44ed013"
+    },
+    {
+      "index": 13,
+      "name": "eep_adj",
+      "size": 131072,
+      "flash_addr": "0x2020000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "3a611abac2442339574ace1c359b801de15ba2c0c5cde42ed4471597505d204b"
+    },
+    {
+      "index": 14,
+      "name": "eep_fix",
+      "size": 131072,
+      "flash_addr": "0x2040000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "725b5876e98704a75d0395cb97bf7e68d4e1a2ef5014b30ea5990792074e5d04"
+    },
+    {
+      "index": 15,
+      "name": "eep_act_a",
+      "size": 2048,
+      "flash_addr": "0x2060000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "59aa79d1fdaa9ed58e3eb53b3bad24ca7301ad21fd2f967af4ec8a7c518ecf4a"
+    },
+    {
+      "index": 16,
+      "name": "eep_act_b",
+      "size": 2048,
+      "flash_addr": "0x2080000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "59aa79d1fdaa9ed58e3eb53b3bad24ca7301ad21fd2f967af4ec8a7c518ecf4a"
+    },
+    {
+      "index": 17,
+      "name": "history",
+      "size": 262144,
+      "flash_addr": "0x20a0000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "8a39d2abd3999ab73c34db2476849cddf303ce389b35826850f9a700589b4a90"
+    },
+    {
+      "index": 18,
+      "name": "lens_hist",
+      "size": 393216,
+      "flash_addr": "0x20e0000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "a6619f482fee91a315f76cdcd8705d39b6ce11077c435ccc696142e130c27762"
+    },
+    {
+      "index": 22,
+      "name": "fileinfo",
+      "size": 917504,
+      "flash_addr": "0x3920000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "03cdeacb6a286652f8b3a2e4a6d6a3f81d4952762eb12b1659338722c7ab4a5b"
+    },
+    {
+      "index": 23,
+      "name": "ninsho_db",
+      "size": 655360,
+      "flash_addr": "0x3a00000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "ff6335069b6e140eb47149d847aea80bf7e2b06bd80ae9708aa382efb3ae21ee"
+    },
+    {
+      "index": 24,
+      "name": "koutei_kao",
+      "size": 114688,
+      "flash_addr": "0x3aa0000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "0fb19aef2e26fbb568abce93c300cb41b2754c6e309726c880fd11c2a1f7776d"
+    },
+    {
+      "index": 25,
+      "name": "wifi_info",
+      "size": 131072,
+      "flash_addr": "0x3ac0000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "fa43239bcee7b97ca62f007cc68487560a39e19f74f3dde7486db3f98df8e471"
+    },
+    {
+      "index": 26,
+      "name": "menu_save",
+      "size": 131072,
+      "flash_addr": "0x3ae0000",
+      "encoding": 2,
+      "lock": "PERSIST_DB",
+      "sha256": "b5a41c3758763bbec72769fab4a2533bf2db0b6312d93d25a695f9e4b9e02260"
+    },
+    {
+      "index": 27,
+      "name": "zboot",
+      "size": 2048,
+      "flash_addr": "0x3b00000",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "014dad699b15c269e9905ccfbffe1f73963bbef1301298ba230bb9cf8b34fd9f"
+    },
+    {
+      "index": 28,
+      "name": "dtb",
+      "size": 4096,
+      "flash_addr": "0x3b00800",
+      "encoding": 3,
+      "lock": "HW_CAL",
+      "sha256": "f1a4d16edaadbda1940fa95994acd5d69a3e90f5c25daaa68c7151535df8e188"
+    },
+    {
+      "index": 32,
+      "name": "usbcharge",
+      "size": 131072,
+      "flash_addr": "0x4aa0000",
+      "encoding": 3,
+      "lock": "HW_MCU",
+      "sha256": "fc6d177cdc31bd35c45e964617eda6c630423657c89794bccaaff2cbd31a89a7"
+    }
+  ],
+  "partition_magic_checks": [
+    {
+      "index": 5,
+      "name": "postboot1",
+      "offset": 0,
+      "magic_hex": "4c4f414414d01c0b34543c0b0070140b14d01c0b50de5b07643e6407"
+    },
+    {
+      "index": 7,
+      "name": "postboot3",
+      "offset": 0,
+      "magic_hex": "4c4f414424423d0b605bfa0b00903c0b24423d0bc4c69e07e8789f07"
+    },
+    {
+      "index": 9,
+      "name": "postboot5",
+      "offset": 0,
+      "magic_hex": "4c4f41448471120c7454220c00b0110c8471120cd03dfb0754fffb07"
+    },
+    {
+      "index": 20,
+      "name": "osdover",
+      "offset": 0,
+      "magic_hex": "46444c20466f6e7400"
+    },
+    {
+      "index": 29,
+      "name": "zimage",
+      "offset": 36,
+      "magic_hex": "18286f01"
+    },
+    {
+      "index": 30,
+      "name": "rootfs1",
+      "offset": 0,
+      "magic_hex": "68737173"
+    },
+    {
+      "index": 31,
+      "name": "rootfs2",
+      "offset": 0,
+      "magic_hex": "68737173"
+    },
+    {
+      "index": 43,
+      "name": "hm_d_nw",
+      "offset": 0,
+      "magic_hex": "43444e4e"
+    },
+    {
+      "index": 44,
+      "name": "hm_d_nw_sng",
+      "offset": 0,
+      "magic_hex": "43444e4e"
+    }
+  ],
+  "forbidden_u16_values": [
+    {
+      "name": "0x0681E9DE == 0xE009 broken menu loop",
+      "address": "0x0681E9DE",
+      "forbidden_hex": "09e0"
     }
   ]
 }

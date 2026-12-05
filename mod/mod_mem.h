@@ -29,7 +29,7 @@ static inline void mod_dcache_clean_inv(uint32_t addr, uint32_t bytes) {
 }
 
 static inline void mod_sync_icache(uint32_t addr, uint32_t bytes) {
-    mod_dcache_clean(addr, bytes);
+    mod_dcache_clean_inv(addr, bytes);
     uint32_t z = 0u;
     __asm__ volatile(
         "mcr p15, 0, %0, c7, c1, 0\n\t" /* ICIALLUIS */
@@ -161,6 +161,44 @@ static inline uint32_t mod_thumb_branch_u32(uint32_t src_va, uint32_t dst_va, in
     uint32_t hw1 = 0xF000u | (sign << 10) | imm10;
     uint32_t hw2 = (is_bl ? 0xD000u : 0x9000u) | (j1 << 13) | (j2 << 11) | imm11;
     return hw1 | (hw2 << 16);
+}
+
+/* Strictly enforce S5 runtime safety redlines against forbidden addresses:
+ *  - [0x06280000, 0x063C9000): RTOS exception vectors, early-boot init, ch4 gate, SD 0x063C1982 PHY
+ *                              (DualISO volatile DRAM word 0x063029D0 uses dedicated CAS API only)
+ *  - [0x063CA778, 0x063CA960): Channel-4 SD mount & emergency recovery launcher
+ *  - [0x06403540, 0x06433350): NAND/eMMC, CPU cache, SDMMC PHY & core FS FAT/exFAT drivers
+ *  - [0x066BFD22, 0x066BFD40): forbidden leaf physical-key helper 0x066BFD22
+ *  - [0x0F000000, 0x0F2F0000): audio/sound pool (must never collide with heap or overlays)
+ */
+static inline int mod_addr_is_redline(uint32_t va, uint32_t bytes) {
+    uint32_t lo = va & 0x7FFFFFFFu;
+    uint32_t hi = lo + (bytes ? bytes : 1u);
+    if (hi < lo) return 1;
+    if (lo < 0x063C9000u && hi > 0x06280000u) return 1;
+    if (lo < 0x063CA960u && hi > 0x063CA778u) return 1;
+    if (lo < 0x06433350u && hi > 0x06403540u) return 1;
+    if (lo < 0x066BFD40u && hi > 0x066BFD22u) return 1;
+    if (lo < 0x0F2F0000u && hi > 0x0F000000u) return 1;
+    return 0;
+}
+
+/* Atomic LDREX/STREX CAS update strictly allowlisted for volatile DRAM DualISO EEPROM word (0x063029D0). */
+static inline int mod_cas_volatile_eeprom_u32(uint32_t va, uint32_t clear_mask, uint32_t set_mask) {
+    uint32_t lo = va & 0x7FFFFFFFu;
+    if (lo != 0x063029D0u) return 0;
+    volatile uint32_t *ptr = (volatile uint32_t *)(uintptr_t)lo;
+    uint32_t oldv, newv, fail;
+    for (uint32_t tries = 0; tries < 64u; ++tries) {
+        __asm__ volatile("ldrex %0, [%1]" : "=&r"(oldv) : "r"(ptr) : "memory");
+        newv = (oldv & ~clear_mask) | set_mask;
+        __asm__ volatile("strex %0, %2, [%1]" : "=&r"(fail) : "r"(ptr), "r"(newv) : "memory");
+        if (!fail) {
+            mod_dcache_clean_inv(lo, 4u);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 #endif /* MOD_MEM_H */

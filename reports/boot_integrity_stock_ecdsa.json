@@ -1,9 +1,9 @@
 {
   "status": "PASS",
-  "policy_sha256": "22acadb0e5e320a725caa5bd9ba5353bd0254fff648f56c99425225feba67cbf",
+  "policy_sha256": "cb3cddf0ed45c21842c4ed143b83804abe1426ea1fc8709c835538ee8d1ebd54",
   "validation_profile": "stock",
   "candidate": "dist/S5___V30_stock_ecdsa.bin",
-  "candidate_sha256": "4acd137c2f64e3a015c4d400944e259285280a53ad485d89a5ba569301fabdd7",
+  "candidate_sha256": "066779b8ae84c597b698cc15dcc2f64d8ba335ad1ef87d9582c3cab7174a1897",
   "official_sha256": "b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1",
   "loaders": [
     {
@@ -229,6 +229,755 @@
       "passed": true,
       "changed_bytes": 0,
       "first_changed_addresses": []
+    },
+    {
+      "name": "ch4_kept_alive_uart_tasks",
+      "start": "0x648f380",
+      "end_exclusive": "0x648f620",
+      "official_sha256": "8eb811482ad553482f522c21ffe905353f5dad83431b647253672f0d707a4b24",
+      "expected_sha256": "8eb811482ad553482f522c21ffe905353f5dad83431b647253672f0d707a4b24",
+      "actual_sha256": "8eb811482ad553482f522c21ffe905353f5dad83431b647253672f0d707a4b24",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "ch4_gpio_adc_hw_sense",
+      "start": "0x6500780",
+      "end_exclusive": "0x6500820",
+      "official_sha256": "ecd4c160d23dd0316216ecd0e1acc8d2b5c8248198e1fa0ad11daded7ed41356",
+      "expected_sha256": "ecd4c160d23dd0316216ecd0e1acc8d2b5c8248198e1fa0ad11daded7ed41356",
+      "actual_sha256": "ecd4c160d23dd0316216ecd0e1acc8d2b5c8248198e1fa0ad11daded7ed41356",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rtos_sus_tsk_api",
+      "start": "0x6535968",
+      "end_exclusive": "0x6535a00",
+      "official_sha256": "b4d0c06c33d3f8b76e6a46980f25250ec8037eb34c1c4f2ce94720106118e95b",
+      "expected_sha256": "b4d0c06c33d3f8b76e6a46980f25250ec8037eb34c1c4f2ce94720106118e95b",
+      "actual_sha256": "b4d0c06c33d3f8b76e6a46980f25250ec8037eb34c1c4f2ce94720106118e95b",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "ch4_dial_key_sd_and_ev125_prod_seg0",
+      "start": "0x65439c0",
+      "end_exclusive": "0x65451f2",
+      "official_sha256": "a95bcde80c49f003dbc05322d6ac5fd2d431dcf566614628bf68509de4a601f3",
+      "expected_sha256": "a95bcde80c49f003dbc05322d6ac5fd2d431dcf566614628bf68509de4a601f3",
+      "actual_sha256": "a95bcde80c49f003dbc05322d6ac5fd2d431dcf566614628bf68509de4a601f3",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "ch4_dial_key_sd_and_ev125_prod_seg1",
+      "start": "0x6545224",
+      "end_exclusive": "0x6549620",
+      "official_sha256": "61ea9e4f11e44789985b8a7b65737b997cbe3557066c63b232ff3b3db7dfad01",
+      "expected_sha256": "61ea9e4f11e44789985b8a7b65737b997cbe3557066c63b232ff3b3db7dfad01",
+      "actual_sha256": "61ea9e4f11e44789985b8a7b65737b997cbe3557066c63b232ff3b3db7dfad01",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "ch4_early_key_helpers",
+      "start": "0x6549d20",
+      "end_exclusive": "0x6549e80",
+      "official_sha256": "5cf4065819f81996f8a5101ca94eaa5158e52c1fb7b5cd7a22955fdb485113e5",
+      "expected_sha256": "5cf4065819f81996f8a5101ca94eaa5158e52c1fb7b5cd7a22955fdb485113e5",
+      "actual_sha256": "5cf4065819f81996f8a5101ca94eaa5158e52c1fb7b5cd7a22955fdb485113e5",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "sd_file_exists_api",
+      "start": "0x65c6c60",
+      "end_exclusive": "0x65c6ce0",
+      "official_sha256": "f5c618efb0e2f7fa34febbef68b39f0e3b149fce52abb7dc86ba03398e4c458b",
+      "expected_sha256": "f5c618efb0e2f7fa34febbef68b39f0e3b149fce52abb7dc86ba03398e4c458b",
+      "actual_sha256": "f5c618efb0e2f7fa34febbef68b39f0e3b149fce52abb7dc86ba03398e4c458b",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "sd_mount_unmount_api",
+      "start": "0x65d2f20",
+      "end_exclusive": "0x65d4480",
+      "official_sha256": "5730a2f549ad23dd37898de7f500863b01eae09885def9e1abec11e322a569ff",
+      "expected_sha256": "5730a2f549ad23dd37898de7f500863b01eae09885def9e1abec11e322a569ff",
+      "actual_sha256": "5730a2f549ad23dd37898de7f500863b01eae09885def9e1abec11e322a569ff",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "irq_c_dispatcher",
+      "start": "0x65dd080",
+      "end_exclusive": "0x65dd180",
+      "official_sha256": "710abde900a53087b162bed8fb33edabc76d1af30e1cd1ff0ad9379492b634a3",
+      "expected_sha256": "710abde900a53087b162bed8fb33edabc76d1af30e1cd1ff0ad9379492b634a3",
+      "actual_sha256": "710abde900a53087b162bed8fb33edabc76d1af30e1cd1ff0ad9379492b634a3",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "hw_reset_power_ctrl",
+      "start": "0x66806c0",
+      "end_exclusive": "0x6680740",
+      "official_sha256": "4f30b415e7dfcb3f59515100b20992f8ccf7c102de6849150b213082b494259e",
+      "expected_sha256": "4f30b415e7dfcb3f59515100b20992f8ccf7c102de6849150b213082b494259e",
+      "actual_sha256": "4f30b415e7dfcb3f59515100b20992f8ccf7c102de6849150b213082b494259e",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "libc_strcmp_arm",
+      "start": "0x66bdd24",
+      "end_exclusive": "0x66bddf0",
+      "official_sha256": "8998df176f4806967bba838608d14d83a5c074bbde72e2dd678278a53d6eb002",
+      "expected_sha256": "8998df176f4806967bba838608d14d83a5c074bbde72e2dd678278a53d6eb002",
+      "actual_sha256": "8998df176f4806967bba838608d14d83a5c074bbde72e2dd678278a53d6eb002",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "libc_mem_cache_rtos_helpers",
+      "start": "0x66c1a60",
+      "end_exclusive": "0x66c2670",
+      "official_sha256": "c19c075284a19a10b8a6dd98d0e8d39255d23599076ada20984d7ad68c833cdb",
+      "expected_sha256": "c19c075284a19a10b8a6dd98d0e8d39255d23599076ada20984d7ad68c833cdb",
+      "actual_sha256": "c19c075284a19a10b8a6dd98d0e8d39255d23599076ada20984d7ad68c833cdb",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "libc_memcmp",
+      "start": "0x672d660",
+      "end_exclusive": "0x672d6c0",
+      "official_sha256": "2ed209dd9134ce533d532d258fb3ed35ab71974e942a9a255627d9b3a67f791d",
+      "expected_sha256": "2ed209dd9134ce533d532d258fb3ed35ab71974e942a9a255627d9b3a67f791d",
+      "actual_sha256": "2ed209dd9134ce533d532d258fb3ed35ab71974e942a9a255627d9b3a67f791d",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "fs_close_and_open_fat_exfat",
+      "start": "0x67da140",
+      "end_exclusive": "0x67dc2a0",
+      "official_sha256": "0fb0581d9e6383ddf31aa9af82463dadaa8b5f596eabc392497ff21157c4531a",
+      "expected_sha256": "0fb0581d9e6383ddf31aa9af82463dadaa8b5f596eabc392497ff21157c4531a",
+      "actual_sha256": "0fb0581d9e6383ddf31aa9af82463dadaa8b5f596eabc392497ff21157c4531a",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "model_id_mc801_getter",
+      "start": "0x67ff130",
+      "end_exclusive": "0x67ff180",
+      "official_sha256": "f6a3843e1847b8d627cbebbda7a8af77e649a31ffd29ed1723c9e350237d8888",
+      "expected_sha256": "f6a3843e1847b8d627cbebbda7a8af77e649a31ffd29ed1723c9e350237d8888",
+      "actual_sha256": "f6a3843e1847b8d627cbebbda7a8af77e649a31ffd29ed1723c9e350237d8888",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "nand_block_io_wrapper",
+      "start": "0x68096da",
+      "end_exclusive": "0x6809b30",
+      "official_sha256": "e1875715cd1ad2e16b390b4238221e90a38ea5212796ccb5b62304f89b540bb9",
+      "expected_sha256": "e1875715cd1ad2e16b390b4238221e90a38ea5212796ccb5b62304f89b540bb9",
+      "actual_sha256": "e1875715cd1ad2e16b390b4238221e90a38ea5212796ccb5b62304f89b540bb9",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "menu_service_update_pre_switch_seg0",
+      "start": "0x681e90a",
+      "end_exclusive": "0x681e9a2",
+      "official_sha256": "46e2051bb5161b96fa9d078adafce913fa4b50ae913e97a554c303ce5fb74026",
+      "expected_sha256": "46e2051bb5161b96fa9d078adafce913fa4b50ae913e97a554c303ce5fb74026",
+      "actual_sha256": "46e2051bb5161b96fa9d078adafce913fa4b50ae913e97a554c303ce5fb74026",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "menu_service_update_mid",
+      "start": "0x681e9a4",
+      "end_exclusive": "0x681e9de",
+      "official_sha256": "3b53846a3e314f6dbc109128851fb867b13fb165d0e6eb589b57cb09408e9457",
+      "expected_sha256": "3b53846a3e314f6dbc109128851fb867b13fb165d0e6eb589b57cb09408e9457",
+      "actual_sha256": "3b53846a3e314f6dbc109128851fb867b13fb165d0e6eb589b57cb09408e9457",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "menu_service_update_post",
+      "start": "0x681e9e0",
+      "end_exclusive": "0x681ea00",
+      "official_sha256": "4bafa470fbb70ba1ba079912d6f6472aa2c333044397b8247179d1dd55ecef21",
+      "expected_sha256": "4bafa470fbb70ba1ba079912d6f6472aa2c333044397b8247179d1dd55ecef21",
+      "actual_sha256": "4bafa470fbb70ba1ba079912d6f6472aa2c333044397b8247179d1dd55ecef21",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "eeprom_cal_nvram_manager",
+      "start": "0x6832104",
+      "end_exclusive": "0x6832650",
+      "official_sha256": "0d1ed3026744336d88cc9f799b3a92bcad2e134c92ee1ea3aae399c651a0e57a",
+      "expected_sha256": "0d1ed3026744336d88cc9f799b3a92bcad2e134c92ee1ea3aae399c651a0e57a",
+      "actual_sha256": "0d1ed3026744336d88cc9f799b3a92bcad2e134c92ee1ea3aae399c651a0e57a",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "outer_crc32_core",
+      "start": "0x6844438",
+      "end_exclusive": "0x68444cc",
+      "official_sha256": "81f3e239844941a027a492ccd1e5a7055c6c7a3a5dedaa949a2a8e3fceea73c9",
+      "expected_sha256": "81f3e239844941a027a492ccd1e5a7055c6c7a3a5dedaa949a2a8e3fceea73c9",
+      "actual_sha256": "81f3e239844941a027a492ccd1e5a7055c6c7a3a5dedaa949a2a8e3fceea73c9",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "crypto_stream_crc_aes_wrap",
+      "start": "0x6854f7c",
+      "end_exclusive": "0x6855660",
+      "official_sha256": "9a80b9016aa9ae2749a0496f890bdebe9676bea0bfcd959c4955ec828b4eebbf",
+      "expected_sha256": "9a80b9016aa9ae2749a0496f890bdebe9676bea0bfcd959c4955ec828b4eebbf",
+      "actual_sha256": "9a80b9016aa9ae2749a0496f890bdebe9676bea0bfcd959c4955ec828b4eebbf",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "nand_hal_and_led_ctrl_seg0",
+      "start": "0x68604fe",
+      "end_exclusive": "0x6860964",
+      "official_sha256": "44e6bc357f21eb57379b7c1780af558966aff14283f208f0e9a873b16ab2dd75",
+      "expected_sha256": "44e6bc357f21eb57379b7c1780af558966aff14283f208f0e9a873b16ab2dd75",
+      "actual_sha256": "44e6bc357f21eb57379b7c1780af558966aff14283f208f0e9a873b16ab2dd75",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "nand_updater_core_engine_seg0",
+      "start": "0x6867476",
+      "end_exclusive": "0x686749e",
+      "official_sha256": "016f76268d57883d11e85dc46fd5e74ce5c4e74c330a8b0dd0f4053e7a897e65",
+      "expected_sha256": "016f76268d57883d11e85dc46fd5e74ce5c4e74c330a8b0dd0f4053e7a897e65",
+      "actual_sha256": "016f76268d57883d11e85dc46fd5e74ce5c4e74c330a8b0dd0f4053e7a897e65",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "nand_updater_core_engine_seg1",
+      "start": "0x6867b4e",
+      "end_exclusive": "0x6867cc4",
+      "official_sha256": "fcc2750d15b3e312bfaecc6cfd72cba2af3dfc8aff491923dcddb8e7aba00fe6",
+      "expected_sha256": "fcc2750d15b3e312bfaecc6cfd72cba2af3dfc8aff491923dcddb8e7aba00fe6",
+      "actual_sha256": "fcc2750d15b3e312bfaecc6cfd72cba2af3dfc8aff491923dcddb8e7aba00fe6",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "upd_hdr_usbcharge_eepfix_post_seg0",
+      "start": "0x6867d5a",
+      "end_exclusive": "0x6867ec0",
+      "official_sha256": "27a4dc0d22a292d3aefed93c5478d7000aaecdd78e72e9706d7c55c9d38da0ce",
+      "expected_sha256": "27a4dc0d22a292d3aefed93c5478d7000aaecdd78e72e9706d7c55c9d38da0ce",
+      "actual_sha256": "27a4dc0d22a292d3aefed93c5478d7000aaecdd78e72e9706d7c55c9d38da0ce",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "hw_reboot_caller",
+      "start": "0x6878f60",
+      "end_exclusive": "0x6878fc0",
+      "official_sha256": "b29a0914d9def7fc4d9b46cd8d6e3bd657d9860a117992643a5bed65c4c21c92",
+      "expected_sha256": "b29a0914d9def7fc4d9b46cd8d6e3bd657d9860a117992643a5bed65c4c21c92",
+      "actual_sha256": "b29a0914d9def7fc4d9b46cd8d6e3bd657d9860a117992643a5bed65c4c21c92",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "aes5_ecdsa_core_cipher",
+      "start": "0x68c0400",
+      "end_exclusive": "0x68c0928",
+      "official_sha256": "eb7259b27fcbd7cb2878a18924018d7c3fac00193bc9ccb06bb5cdf750b9ed50",
+      "expected_sha256": "eb7259b27fcbd7cb2878a18924018d7c3fac00193bc9ccb06bb5cdf750b9ed50",
+      "actual_sha256": "eb7259b27fcbd7cb2878a18924018d7c3fac00193bc9ccb06bb5cdf750b9ed50",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "sha256_engine_and_phase_c_merge",
+      "start": "0x68c3264",
+      "end_exclusive": "0x68c38ec",
+      "official_sha256": "8ee849d3ce09cd2a3fe923a2a9f7bddd895934252bfec541a7a558f2bc08085b",
+      "expected_sha256": "8ee849d3ce09cd2a3fe923a2a9f7bddd895934252bfec541a7a558f2bc08085b",
+      "actual_sha256": "8ee849d3ce09cd2a3fe923a2a9f7bddd895934252bfec541a7a558f2bc08085b",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "pkg_verify_post_commit_helpers_seg0",
+      "start": "0x68c734c",
+      "end_exclusive": "0x68c7388",
+      "official_sha256": "77459c66d91ee24d30d40fd27b8b731d91d1413f37b106d130f53e9fd80d1a6e",
+      "expected_sha256": "77459c66d91ee24d30d40fd27b8b731d91d1413f37b106d130f53e9fd80d1a6e",
+      "actual_sha256": "77459c66d91ee24d30d40fd27b8b731d91d1413f37b106d130f53e9fd80d1a6e",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "arm32_rtos_kernel_irq_smp",
+      "start": "0x68e4684",
+      "end_exclusive": "0x68f9cfc",
+      "official_sha256": "6592e67d318cc367be40dc18a612bd30bef80b290306f80768252c2a3fc17f9a",
+      "expected_sha256": "6592e67d318cc367be40dc18a612bd30bef80b290306f80768252c2a3fc17f9a",
+      "actual_sha256": "6592e67d318cc367be40dc18a612bd30bef80b290306f80768252c2a3fc17f9a",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rodata_eeprom_magic_table",
+      "start": "0x6f0d9d8",
+      "end_exclusive": "0x6f0dcf0",
+      "official_sha256": "b1628d3e264c6fc3cc2703a6f7f72f8ebee0c7c8fff1f696da4b994e49404f81",
+      "expected_sha256": "b1628d3e264c6fc3cc2703a6f7f72f8ebee0c7c8fff1f696da4b994e49404f81",
+      "actual_sha256": "b1628d3e264c6fc3cc2703a6f7f72f8ebee0c7c8fff1f696da4b994e49404f81",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rodata_rtos_id_tables",
+      "start": "0x6f48eb0",
+      "end_exclusive": "0x6f49900",
+      "official_sha256": "6095e7253109e129210dd7a37fdb55c683c1e1b90d9038a46fc8fcaaea0b05e6",
+      "expected_sha256": "6095e7253109e129210dd7a37fdb55c683c1e1b90d9038a46fc8fcaaea0b05e6",
+      "actual_sha256": "6095e7253109e129210dd7a37fdb55c683c1e1b90d9038a46fc8fcaaea0b05e6",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rodata_aes_sbox_vtable",
+      "start": "0x6f503dc",
+      "end_exclusive": "0x6f50654",
+      "official_sha256": "6e55c5ad0ca27d2b07f8fd3d244180301d987bff0c5109ac16aa3aa7116b7c7c",
+      "expected_sha256": "6e55c5ad0ca27d2b07f8fd3d244180301d987bff0c5109ac16aa3aa7116b7c7c",
+      "actual_sha256": "6e55c5ad0ca27d2b07f8fd3d244180301d987bff0c5109ac16aa3aa7116b7c7c",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rodata_crc32_sha256_pb_tbl",
+      "start": "0x6f526b0",
+      "end_exclusive": "0x6f52d70",
+      "official_sha256": "f615ecc661d594c8f38e080a599233fc55e623ab924e7480fc2d61c469185e4d",
+      "expected_sha256": "f615ecc661d594c8f38e080a599233fc55e623ab924e7480fc2d61c469185e4d",
+      "actual_sha256": "f615ecc661d594c8f38e080a599233fc55e623ab924e7480fc2d61c469185e4d",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "rodata_ecdsa_keys_nand_map",
+      "start": "0x6f53700",
+      "end_exclusive": "0x6f538c0",
+      "official_sha256": "1d207a2ae65f1e9e93f5f2d0f5b6e28982d9b6490b53cb064924dde5c92b74ed",
+      "expected_sha256": "1d207a2ae65f1e9e93f5f2d0f5b6e28982d9b6490b53cb064924dde5c92b74ed",
+      "actual_sha256": "1d207a2ae65f1e9e93f5f2d0f5b6e28982d9b6490b53cb064924dde5c92b74ed",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "data_init_pre_vidtbl",
+      "start": "0x70879b8",
+      "end_exclusive": "0x7089500",
+      "official_sha256": "615f12da909dd55ea2b9ef413ba8416cb469e3e829b02fab610ee3726a34ded8",
+      "expected_sha256": "615f12da909dd55ea2b9ef413ba8416cb469e3e829b02fab610ee3726a34ded8",
+      "actual_sha256": "615f12da909dd55ea2b9ef413ba8416cb469e3e829b02fab610ee3726a34ded8",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "data_init_post_vidtbl",
+      "start": "0x7089800",
+      "end_exclusive": "0x70dc95c",
+      "official_sha256": "ce176f9a65d896ed2bd4a40282ce1716bf2b65b00f0e0ddc34589192fc557a09",
+      "expected_sha256": "ce176f9a65d896ed2bd4a40282ce1716bf2b65b00f0e0ddc34589192fc557a09",
+      "actual_sha256": "ce176f9a65d896ed2bd4a40282ce1716bf2b65b00f0e0ddc34589192fc557a09",
+      "matches_official": true,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    },
+    {
+      "name": "0x0681E9DE == 0xE009 broken menu loop",
+      "start": "0x0681E9DE",
+      "end_exclusive": "0x681e9e0",
+      "official_sha256": "",
+      "expected_sha256": "",
+      "actual_sha256": "0ae0",
+      "matches_official": false,
+      "declared_patch": null,
+      "passed": true,
+      "changed_bytes": 0,
+      "first_changed_addresses": []
+    }
+  ],
+  "hard_locked_partitions": [
+    {
+      "index": 0,
+      "name": "loader1",
+      "lock": "BOOT",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 1,
+      "name": "loader2",
+      "lock": "BOOT",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 2,
+      "name": "loader3",
+      "lock": "BOOT",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 4,
+      "name": "storage",
+      "lock": "BOOT",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 6,
+      "name": "postboot2",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 8,
+      "name": "postboot4",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 10,
+      "name": "dram_sleep",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 11,
+      "name": "eep_ow_a",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 12,
+      "name": "eep_ow_b",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 13,
+      "name": "eep_adj",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 14,
+      "name": "eep_fix",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 15,
+      "name": "eep_act_a",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 16,
+      "name": "eep_act_b",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 17,
+      "name": "history",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 18,
+      "name": "lens_hist",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 22,
+      "name": "fileinfo",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 23,
+      "name": "ninsho_db",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 24,
+      "name": "koutei_kao",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 25,
+      "name": "wifi_info",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 26,
+      "name": "menu_save",
+      "lock": "PERSIST_DB",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 27,
+      "name": "zboot",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 28,
+      "name": "dtb",
+      "lock": "HW_CAL",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    },
+    {
+      "index": 32,
+      "name": "usbcharge",
+      "lock": "HW_MCU",
+      "descriptor_equal": true,
+      "ciphertext_equal": true,
+      "passed": true
+    }
+  ],
+  "partition_magic_checks": [
+    {
+      "index": 5,
+      "name": "postboot1",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 7,
+      "name": "postboot3",
+      "passed": true,
+      "source": "decrypted_magic"
+    },
+    {
+      "index": 9,
+      "name": "postboot5",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 20,
+      "name": "osdover",
+      "passed": true,
+      "source": "decrypted_magic"
+    },
+    {
+      "index": 29,
+      "name": "zimage",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 30,
+      "name": "rootfs1",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 31,
+      "name": "rootfs2",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 43,
+      "name": "hm_d_nw",
+      "passed": true,
+      "source": "stock_ciphertext"
+    },
+    {
+      "index": 44,
+      "name": "hm_d_nw_sng",
+      "passed": true,
+      "source": "stock_ciphertext"
     }
   ],
   "limitations": "Pinned loader components and audited early-startup/recovery/update regions, including shared validation. This list is not proof of exhaustive indirect-call coverage or hardware recovery."

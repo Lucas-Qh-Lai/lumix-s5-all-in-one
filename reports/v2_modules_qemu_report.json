@@ -1,0 +1,13 @@
+{
+  "hardware_tested": false,
+  "checks": [
+    "Boot-loop breaker (0x07203000) tripped to Safe Mode after 2 faults & tracked 0x06642F5C telemetry",
+    "0x06642F5C physical key trigger loaded ABI v3 (phys_hits=1)",
+    "Page 0 Video V2: ALL-I (0x067E6DD8=0x03FC), S&Q 10-bit, HEVC 265M, zero 0x00EF/0x00F0 verified",
+    "Page 1 Photo V2: HHRS 0x501, LiveND, TimeLapse AE, DualISO LDREX/STREX CAS verified",
+    "Page 2 LUT & Formats V2: FMTFAC (0x068263CE) + Spektr mutual-exclusion LUT guard verified",
+    "Page 3 MBURST v1.4: 8 hooks & 0x86378700 code cave active",
+    "Page 4 Monitor & SD Fix V2: WFM, CinHUD, Shutoff, SD Fix active; 0x063C1982/0x066BFD22 untouched",
+    "Page 5 Atomic Reset All restored ALL V2 patches & DualISO CAS back to exact stock"
+  ]
+}

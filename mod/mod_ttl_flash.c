@@ -199,4 +199,40 @@ int mod_flash120_set(uint8_t mode) {
     return 1;
 }
 
+/* ---- MBURST v1.4: Fix M-mode flash continuous burst throttling ---- */
+#define TTL_MBURST_VA   0x86378700u
+
+int mod_mburst_set(int enable) {
+    struct { uint32_t va; uint32_t stk; uint32_t off; } sites[8] = {
+        { 0x06819028u, mod_thumb_branch_u32(0x86819028u, 0x86844256u, 1), MBURST_OFF_CAPMODE  },
+        { 0x066A29B4u, mod_thumb_branch_u32(0x866A29B4u, 0x86844256u, 1), MBURST_OFF_CAPMODE  },
+        { 0x066A28F0u, mod_thumb_branch_u32(0x866A28F0u, 0x866B1816u, 1), MBURST_OFF_UPPER    },
+        { 0x067207F4u, mod_thumb_branch_u32(0x867207F4u, 0x86514008u, 1), MBURST_OFF_BURST_LV },
+        { 0x06720C46u, mod_thumb_branch_u32(0x86720C46u, 0x86734A10u, 1), MBURST_OFF_LV_GATE  },
+        { 0x066D1B92u, mod_thumb_branch_u32(0x866D1B92u, 0x86734A10u, 1), MBURST_OFF_SEQ_SKIP },
+        { 0x067363DEu, mod_thumb_branch_u32(0x867363DEu, 0x86734A10u, 1), MBURST_OFF_OVL_SKIP },
+        { 0x06710F66u, mod_thumb_branch_u32(0x86710F66u, 0x867708C6u, 1), MBURST_OFF_ARM_HOOK },
+    };
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        uint32_t cur = mod_read_u32(sites[i].va);
+        uint32_t tgt = TTL_MBURST_VA + sites[i].off;
+        uint32_t h   = mod_thumb_branch_u32(sites[i].va | 0x80000000u, tgt, 1);
+        if (cur != sites[i].stk && cur != h)
+            return 0;
+    }
+    if (!enable) {
+        for (uint32_t i = 0u; i < 8u; ++i) {
+            mod_write_u32_dual(sites[i].va, sites[i].stk);
+        }
+        mod_zero_bytes_dual(TTL_MBURST_VA, sizeof(PAY_MBURST_V14));
+        return 1;
+    }
+    mod_write_bytes_dual(TTL_MBURST_VA, PAY_MBURST_V14, sizeof(PAY_MBURST_V14));
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        uint32_t tgt = TTL_MBURST_VA + sites[i].off;
+        mod_write_u32_dual(sites[i].va, mod_thumb_branch_u32(sites[i].va | 0x80000000u, tgt, 1));
+    }
+    return 1;
+}
+
 #endif /* MOD_TTL_FLASH_C */

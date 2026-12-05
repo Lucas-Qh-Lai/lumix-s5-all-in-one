@@ -1,6 +1,6 @@
 {
-  "guards_count": 70,
-  "guards_passed": 70,
+  "guards_count": 86,
+  "guards_passed": 86,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -495,6 +495,118 @@
       "va": "0x8736abce",
       "expected": "ec26",
       "actual": "ec26",
+      "passed": true
+    },
+    {
+      "name": "v2_phys_key_gate_callsite",
+      "va": "0x06642f5c",
+      "expected": "7cf0e1fe",
+      "actual": "7cf0e1fe",
+      "passed": true
+    },
+    {
+      "name": "v2_sd_fix_200ma_callsite",
+      "va": "0x064bbe6a",
+      "expected": "fff766fb",
+      "actual": "fff766fb",
+      "passed": true
+    },
+    {
+      "name": "v2_sd_fix_blind_probe_callsite",
+      "va": "0x063ca3ae",
+      "expected": "f5f732fd",
+      "actual": "f5f732fd",
+      "passed": true
+    },
+    {
+      "name": "v2_sd_fix_wifi_uhs2_callsite",
+      "va": "0x063e5ef4",
+      "expected": "fff791ff",
+      "actual": "fff791ff",
+      "passed": true
+    },
+    {
+      "name": "v2_hhrs_ibis_gate_callsite",
+      "va": "0x066866f8",
+      "expected": "fff7eaff",
+      "actual": "fff7eaff",
+      "passed": true
+    },
+    {
+      "name": "v2_lvcnd_leaf_callsite",
+      "va": "0x06794b3e",
+      "expected": "fff734ff",
+      "actual": "fff734ff",
+      "passed": true
+    },
+    {
+      "name": "v2_timelaps_state_callsite",
+      "va": "0x066ab30c",
+      "expected": "b1f5e3fd",
+      "actual": "b1f5e3fd",
+      "passed": true
+    },
+    {
+      "name": "v2_fmtfac_rec_limit_callsite",
+      "va": "0x068263ce",
+      "expected": "fff7f5fe",
+      "actual": "fff7f5fe",
+      "passed": true
+    },
+    {
+      "name": "v2_shutoff_s4_callsite",
+      "va": "0x066c0d9c",
+      "expected": "78f131ff",
+      "actual": "78f131ff",
+      "passed": true
+    },
+    {
+      "name": "v2_shutoff_s6_callsite",
+      "va": "0x066c113c",
+      "expected": "78f161fd",
+      "actual": "78f161fd",
+      "passed": true
+    },
+    {
+      "name": "v2_mburst_capmode_callsite",
+      "va": "0x06819028",
+      "expected": "2bf015f9",
+      "actual": "2bf015f9",
+      "passed": true
+    },
+    {
+      "name": "v2_mburst_burst_start_callsite",
+      "va": "0x066a29b4",
+      "expected": "a1f14ffc",
+      "actual": "a1f14ffc",
+      "passed": true
+    },
+    {
+      "name": "v2_mburst_burst_lv_callsite",
+      "va": "0x067207f4",
+      "expected": "f3f508fc",
+      "actual": "f3f508fc",
+      "passed": true
+    },
+    {
+      "name": "v2_mburst_arm_hook_callsite",
+      "va": "0x06710f66",
+      "expected": "5ff0aefc",
+      "actual": "5ff0aefc",
+      "passed": true
+    },
+    {
+      "name": "v2_wfm_pb1_callsite",
+      "va": "0x8727bec2",
+      "expected": "c2f081fb",
+      "actual": "c2f081fb",
+      "passed": true
+    },
+    {
+      "name": "v2_cn_lang_osd_set_lang",
+      "va": "0x8736368a",
+      "expected": "10b50446",
+      "actual": "10b50446",
       "passed": true
     }
   ],

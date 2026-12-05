@@ -207,16 +207,26 @@ static inline void process_pair_ycbcr9(const uint32_t *p_uv, unsigned y0, unsign
 int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
     (void)image_id;
 
-    /* Invalidate CcState cache lines so SMP cores always see live Control Center updates */
-    cache_range(HOOK_CC_STATE_ADDR, 64u, 0);
+    /* Invalidate 128B CcState cache lines so SMP cores always see live Control Center V2 updates */
+    cache_range(HOOK_CC_STATE_ADDR, 128u, 0);
     const volatile uint32_t *cc_hdr = (const volatile uint32_t *)(uintptr_t)HOOK_CC_STATE_ADDR;
     const volatile uint8_t *cc_bytes = (const volatile uint8_t *)(uintptr_t)HOOK_CC_STATE_ADDR;
     int cc_valid = (cc_hdr[0] == 0x53354343u);
+    /* Enforce mutual exclusion: Spektrafilm [Beta] (film_deco_mode @ +79 == 1) suspends LUT baker */
+    if (cc_valid && cc_bytes[79] == 1u)
+        return status;
+    uint8_t strength_idx = cc_valid ? cc_bytes[76] : 0u; /* 0=100%, 1=75%, 2=50%, 3=25%, 4=0% */
+    if (strength_idx >= 4u)
+        return status;
     int all_styles = cc_valid && (cc_bytes[6] != 0u);
+    uint8_t style_bind = cc_valid ? cc_bytes[89] : 0u; /* 0=follow all_styles, 1=VLog/HLG only, 2=per-style */
     uint8_t photo_style = *(const volatile uint8_t *)(uintptr_t)0x08cc1864u;
-    /* Verified S5 V2.9 Photo Style IDs: 0x0A/0x0B = V-Log, 0x1E..0x27 = My Photo Style 1..10 */
-    int is_rtl_style = all_styles || (photo_style == 0x0au) || (photo_style == 0x0bu) ||
+    /* Verified S5 V2.9 Photo Style IDs: 0x0A/0x0B = V-Log, 0x0C = HLG, 0x1E..0x27 = My Photo Style 1..10 */
+    int is_rtl_style = (all_styles && style_bind != 1u) ||
+                       (photo_style == 0x0au) || (photo_style == 0x0bu) || (photo_style == 0x0cu) ||
                        (photo_style >= 0x1eu && photo_style <= 0x27u);
+    if (cc_valid && style_bind == 2u)
+        is_rtl_style = 1;
     unsigned width  = get16(description + 0x1c);
     unsigned height = get16(description + 0x1e);
 
@@ -267,7 +277,18 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
             unsigned cr_u = (unsigned)((int)c[x + 1u] + 128);
             const uint32_t *p_uv = dynamic_ycbcr_lut9 + (cr_u >> 5) * 81u + (cb_u >> 5) * 9u;
             int cb_w = (int)(cb_u & 31u), cr_w = (int)(cr_u & 31u);
-            process_pair_ycbcr9(p_uv, y[x], y[x + 1u], cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
+            if (strength_idx == 0u) {
+                process_pair_ycbcr9(p_uv, y[x], y[x + 1u], cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
+            } else {
+                uint8_t y0_in = y[x], y1_in = y[x + 1u];
+                int8_t cb_in = c[x], cr_in = c[x + 1u];
+                process_pair_ycbcr9(p_uv, y0_in, y1_in, cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
+                int w = (int)(4u - strength_idx); /* 3=75%, 2=50%, 1=25% */
+                y[x]      = (uint8_t)(((int)y0_in * (4 - w) + (int)y[x] * w + 2) >> 2);
+                y[x + 1u] = (uint8_t)(((int)y1_in * (4 - w) + (int)y[x + 1u] * w + 2) >> 2);
+                c[x]      = (int8_t)(((int)cb_in * (4 - w) + (int)c[x] * w + 2) >> 2);
+                c[x + 1u] = (int8_t)(((int)cr_in * (4 - w) + (int)c[x + 1u] * w + 2) >> 2);
+            }
         }
     }
 

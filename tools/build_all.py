@@ -36,13 +36,15 @@ MOD_STATE_ADDR = 0x07200000
 MOD_STATE_CLEAR_SIZE = 0x4000
 
 S5_MOD_HDR_MAGIC = 0x444D3553  # "S5MD"
-S5_MOD_ABI_VERSION = 2
+S5_MOD_ABI_VERSION = 3
 
 # Minimal resident hooks in 03_program.bin (ALL >= 0x064759BE, outside protected [0x06280000, 0x064759BE)!)
 RAW_INPUT_CALLSITE_LOW = 0x064759BE
 RAW_INPUT_ORIG_LOW = 0x06642D22
 KEY_DISPATCH_LOW = 0x064759C6
 KEY_DISPATCH_ORIG_LOW = 0x06643680
+PHYS_KEY_GATE_LOW = 0x06642F5C
+PHYS_KEY_GATE_ORIG_LOW = 0x066BFD22
 UI_EVENT_ENTRY_LOW = 0x066BEEA6
 UI_EVENT_ORIG_PROLOGUE = bytes.fromhex("2de9f041")
 SETUP_PIXEL_REFRESH_LOW = 0x068596AE
@@ -61,6 +63,7 @@ PERMANENT_ECDSA_LOW = 0x068C704E
 
 # 20_osdover.bin exact-length UTF-16LE labels
 OSDOVER_ZH_OFF = 0x876436
+OSDOVER_ZH_TW_OFF = 0x92DDE4
 OSDOVER_EN_OFF = 0x551654
 
 
@@ -216,13 +219,33 @@ def link_obj_split_bss(obj_bytes: bytes, base_addr: int) -> tuple[bytearray, int
     return payload, bss_size, sym_addrs
 
 
+def assert_elf_no_vfp(obj_raw: bytes, label: str) -> None:
+    sections, _ = parse_elf32(obj_raw)
+    md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+    vfp_mnemonics = {
+        "vldr", "vstr", "vpush", "vpop", "vmov", "vadd", "vsub", "vmul",
+        "vdiv", "vcmp", "vcmpe", "vcvt", "vcvtr", "vmla", "vmls", "vabs",
+        "vneg", "vsqrt", "vmrs", "vmsr",
+    }
+    for s in sections:
+        if (s["flags"] & 0x4) and s["data"]:
+            for insn in md.disasm(s["data"], 0):
+                mn = insn.mnemonic.split(".")[0]
+                if mn in vfp_mnemonics:
+                    raise RuntimeError(
+                        f"Forbidden VFP/NEON insn '{insn.mnemonic} {insn.op_str}' in {label} ({s['name']}+0x{insn.address:x})"
+                    )
+
+
 def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> dict:
     # Start directly from official untouched 03_program.bin (zero video/double-LUT static writes!)
     prog = bytearray((dec_dir / "03_program.bin").read_bytes())
 
     loader_o = out_dir / "s5_loader.o"
     clang_compile(REPO_ROOT / "loader" / "s5_loader.c", loader_o, "-Os", [REPO_ROOT / "loader"])
-    payload, bss_size, syms = link_obj_split_bss(loader_o.read_bytes(), LOADER_CAVE_LOW)
+    loader_obj_raw = loader_o.read_bytes()
+    assert_elf_no_vfp(loader_obj_raw, "s5_loader.o")
+    payload, bss_size, syms = link_obj_split_bss(loader_obj_raw, LOADER_CAVE_LOW)
     assert bss_size == 0
     assert len(payload) <= 0x4000, f"s5_loader exceeds 16 KB window ({len(payload)} B)"
     (out_dir / "s5_loader_payload.bin").write_bytes(payload)
@@ -239,10 +262,14 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     assert prog[st_off:st_off + MOD_STATE_CLEAR_SIZE] == b"\xff" * MOD_STATE_CLEAR_SIZE
     prog[st_off:st_off + MOD_STATE_CLEAR_SIZE] = b"\x00" * MOD_STATE_CLEAR_SIZE
 
-    # Minimal 7 resident hooks (>= 0x064759BE, outside protected front region)
+    # Minimal 8 resident hooks (>= 0x064759BE, outside protected front & 48 regions)
     raw_off = RAW_INPUT_CALLSITE_LOW - PROG_BASE_LOW
     assert prog[raw_off:raw_off + 4] == make_bl(RAW_INPUT_CALLSITE_LOW, RAW_INPUT_ORIG_LOW)
     prog[raw_off:raw_off + 4] = make_bl(RAW_INPUT_CALLSITE_LOW, syms["ldr_raw_input_hook"] & ~1)
+
+    pk_off = PHYS_KEY_GATE_LOW - PROG_BASE_LOW
+    assert prog[pk_off:pk_off + 4] == make_bl(PHYS_KEY_GATE_LOW, PHYS_KEY_GATE_ORIG_LOW)
+    prog[pk_off:pk_off + 4] = make_bl(PHYS_KEY_GATE_LOW, syms["ldr_phys_key_hook"] & ~1)
 
     kd_off = KEY_DISPATCH_LOW - PROG_BASE_LOW
     assert prog[kd_off:kd_off + 4] == make_bl(KEY_DISPATCH_LOW, KEY_DISPATCH_ORIG_LOW)
@@ -312,10 +339,13 @@ def build_base_postboot3(dec_dir: Path, out_dir: Path) -> dict:
 def build_osdover(dec_dir: Path, out_dir: Path) -> dict:
     osd = bytearray((dec_dir / "20_osdover.bin").read_bytes())
     zh_old, zh_new = "像素更新".encode("utf-16le"), "控制中心".encode("utf-16le")
+    zh_tw_old, zh_tw_new = "畫素更新".encode("utf-16le"), "控制中心".encode("utf-16le")
     en_old, en_new = "Pixel Refresh".encode("utf-16le"), "ControlCenter".encode("utf-16le")
     assert osd[OSDOVER_ZH_OFF:OSDOVER_ZH_OFF + len(zh_old)] == zh_old
+    assert osd[OSDOVER_ZH_TW_OFF:OSDOVER_ZH_TW_OFF + len(zh_tw_old)] == zh_tw_old
     assert osd[OSDOVER_EN_OFF:OSDOVER_EN_OFF + len(en_old)] == en_old
     osd[OSDOVER_ZH_OFF:OSDOVER_ZH_OFF + len(zh_new)] = zh_new
+    osd[OSDOVER_ZH_TW_OFF:OSDOVER_ZH_TW_OFF + len(zh_tw_new)] = zh_tw_new
     osd[OSDOVER_EN_OFF:OSDOVER_EN_OFF + len(en_new)] = en_new
     (out_dir / "20_osdover.bin").write_bytes(osd)
     return {"sha256": sha256(osd)}
@@ -327,7 +357,9 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
         REPO_ROOT / "mod" / "s5_mod_main.c", mod_o, "-O2",
         [REPO_ROOT / "loader", REPO_ROOT / "mod", REPO_ROOT / "src"],
     )
-    payload, bss_size, syms = link_obj_split_bss(mod_o.read_bytes(), MOD_LOAD_ADDR)
+    mod_obj_raw = mod_o.read_bytes()
+    assert_elf_no_vfp(mod_obj_raw, "s5_mod_main.o")
+    payload, bss_size, syms = link_obj_split_bss(mod_obj_raw, MOD_LOAD_ADDR)
     entry_addr = syms["s5_mod_main"] | 1
     assert len(payload) + bss_size <= 0x00100000, "S5_MOD.BIN exceeds 1 MB window!"
 

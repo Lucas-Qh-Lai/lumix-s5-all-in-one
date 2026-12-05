@@ -19,7 +19,14 @@
 
 #define S5_MOD_HDR_MAGIC        0x444D3553u  /* "S5MD" */
 #define S5_MOD_TBL_MAGIC        0x544D3553u  /* "S5MT" */
-#define S5_MOD_ABI_VERSION      2u
+#define S5_BOOT_GUARD_MAGIC     0x42473553u  /* "S5BG" */
+#define S5_MOD_ABI_VERSION      3u
+
+#define S5_LOADER_LOCK_ADDR       0x070FC040u
+#define S5_LOADER_READY_MASK_ADDR 0x070FC044u
+#define S5_LOADER_TELEM_ADDR      0x070FC050u
+#define S5_BOOT_GUARD_ADDR        0x07203000u
+#define S5_HEAP_SENTINEL_ADDR     0x07203040u
 
 typedef void (*s5_on_key_fn)(uint32_t *ev);
 typedef void (*s5_on_egl_swap_fn)(uint32_t dpy, uint32_t surf);
@@ -35,7 +42,7 @@ typedef struct {
     uint32_t               abi_version;      /* +0x04: S5_MOD_ABI_VERSION */
     uint8_t                loaded;           /* +0x08: 1 if S5_MOD.BIN loaded & initialized */
     uint8_t                probed;           /* +0x09: 1 once boot SD probe ran */
-    uint8_t                load_err;         /* +0x0A: 0=ok, 1=not_found, 2=bad_hdr, 3=bad_crc, 4=io_err */
+    uint8_t                load_err;         /* +0x0A: 0=ok, 1=not_found, 2=bad_hdr, 3=bad_crc, 4=io_err, 5=safe_mode */
     uint8_t                drive_idx;        /* +0x0B: 0='A', 1='B' */
     uint32_t               mod_size;         /* +0x0C: loaded payload_size */
     uint32_t               mod_crc32;        /* +0x10: verified IEEE CRC32 */
@@ -46,9 +53,38 @@ typedef struct {
     s5_on_lv_style_gate_fn on_lv_style_gate; /* +0x24 */
     s5_on_jpeg_image_fn    on_jpeg_image;    /* +0x28 */
     s5_on_ui_event_fn      on_ui_event;      /* +0x2C: 1 consumes event, 0 passes through */
+    uint8_t                safe_mode;        /* +0x30: 1 if boot-loop breaker tripped */
+    uint8_t                reserved[3];      /* +0x31..+0x33 */
+    uint32_t               flags;            /* +0x34 */
 } S5ModTable;
 
 _Static_assert(sizeof(S5ModTable) <= 0x40, "Dispatch table overlaps loader lock");
+
+/* Resident telemetry @ 0x070FC050 (right before 0x070FC400 DMA IO buf) */
+typedef struct {
+    uint32_t raw_input_hits;
+    uint32_t phys_key_hits;
+    uint32_t key_hits;
+    uint32_t setup_hits;
+    uint32_t fn_lut_hits;
+    uint32_t egl_swap_hits;
+    uint32_t boot_fail_count;
+    uint8_t  safe_mode_active;
+    uint8_t  last_load_err;
+    uint16_t abi_ver;
+} S5LoaderTelem;
+
+_Static_assert(sizeof(S5LoaderTelem) <= 0x40, "Loader telemetry overlaps IO buf");
+
+/* Boot-loop circuit breaker @ 0x07202000 (2 consecutive entry faults -> Safe Mode) */
+typedef struct {
+    uint32_t magic;       /* S5_BOOT_GUARD_MAGIC */
+    uint32_t last_crc32;  /* CRC32 of S5_MOD.BIN under guard */
+    uint8_t  in_progress; /* 1 while entry() is executing */
+    uint8_t  fail_count;  /* consecutive incomplete entries */
+    uint8_t  safe_mode;   /* 1 once tripped */
+    uint8_t  reserved;
+} S5BootGuard;
 
 /* 32-byte header at offset 0 of A:\S5_MOD.BIN / B:\S5_MOD.BIN */
 typedef struct {

@@ -31,6 +31,7 @@ def main() -> None:
     ttl_adaptive = ttl_builder.build_adaptive_cave()
     flash120_evf = ttl_builder.build_flash120_cave(dfd120=False)
     flash120_dfd = ttl_builder.build_flash120_cave(dfd120=True)
+    mburst_blob, mburst_offs = ttl_builder.build_mburst_cave(enabled=1)
 
     fn2_pin = (FN2_DIR / "payload_pin_packet.bin").read_bytes()
     fn2_iso = (FN2_DIR / "payload_exposure_preview.bin").read_bytes()
@@ -53,6 +54,14 @@ def main() -> None:
         "",
         "#include <stdint.h>",
         "",
+        f"#define MBURST_OFF_CAPMODE    0x{mburst_offs['m_capmode_uiflash']:03X}u",
+        f"#define MBURST_OFF_BURST_LV   0x{mburst_offs['m_burst_lv_gate']:03X}u",
+        f"#define MBURST_OFF_UPPER      0x{mburst_offs['m_upper_gate']:03X}u",
+        f"#define MBURST_OFF_LV_GATE    0x{mburst_offs['m_lv_gate']:03X}u",
+        f"#define MBURST_OFF_SEQ_SKIP   0x{mburst_offs['m_seq_skip']:03X}u",
+        f"#define MBURST_OFF_OVL_SKIP   0x{mburst_offs['m_overlap_skip']:03X}u",
+        f"#define MBURST_OFF_ARM_HOOK   0x{mburst_offs['m_arm_hook']:03X}u",
+        "",
         fmt_c_array("PAY_TTL_STUB_16B", ttl_stub),
         "",
         fmt_c_array("PAY_TTL_ADAPTIVE_V45", ttl_adaptive),
@@ -60,6 +69,8 @@ def main() -> None:
         fmt_c_array("PAY_TTL_FLASH120_EVF", flash120_evf),
         "",
         fmt_c_array("PAY_TTL_FLASH120_DFD", flash120_dfd),
+        "",
+        fmt_c_array("PAY_MBURST_V14", mburst_blob),
         "",
         fmt_c_array("PAY_FN2_DISPATCH", fn2_pin),
         "",

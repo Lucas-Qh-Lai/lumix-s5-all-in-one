@@ -222,47 +222,52 @@ def test_full_coexistence(report: dict) -> None:
         assert h.state_byte(51) == 1 and h.state_byte(52) == 1 and h.state_byte(61) == 0
         assert h.open_control_center() == 1
 
-        # Item 0: SD LUT #1
-        h.gui_key(4, 0)
-        assert h.state_byte(12) == 1
-
-        # Item 2: All Photo Styles + Anti-Double-LUT (default after boot: only V-Log + fix -> Right -> All Styles + fix)
-        h.gui_key(6, 0)  # cursor 1 (HK)
-        h.gui_key(6, 0)  # cursor 2
-        h.gui_key(4, 0)
-        assert h.state_byte(6) == 1 and h.state_byte(52) == 1
-
-        # Item 4: Cinema Mode ON
-        h.gui_key(6, 0)  # cursor 3 (video, already 1)
-        h.gui_key(6, 0)  # cursor 4 (cinema)
+        # Item 6: Cinema Mode ON
+        for _ in range(6):
+            h.gui_key(6, 0)
+        assert h.state_byte(5) == 6
         h.gui_key(4, 0)
         assert h.state_byte(53) == 1
 
-        # Item 5: Sound Mode -> Mute(1) -> SD WAV(2)
-        h.gui_key(6, 0)  # cursor 5
+        # Item 14: SD LUT #1
+        for _ in range(8):
+            h.gui_key(6, 0)
+        assert h.state_byte(5) == 14
+        h.gui_key(4, 0)
+        assert h.state_byte(12) == 1
+
+        # Item 20: All Photo Styles ON
+        for _ in range(6):
+            h.gui_key(6, 0)
+        assert h.state_byte(5) == 20
+        h.gui_key(4, 0)
+        assert h.state_byte(6) == 1 and h.state_byte(52) == 1
+
+        # Item 21: TTL Flash -> ADAPTIVE v4.5 (1)
+        h.gui_key(6, 0)  # cursor 21
+        h.gui_key(4, 0)
+        assert h.state_byte(55) == 1 and h.state_byte(50) == 3
+
+        # Item 22: FLASH120 -> EVF120 (1)
+        h.gui_key(6, 0)  # cursor 22
+        h.gui_key(4, 0)
+        assert h.state_byte(56) == 1
+
+        # Item 25: Fn2 Preview -> ON (1)
+        for _ in range(3):
+            h.gui_key(6, 0)  # 23, 24, 25
+        assert h.state_byte(5) == 25
+        h.gui_key(4, 0)
+        assert h.state_byte(58) == 1
+
+        # Item 26: Sound Mode -> Mute(1) -> SD WAV(2)
+        h.gui_key(6, 0)  # cursor 26
         h.gui_key(4, 0)
         h.gui_key(4, 0)
         assert h.state_byte(54) == 2 and h.state_byte(62) == 1
 
-        # Item 7: TTL Flash -> ADAPTIVE v4.5 (1)
-        h.gui_key(6, 0)  # cursor 6 (theme)
-        h.gui_key(6, 0)  # cursor 7 (TTL, page 2)
-        h.gui_key(4, 0)
-        assert h.state_byte(55) == 1 and h.state_byte(50) == 1
-
-        # Item 8: FLASH120 -> EVF120 (1)
-        h.gui_key(6, 0)  # cursor 8
-        h.gui_key(4, 0)
-        assert h.state_byte(56) == 1
-
-        # Item 10: Fn2 Preview -> ON (1) (note: mod_fn2_preview_set zeros 0x8F301014 cleanly, re-verify sound isolation!)
-        h.gui_key(6, 0)  # cursor 9 (ttl_compat)
-        h.gui_key(6, 0)  # cursor 10 (fn2_preview)
-        h.gui_key(4, 0)
-        assert h.state_byte(58) == 1
-
-        # Item 11: Menu BG -> ON (1)
-        h.gui_key(6, 0)  # cursor 11
+        # Item 27: Menu BG -> ON (1)
+        h.gui_key(6, 0)  # cursor 27
         h.gui_key(4, 0)
         assert h.state_byte(59) == 1 and h.state_byte(60) == 0
 
@@ -295,15 +300,15 @@ def test_full_coexistence(report: dict) -> None:
         assert read_u32(h, 0x0B37430C + 421 * 4) == 0x4D424733
         report["checks"].append("All 8 runtime modules active simultaneously with zero RAM/hook collision")
 
-        # Save & Exit (item 13)
-        h.gui_key(6, 0)  # cursor 12
-        h.gui_key(6, 0)  # cursor 13
-        assert h.state_byte(5) == 13
+        # Save & Exit (item 39)
+        for _ in range(12):
+            h.gui_key(6, 0)
+        assert h.state_byte(5) == 39
         h.gui_key(7, 0)
         assert h.state_byte(4) == 0 and h.state_byte(10) == 2
         saved_cfg = h.files["A:\\S5_CC.CFG"]
-        assert len(saved_cfg) == 80
-        report["checks"].append("Saved 80B S5_CC.CFG v4 with all modules enabled")
+        assert len(saved_cfg) == 128
+        report["checks"].append("Saved 128B S5_CC.CFG v5 with all modules enabled")
 
         # Exercise pb3_stub Direct-YCbCr JPEG bake while all modules are active
         stride, width, height = 1600, 1600, 720
@@ -346,11 +351,11 @@ def test_full_coexistence(report: dict) -> None:
         )
         report["checks"].append("Cold-boot auto-restored ALL 8 modules cleanly from S5_CC.CFG (mod_err_flags=0)")
 
-        # Trigger Control Center item 12 (Reset All) -> verify 100% bit-exact rollback against stock_snap!
+        # Trigger Control Center item 40 (Reset All) -> verify 100% bit-exact rollback against stock_snap!
         assert h2.open_control_center() == 1
-        for _ in range(12):
+        for _ in range(40):
             h2.gui_key(6, 0)
-        assert h2.state_byte(5) == 12
+        assert h2.state_byte(5) == 40
         h2.gui_key(7, 0)  # Reset All
 
         end_snap = snapshot_all_targets(h2)

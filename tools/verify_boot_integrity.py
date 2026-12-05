@@ -55,6 +55,18 @@ def program_checks(official, candidate, policy, permanent_ecdsa=False):
                            declared_patch=declared_patch,
                            passed=actual == expected, changed_bytes=len(changed),
                            first_changed_addresses=changed[:16]))
+    for rule in policy.get('forbidden_u16_values', []):
+        addr = int(rule['address'], 16)
+        off = addr - base
+        bad = bytes.fromhex(rule['forbidden_hex'])
+        ok = candidate[off:off + 2] != bad
+        checks.append(dict(name=rule['name'], start=rule['address'],
+                           end_exclusive=hex(addr + 2),
+                           official_sha256='', expected_sha256='', actual_sha256=candidate[off:off + 2].hex(),
+                           matches_official=candidate[off:off + 2] == official[off:off + 2],
+                           declared_patch=None, passed=ok,
+                           changed_bytes=0 if ok else 2,
+                           first_changed_addresses=[] if ok else [hex(addr)]))
     return checks
 
 
@@ -99,11 +111,45 @@ def verify(candidate_path, official_path, tool, permanent_ecdsa=False):
                                descriptor_equal=descriptor_equal, ciphertext_equal=ciphertext_equal,
                                passed=descriptor_equal and ciphertext_equal and plaintext_equal))
     regions = program_checks(programs['official'], programs['candidate'], policy, permanent_ecdsa)
-    passed = all(x['passed'] for x in checks + regions)
+    hard_locked_checks = []
+    for hp in policy.get('hard_locked_partitions', []):
+        idx = hp['index']
+        ref, rec = parse_entry(official, idx), parse_entry(candidate, idx)
+        desc_ok = candidate[rec['table_off']:rec['table_off'] + ENTRY_SIZE] == official[ref['table_off']:ref['table_off'] + ENTRY_SIZE]
+        ciph_ok = candidate[rec['offset']:rec['offset'] + rec['size']] == official[ref['offset']:ref['offset'] + ref['size']]
+        hard_locked_checks.append(dict(
+            index=idx, name=hp['name'], lock=hp['lock'],
+            descriptor_equal=desc_ok, ciphertext_equal=ciph_ok,
+            passed=desc_ok and ciph_ok,
+        ))
+    magic_checks = []
+    with tempfile.TemporaryDirectory(prefix='s5-magic-') as tmp:
+        for mc in policy.get('partition_magic_checks', []):
+            idx = mc['index']
+            ref, rec = parse_entry(official, idx), parse_entry(candidate, idx)
+            layout_ok = all(ref[f] == rec[f] for f in ('index', 'name', 'table_off', 'offset', 'size', 'encoding', 'iv'))
+            if not layout_ok:
+                magic_checks.append(dict(index=idx, name=mc['name'], passed=False, reason='layout_changed'))
+                continue
+            off = mc['offset']
+            want = bytes.fromhex(mc['magic_hex'])
+            if candidate[rec['offset']:rec['offset'] + rec['size']] == official[ref['offset']:ref['offset'] + ref['size']]:
+                magic_checks.append(dict(index=idx, name=mc['name'], passed=True, source='stock_ciphertext'))
+            else:
+                dst = Path(tmp) / f'mc-{idx}.bin'
+                run_aes5(tool, candidate_path, dst, rec['iv'], rec['offset'], rec['size'], False)
+                plain = dst.read_bytes()
+                magic_checks.append(dict(
+                    index=idx, name=mc['name'],
+                    passed=(plain[off:off + len(want)] == want),
+                    source='decrypted_magic',
+                ))
+    passed = all(x['passed'] for x in checks + regions + hard_locked_checks + magic_checks)
     return dict(status='PASS' if passed else 'FAIL', policy_sha256=digest(POLICY.read_bytes()),
                 validation_profile='permanent-ecdsa-exact-two-bytes' if permanent_ecdsa else 'stock',
                 candidate=str(candidate_path), candidate_sha256=digest(candidate),
                 official_sha256=digest(official), loaders=checks, program_regions=regions,
+                hard_locked_partitions=hard_locked_checks, partition_magic_checks=magic_checks,
                 limitations=policy['scope'])
 
 

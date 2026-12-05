@@ -16,5 +16,6 @@ __pycache__/
 *.tmp
 .DS_Store
 
-# Workspace source prompt
+# Workspace source prompts
 lumix-s5-all-in-one-firmware-dev-prompt.md
+lumix-s5-all-in-one-v2-upgrade-prompt.md

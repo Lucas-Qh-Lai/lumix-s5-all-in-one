@@ -26,7 +26,8 @@
 #define CC_MAGIC            0x53354343u  /* "S5CC" */
 #define CC_CFG_MAGIC        0x46433553u  /* "S5CF" */
 #define CC_CFG_VERSION_V1   3u
-#define CC_CFG_VERSION      4u
+#define CC_CFG_VERSION_V4   4u
+#define CC_CFG_VERSION      5u
 #define CC_MAX_SD_LUTS      100u
 
 /* Live Panasonic DC-S5 V2.9 addresses (low-VA runtime domain) */
@@ -83,8 +84,8 @@
 #define KEY_SET             58u
 
 #define CC_PAGE_ITEMS       7u
-#define CC_PAGE_COUNT       2u
-#define CC_ITEM_COUNT       14u
+#define CC_PAGE_COUNT       6u
+#define CC_ITEM_COUNT       42u
 
 /* UI visibility modes */
 #define CC_VIS_OFF          0u
@@ -136,7 +137,41 @@ typedef struct {
     uint8_t  mod_err_flags;    /* +61: bitmask of module guard failures */
     uint8_t  snd_count;        /* +62: loaded custom WAV count */
     uint8_t  pad_tail2;        /* +63 */
+    /* V2 extended fields (+64..+127, keeps +0..+63 100% V1 ABI-compatible) */
+    uint8_t  video_unlock_v2;  /* +64: 0=stock, 1=stable4, 2=full_cinema */
+    uint8_t  cinemascope_mode; /* +65: 0=off, 1=24/25p, 2=+48/50/60p */
+    uint8_t  alli_enable;      /* +66: 0=off, 1=ALL-I 13 NTSC */
+    uint8_t  sq_10bit_enable;  /* +67: 0=off, 1=0x0026 S&Q */
+    uint8_t  hevc_bitrate;     /* +68: 0=200M, 1=250M, 2=265M */
+    uint8_t  hhrs_enable;      /* +69: 0=off, 1=0x501 8-frame handheld */
+    uint8_t  lvcnd_stops;      /* +70: 0=off, 1=ND2, 2=ND4, 3=ND8, 4=ND16 */
+    uint8_t  timelaps_ae;      /* +71: 0=off, 1=30s AE priority */
+    uint8_t  dualiso_mode;     /* +72: 0=auto, 1=LCG, 2=HCG */
+    uint8_t  cn_lang_mode;     /* +73: 0=stock, 1=简体, 2=繁體, 3=日本語, 4=EN */
+    uint8_t  af_boost_enable;  /* +74: 0=off, 1=experimental */
+    uint8_t  lidareye_enable;  /* +75: 0=off, 1=experimental */
+    uint8_t  lut_strength_idx; /* +76: 0=100%, 1=75%, 2=50%, 3=25%, 4=0% (read by hook.c) */
+    uint8_t  qmenu_lut_hijack; /* +77: 0=off, 1=Q.Menu filter hijack */
+    uint8_t  fmtfac_mode;      /* +78: 0=off, 1=HSP->HIF, 2=S5->S5M2, 3=Live3s */
+    uint8_t  film_deco_mode;   /* +79: 0=off, 1=Spektr[Beta], 2=PhotoFrame (read by hook.c) */
+    uint8_t  mburst_enable;    /* +80: 0=off, 1=MBURST v1.4 */
+    uint8_t  wfm_mode;         /* +81: 0=off, 1=WFM, 2=VSC */
+    uint8_t  wfm_pos_sz;       /* +82: 0=BR-M, 1=BL-M, 2=TR-M, 3=TL-M, 4=BR-L */
+    uint8_t  cinhud_mode;      /* +83: 0=off, 1=rec+guides, 2=topNTC, 3=botNTC */
+    uint8_t  cinhud_aspect;    /* +84: 0=none, 1=2.39, 2=9:16, 3=dual, 4=16:9, 5=4:5 */
+    uint8_t  shutoff_enable;   /* +85: 0=off, 1=safe power-off curtain */
+    uint8_t  sd_fix_mode;      /* +86: 0=off, 1=400mA, 2=600mA, 3=800mA */
+    uint8_t  wifi_uhs2_keep;   /* +87: 0=off, 1=experimental */
+    uint8_t  hires_ch1_lock;   /* +88: 0=off, 1=on */
+    uint8_t  lut_style_bind;   /* +89: 0=follow all_styles, 1=VLog/HLG only, 2=per-style */
+    uint8_t  style_lut_map[8]; /* +90..+97 */
+    uint8_t  toast_code;       /* +98: 0=none, 1=spktr_vs_lut, 2=reset_all */
+    uint8_t  v2_err_flags;     /* +99 */
+    uint16_t active_hooks_cnt; /* +100 */
+    uint16_t v2_reserved[13];  /* +102..+127 */
 } CcState;
+
+_Static_assert(sizeof(CcState) == 128u, "CcState must be 128 bytes");
 
 typedef struct {
     char fname[44];            /* up to 43 chars e.g. "Kodak_2383_Rec709_v2.cube" */
@@ -155,7 +190,7 @@ typedef struct {
     uint8_t  video_unlock;     /* v4+ */
     uint8_t  playback_lut_fix; /* v4+ */
     char     sd_fname[44];     /* saved SD LUT filename */
-    uint8_t  cinema_mode;      /* v4+ (inside former reserved[0..3]) */
+    uint8_t  cinema_mode;      /* v4+ */
     uint8_t  sound_mode;
     uint8_t  ttl_mode;
     uint8_t  flash120_mode;
@@ -165,9 +200,61 @@ typedef struct {
     uint8_t  v4_pad;
     uint32_t reserved[2];
     uint32_t checksum;
-} CcDiskCfg;                   /* 80 B (compatible with v3) */
+} CcDiskCfgV4;                 /* 80 B (compatible with v3/v4 migration) */
 
-_Static_assert(sizeof(CcDiskCfg) == 80u, "CcDiskCfg must stay 80 bytes");
+_Static_assert(sizeof(CcDiskCfgV4) == 80u, "CcDiskCfgV4 must stay 80 bytes");
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;          /* 5 */
+    uint8_t  lut_slot;
+    uint8_t  sd_lut_active;
+    uint8_t  lut_all_styles;
+    uint8_t  beep_muted;
+    uint8_t  theme;
+    uint8_t  lut_hotkey;
+    uint8_t  video_unlock;
+    uint8_t  playback_lut_fix;
+    char     sd_fname[44];
+    uint8_t  cinema_mode;
+    uint8_t  sound_mode;
+    uint8_t  ttl_mode;
+    uint8_t  flash120_mode;
+    uint8_t  ttl_compat;
+    uint8_t  fn2_preview;
+    uint8_t  menu_bg;
+    uint8_t  video_unlock_v2;
+    uint8_t  cinemascope_mode;
+    uint8_t  alli_enable;
+    uint8_t  sq_10bit_enable;
+    uint8_t  hevc_bitrate;
+    uint8_t  hhrs_enable;
+    uint8_t  lvcnd_stops;
+    uint8_t  timelaps_ae;
+    uint8_t  dualiso_mode;
+    uint8_t  cn_lang_mode;
+    uint8_t  af_boost_enable;
+    uint8_t  lidareye_enable;
+    uint8_t  lut_strength_idx;
+    uint8_t  qmenu_lut_hijack;
+    uint8_t  fmtfac_mode;
+    uint8_t  film_deco_mode;
+    uint8_t  mburst_enable;
+    uint8_t  wfm_mode;
+    uint8_t  wfm_pos_sz;
+    uint8_t  cinhud_mode;
+    uint8_t  cinhud_aspect;
+    uint8_t  shutoff_enable;
+    uint8_t  sd_fix_mode;
+    uint8_t  wifi_uhs2_keep;
+    uint8_t  hires_ch1_lock;
+    uint8_t  lut_style_bind;
+    uint8_t  style_lut_map[8];
+    uint8_t  v5_pad[22];
+    uint32_t checksum;
+} CcDiskCfg;                   /* 128 B (v5) */
+
+_Static_assert(sizeof(CcDiskCfg) == 128u, "CcDiskCfg v5 must be 128 bytes");
 
 typedef void (*key_dispatch_fn)(uint32_t *ev);
 typedef void (*commit_ui_fn)(void);
@@ -353,6 +440,38 @@ static inline volatile CcState *cc_get_state(void) {
         st->mod_err_flags = 0u;
         st->snd_count = 0u;
         st->pad_tail2 = 0u;
+        /* V2 defaults */
+        st->video_unlock_v2  = 1u;
+        st->cinemascope_mode = 0u;
+        st->alli_enable      = 0u;
+        st->sq_10bit_enable  = 0u;
+        st->hevc_bitrate     = 0u;
+        st->hhrs_enable      = 0u;
+        st->lvcnd_stops      = 0u;
+        st->timelaps_ae      = 0u;
+        st->dualiso_mode     = 0u;
+        st->cn_lang_mode     = 0u;
+        st->af_boost_enable  = 0u;
+        st->lidareye_enable  = 0u;
+        st->lut_strength_idx = 0u; /* 100% */
+        st->qmenu_lut_hijack = 0u;
+        st->fmtfac_mode      = 0u;
+        st->film_deco_mode   = 0u;
+        st->mburst_enable    = 0u;
+        st->wfm_mode         = 0u;
+        st->wfm_pos_sz       = 0u;
+        st->cinhud_mode      = 0u;
+        st->cinhud_aspect    = 0u;
+        st->shutoff_enable   = 0u;
+        st->sd_fix_mode      = 0u;
+        st->wifi_uhs2_keep   = 0u;
+        st->hires_ch1_lock   = 1u;
+        st->lut_style_bind   = 0u;
+        for (uint32_t i = 0u; i < 8u; ++i) st->style_lut_map[i] = 0u;
+        st->toast_code       = 0u;
+        st->v2_err_flags     = 0u;
+        st->active_hooks_cnt = 0u;
+        for (uint32_t i = 0u; i < 13u; ++i) st->v2_reserved[i] = 0u;
         __asm__ volatile("dmb sy" ::: "memory");
         st->magic = CC_MAGIC;
         cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
@@ -362,22 +481,61 @@ static inline volatile CcState *cc_get_state(void) {
 
 #ifdef S5_MOD_BUILD
 extern int mod_video_set(int enable);
+extern int mod_video_apply_cfg(int mode, int scope, int alli, int sq10, int bitrate, int hdmi_mode);
 extern int mod_playback_lut_fix_set(int enable);
 extern int mod_cinema_set(int enable);
 extern int mod_ttl_set(uint8_t mode, uint8_t compat_no_bounce);
 extern int mod_flash120_set(uint8_t mode);
+extern int mod_mburst_set(int enable);
 extern int mod_fn2_preview_set(int enable);
 extern int mod_menu_bg_set(int enable, uint32_t io_buf_addr);
 extern uint8_t mod_sounds_apply(int enable, uint32_t io_buf_addr);
+extern int mod_hhrs_set(int enable);
+extern int mod_lvcnd_set(int stops);
+extern int mod_timelaps_set(int enable);
+extern int mod_dualiso_set(int mode);
+extern int mod_cn_lang_set(int mode);
+extern int mod_af_boost_set(int enable);
+extern int mod_lidareye_set(int enable);
+extern int mod_fmtfac_set(int mode);
+extern int mod_film_deco_set(int mode);
+extern int mod_hires_ch1_lock_set(int enable);
+extern int mod_wfm_set(int mode, int pos_sz);
+extern int mod_shutoff_set(int enable);
+extern int mod_sd_fix_set(int speed_mode, int wifi_uhs2_keep);
+extern uint16_t mod_sd_get_current_ma(void);
 #else
-static int mod_video_set(int enable) { (void)enable; return 1; }
-static int mod_playback_lut_fix_set(int enable) { (void)enable; return 1; }
-static int mod_cinema_set(int enable) { (void)enable; return 1; }
-static int mod_ttl_set(uint8_t mode, uint8_t c) { (void)mode; (void)c; return 1; }
-static int mod_flash120_set(uint8_t mode) { (void)mode; return 1; }
-static int mod_fn2_preview_set(int enable) { (void)enable; return 1; }
-static int mod_menu_bg_set(int enable, uint32_t io) { (void)enable; (void)io; return 1; }
-static uint8_t mod_sounds_apply(int enable, uint32_t io) { (void)enable; (void)io; return 0u; }
+static int mod_video_set(int e) { (void)e; return 1; }
+static int mod_video_apply_cfg(int a,int b,int c,int d,int e,int f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
+static int mod_playback_lut_fix_set(int e) { (void)e; return 1; }
+static int mod_cinema_set(int e) { (void)e; return 1; }
+static int mod_ttl_set(uint8_t m, uint8_t c) { (void)m; (void)c; return 1; }
+static int mod_flash120_set(uint8_t m) { (void)m; return 1; }
+static int mod_mburst_set(int e) { (void)e; return 1; }
+static int mod_fn2_preview_set(int e) { (void)e; return 1; }
+static int mod_menu_bg_set(int e, uint32_t io) { (void)e; (void)io; return 1; }
+static uint8_t mod_sounds_apply(int e, uint32_t io) { (void)e; (void)io; return 0u; }
+static int mod_hhrs_set(int e) { (void)e; return 1; }
+static int mod_lvcnd_set(int s) { (void)s; return 1; }
+static int mod_timelaps_set(int e) { (void)e; return 1; }
+static int mod_dualiso_set(int m) { (void)m; return 1; }
+static int mod_cn_lang_set(int m) { (void)m; return 1; }
+static int mod_af_boost_set(int e) { (void)e; return 1; }
+static int mod_lidareye_set(int e) { (void)e; return 1; }
+static int mod_fmtfac_set(int m) { (void)m; return 1; }
+static int mod_film_deco_set(int m) { (void)m; return 1; }
+static int mod_hires_ch1_lock_set(int e) { (void)e; return 1; }
+static int mod_wfm_set(int m, int p) { (void)m; (void)p; return 1; }
+static int mod_shutoff_set(int e) { (void)e; return 1; }
+static int mod_sd_fix_set(int s, int w) { (void)s; (void)w; return 1; }
+static uint16_t mod_sd_get_current_ma(void) { return 200u; }
+static inline uint32_t mod_hook_rollback_all(void) { return 0u; }
+static inline uint32_t mod_hook_active_count(void) { return 0u; }
+static inline uint32_t mod_heap_used_bytes(void) { return 0u; }
+static inline uint32_t mod_heap_total_bytes(void) { return 32768u; }
+static void mod_cinhud_sample(uint8_t *r, uint16_t *mv, int16_t *mc, int16_t *bc, uint32_t *rs) {
+    *r=0u; *mv=7800u; *mc=350; *bc=330; *rs=0u;
+}
 #endif
 
 static int cc_is_builtin_populated(volatile CcState *st, uint32_t slot) {
@@ -889,12 +1047,15 @@ static int cc_load_sd_lut(volatile CcState *st, uint8_t sd_idx) {
     return 1;
 }
 
-static uint32_t cc_cfg_checksum(const CcDiskCfg *cfg) {
-    const uint32_t *w = (const uint32_t *)cfg;
+static uint32_t cc_cfg_checksum_words(const uint32_t *w, uint32_t num_words_excl_sum) {
     uint32_t sum = 0x5A5A1234u;
-    for (uint32_t i = 0; i < (sizeof(CcDiskCfg) / 4u) - 1u; ++i)
+    for (uint32_t i = 0; i < num_words_excl_sum; ++i)
         sum = ((sum << 5) | (sum >> 27)) ^ w[i];
     return sum;
+}
+
+static uint32_t cc_cfg_checksum(const CcDiskCfg *cfg) {
+    return cc_cfg_checksum_words((const uint32_t *)cfg, (sizeof(CcDiskCfg) / 4u) - 1u);
 }
 
 static void cc_apply_sound_mode(volatile CcState *st, uint8_t mode) {
@@ -914,14 +1075,46 @@ static void cc_apply_sound_mode(volatile CcState *st, uint8_t mode) {
     st->sound_mode = mode;
 }
 
+static void cc_apply_video_v2(volatile CcState *st) {
+    int hdmi_mode = st->video_unlock ? (st->video_unlock >= 2u ? 2 : 1) : 0;
+    int vmode = (st->video_unlock_v2 > 0u) ? (int)st->video_unlock_v2 : (st->video_unlock ? 1 : 0);
+    if (!mod_video_apply_cfg(vmode, st->cinemascope_mode, st->alli_enable,
+                             st->sq_10bit_enable, st->hevc_bitrate, hdmi_mode)) {
+        st->mod_err_flags |= 0x01u;
+    }
+}
+
 static void cc_apply_all_modules(volatile CcState *st) {
-    uint8_t errs = 0u;
-    if (!mod_video_set(st->video_unlock ? 1 : 0))         errs |= 0x01u;
+    uint8_t errs = 0u, errs2 = 0u;
+    cc_apply_video_v2(st);
     if (!mod_playback_lut_fix_set(st->playback_lut_fix ? 1 : 0)) errs |= 0x02u;
     if (!mod_cinema_set(st->cinema_mode ? 1 : 0))         errs |= 0x04u;
     if (!mod_ttl_set(st->ttl_mode, st->ttl_compat))       errs |= 0x08u;
     if (!mod_flash120_set(st->flash120_mode))             errs |= 0x10u;
+    if (!mod_mburst_set(st->mburst_enable ? 1 : 0))       errs2 |= 0x01u;
     if (!mod_fn2_preview_set(st->fn2_preview ? 1 : 0))    errs |= 0x20u;
+
+    /* V2 Computational & Photo modules */
+    if (!mod_hhrs_set(st->hhrs_enable ? 1 : 0))           errs2 |= 0x02u;
+    if (!mod_lvcnd_set(st->lvcnd_stops))                  errs2 |= 0x04u;
+    if (!mod_timelaps_set(st->timelaps_ae ? 1 : 0))       errs2 |= 0x08u;
+    if (st->dualiso_mode != 0u)
+        mod_dualiso_set(st->dualiso_mode);
+    if (st->cn_lang_mode != 0u)
+        mod_cn_lang_set(st->cn_lang_mode);
+    if (st->af_boost_enable)
+        mod_af_boost_set(1);
+    if (st->lidareye_enable)
+        mod_lidareye_set(1);
+
+    /* V2 LUT / Formats / Monitor / SD modules */
+    if (!mod_fmtfac_set(st->fmtfac_mode))                 errs2 |= 0x10u;
+    mod_film_deco_set(st->film_deco_mode);
+    mod_hires_ch1_lock_set(st->hires_ch1_lock);
+    mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
+    mod_shutoff_set(st->shutoff_enable ? 1 : 0);
+    if (!mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0)) errs2 |= 0x20u;
+
     int bg_res = mod_menu_bg_set(st->menu_bg ? 1 : 0, CC_IO_BUF_ADDR);
     if (bg_res == -1) {
         st->menu_bg = 0u;
@@ -935,6 +1128,8 @@ static void cc_apply_all_modules(volatile CcState *st) {
     }
     cc_apply_sound_mode(st, st->sound_mode);
     st->mod_err_flags = errs;
+    st->v2_err_flags = errs2;
+    st->active_hooks_cnt = (uint16_t)mod_hook_active_count();
     cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
 }
 
@@ -948,20 +1143,57 @@ static int cc_sd_load_cfg_path(const char *path, CcDiskCfg *out_cfg) {
     char *io = (char *)(uintptr_t)CC_IO_BUF_ADDR;
     uint32_t got = cc_fs_read_dma(fd, io, sizeof(CcDiskCfg));
     p_close(fd, 0u);
-    if (got != sizeof(CcDiskCfg))
-        return 0;
 
-    const uint8_t *src = (const uint8_t *)io;
     uint8_t *dst = (uint8_t *)out_cfg;
     for (uint32_t i = 0; i < sizeof(CcDiskCfg); ++i)
-        dst[i] = src[i];
+        dst[i] = 0u;
 
-    if (out_cfg->magic != CC_CFG_MAGIC ||
-        (out_cfg->version != CC_CFG_VERSION && out_cfg->version != CC_CFG_VERSION_V1))
-        return 0;
-    if (out_cfg->checksum != cc_cfg_checksum(out_cfg))
-        return 0;
-    return 1;
+    if (got == sizeof(CcDiskCfg)) {
+        const uint8_t *src = (const uint8_t *)io;
+        for (uint32_t i = 0; i < sizeof(CcDiskCfg); ++i)
+            dst[i] = src[i];
+        if (out_cfg->magic != CC_CFG_MAGIC || out_cfg->version != CC_CFG_VERSION)
+            return 0;
+        if (out_cfg->checksum != cc_cfg_checksum(out_cfg))
+            return 0;
+        return 1;
+    }
+
+    if (got == sizeof(CcDiskCfgV4)) {
+        CcDiskCfgV4 v4;
+        const uint8_t *src = (const uint8_t *)io;
+        uint8_t *v4p = (uint8_t *)&v4;
+        for (uint32_t i = 0; i < sizeof(CcDiskCfgV4); ++i)
+            v4p[i] = src[i];
+        if (v4.magic != CC_CFG_MAGIC ||
+            (v4.version != CC_CFG_VERSION_V4 && v4.version != CC_CFG_VERSION_V1))
+            return 0;
+        if (v4.checksum != cc_cfg_checksum_words((const uint32_t *)&v4, (sizeof(CcDiskCfgV4) / 4u) - 1u))
+            return 0;
+        /* Auto-migrate v3/v4 -> v5 */
+        out_cfg->magic            = v4.magic;
+        out_cfg->version          = v4.version;
+        out_cfg->lut_slot         = v4.lut_slot;
+        out_cfg->sd_lut_active    = v4.sd_lut_active;
+        out_cfg->lut_all_styles   = v4.lut_all_styles;
+        out_cfg->beep_muted       = v4.beep_muted;
+        out_cfg->theme            = v4.theme;
+        out_cfg->lut_hotkey       = v4.lut_hotkey;
+        out_cfg->video_unlock     = v4.video_unlock;
+        out_cfg->playback_lut_fix = v4.playback_lut_fix;
+        for (uint32_t i = 0; i < 44u; ++i) out_cfg->sd_fname[i] = v4.sd_fname[i];
+        out_cfg->cinema_mode      = v4.cinema_mode;
+        out_cfg->sound_mode       = v4.sound_mode;
+        out_cfg->ttl_mode         = v4.ttl_mode;
+        out_cfg->flash120_mode    = v4.flash120_mode;
+        out_cfg->ttl_compat       = v4.ttl_compat;
+        out_cfg->fn2_preview      = v4.fn2_preview;
+        out_cfg->menu_bg          = v4.menu_bg;
+        out_cfg->video_unlock_v2  = v4.video_unlock ? 1u : 0u;
+        out_cfg->hires_ch1_lock   = 1u;
+        return 1;
+    }
+    return 0;
 }
 
 static int cc_sd_load(volatile CcState *st) {
@@ -972,8 +1204,8 @@ static int cc_sd_load(volatile CcState *st) {
             st->theme = (cfg.theme < 3u) ? cfg.theme : 0u;
             st->lut_hotkey = (cfg.lut_hotkey <= LUT_HK_PANEL) ? cfg.lut_hotkey : LUT_HK_BAR;
 
-            if (cfg.version == CC_CFG_VERSION) {
-                st->video_unlock     = cfg.video_unlock ? 1u : 0u;
+            if (cfg.version >= CC_CFG_VERSION_V4) {
+                st->video_unlock     = (cfg.video_unlock <= 2u) ? cfg.video_unlock : 1u;
                 st->playback_lut_fix = cfg.playback_lut_fix ? 1u : 0u;
                 st->cinema_mode      = cfg.cinema_mode ? 1u : 0u;
                 st->sound_mode       = (cfg.sound_mode <= 2u) ? cfg.sound_mode : (cfg.beep_muted ? 1u : 0u);
@@ -993,9 +1225,46 @@ static int cc_sd_load(volatile CcState *st) {
                 st->fn2_preview      = 0u;
                 st->menu_bg          = 0u;
             }
+
+            if (cfg.version == CC_CFG_VERSION) {
+                st->video_unlock_v2  = (cfg.video_unlock_v2 <= 2u) ? cfg.video_unlock_v2 : 1u;
+                st->cinemascope_mode = (cfg.cinemascope_mode <= 2u) ? cfg.cinemascope_mode : 0u;
+                st->alli_enable      = cfg.alli_enable ? 1u : 0u;
+                st->sq_10bit_enable  = cfg.sq_10bit_enable ? 1u : 0u;
+                st->hevc_bitrate     = (cfg.hevc_bitrate <= 2u) ? cfg.hevc_bitrate : 0u;
+                st->hhrs_enable      = cfg.hhrs_enable ? 1u : 0u;
+                st->lvcnd_stops      = (cfg.lvcnd_stops <= 4u) ? cfg.lvcnd_stops : 0u;
+                st->timelaps_ae      = cfg.timelaps_ae ? 1u : 0u;
+                st->dualiso_mode     = (cfg.dualiso_mode <= 2u) ? cfg.dualiso_mode : 0u;
+                st->cn_lang_mode     = (cfg.cn_lang_mode <= 4u) ? cfg.cn_lang_mode : 0u;
+                st->af_boost_enable  = cfg.af_boost_enable ? 1u : 0u;
+                st->lidareye_enable  = cfg.lidareye_enable ? 1u : 0u;
+                st->lut_strength_idx = (cfg.lut_strength_idx <= 4u) ? cfg.lut_strength_idx : 0u;
+                st->qmenu_lut_hijack = cfg.qmenu_lut_hijack ? 1u : 0u;
+                st->fmtfac_mode      = (cfg.fmtfac_mode <= 3u) ? cfg.fmtfac_mode : 0u;
+                st->film_deco_mode   = (cfg.film_deco_mode <= 2u) ? cfg.film_deco_mode : 0u;
+                st->mburst_enable    = cfg.mburst_enable ? 1u : 0u;
+                st->wfm_mode         = (cfg.wfm_mode <= 2u) ? cfg.wfm_mode : 0u;
+                st->wfm_pos_sz       = (cfg.wfm_pos_sz <= 4u) ? cfg.wfm_pos_sz : 0u;
+                st->cinhud_mode      = (cfg.cinhud_mode <= 3u) ? cfg.cinhud_mode : 0u;
+                st->cinhud_aspect    = (cfg.cinhud_aspect <= 5u) ? cfg.cinhud_aspect : 0u;
+                st->shutoff_enable   = cfg.shutoff_enable ? 1u : 0u;
+                st->sd_fix_mode      = (cfg.sd_fix_mode <= 3u) ? cfg.sd_fix_mode : 0u;
+                st->wifi_uhs2_keep   = cfg.wifi_uhs2_keep ? 1u : 0u;
+                st->hires_ch1_lock   = cfg.hires_ch1_lock ? 1u : 0u;
+                st->lut_style_bind   = (cfg.lut_style_bind <= 2u) ? cfg.lut_style_bind : 0u;
+                for (uint32_t k = 0; k < 8u; ++k) st->style_lut_map[k] = cfg.style_lut_map[k];
+            } else {
+                st->video_unlock_v2  = st->video_unlock ? 1u : 0u;
+                st->hires_ch1_lock   = 1u;
+            }
+
             cc_apply_all_modules(st);
 
-            if (cfg.sd_lut_active > 0u && st->sd_lut_count > 0u) {
+            if (st->film_deco_mode == 1u) {
+                /* Mutual exclusion: Spektrafilm suspends active LUT */
+                cc_set_builtin_slot(st, 0u);
+            } else if (cfg.sd_lut_active > 0u && st->sd_lut_count > 0u) {
                 uint8_t match = 0u;
                 const CcLutEntry *list = (const CcLutEntry *)(uintptr_t)CC_LUT_LIST_ADDR;
                 if (cfg.sd_fname[0]) {
@@ -1061,6 +1330,9 @@ static int cc_sd_save_path(const char *path, const CcDiskCfg *cfg) {
 
 static int cc_sd_save(volatile CcState *st) {
     CcDiskCfg cfg;
+    uint8_t *cp = (uint8_t *)&cfg;
+    for (uint32_t i = 0; i < sizeof(CcDiskCfg); ++i) cp[i] = 0u;
+
     cfg.magic = CC_CFG_MAGIC;
     cfg.version = CC_CFG_VERSION;
     cfg.lut_slot = (uint8_t)(st->sd_lut_active ? 0u : cc_get_builtin_slot());
@@ -1071,22 +1343,45 @@ static int cc_sd_save(volatile CcState *st) {
     cfg.lut_hotkey = st->lut_hotkey;
     cfg.video_unlock = st->video_unlock;
     cfg.playback_lut_fix = st->playback_lut_fix;
-    for (uint32_t i = 0; i < 44u; ++i) cfg.sd_fname[i] = '\0';
     if (st->sd_lut_active >= 1u && st->sd_lut_active <= st->sd_lut_count) {
         const CcLutEntry *ent = &((const CcLutEntry *)(uintptr_t)CC_LUT_LIST_ADDR)[st->sd_lut_active - 1u];
         cc_strcpy_n(cfg.sd_fname, ent->fname, 44u);
     }
-    cfg.cinema_mode   = st->cinema_mode;
-    cfg.sound_mode    = st->sound_mode;
-    cfg.ttl_mode      = st->ttl_mode;
-    cfg.flash120_mode = st->flash120_mode;
-    cfg.ttl_compat    = st->ttl_compat;
-    cfg.fn2_preview   = st->fn2_preview;
-    cfg.menu_bg       = st->menu_bg;
-    cfg.v4_pad        = 0u;
-    cfg.reserved[0]   = 0u;
-    cfg.reserved[1]   = 0u;
-    cfg.checksum      = cc_cfg_checksum(&cfg);
+    cfg.cinema_mode      = st->cinema_mode;
+    cfg.sound_mode       = st->sound_mode;
+    cfg.ttl_mode         = st->ttl_mode;
+    cfg.flash120_mode    = st->flash120_mode;
+    cfg.ttl_compat       = st->ttl_compat;
+    cfg.fn2_preview      = st->fn2_preview;
+    cfg.menu_bg          = st->menu_bg;
+    cfg.video_unlock_v2  = st->video_unlock_v2;
+    cfg.cinemascope_mode = st->cinemascope_mode;
+    cfg.alli_enable      = st->alli_enable;
+    cfg.sq_10bit_enable  = st->sq_10bit_enable;
+    cfg.hevc_bitrate     = st->hevc_bitrate;
+    cfg.hhrs_enable      = st->hhrs_enable;
+    cfg.lvcnd_stops      = st->lvcnd_stops;
+    cfg.timelaps_ae      = st->timelaps_ae;
+    cfg.dualiso_mode     = st->dualiso_mode;
+    cfg.cn_lang_mode     = st->cn_lang_mode;
+    cfg.af_boost_enable  = st->af_boost_enable;
+    cfg.lidareye_enable  = st->lidareye_enable;
+    cfg.lut_strength_idx = st->lut_strength_idx;
+    cfg.qmenu_lut_hijack = st->qmenu_lut_hijack;
+    cfg.fmtfac_mode      = st->fmtfac_mode;
+    cfg.film_deco_mode   = st->film_deco_mode;
+    cfg.mburst_enable    = st->mburst_enable;
+    cfg.wfm_mode         = st->wfm_mode;
+    cfg.wfm_pos_sz       = st->wfm_pos_sz;
+    cfg.cinhud_mode      = st->cinhud_mode;
+    cfg.cinhud_aspect    = st->cinhud_aspect;
+    cfg.shutoff_enable   = st->shutoff_enable;
+    cfg.sd_fix_mode      = st->sd_fix_mode;
+    cfg.wifi_uhs2_keep   = st->wifi_uhs2_keep;
+    cfg.hires_ch1_lock   = st->hires_ch1_lock;
+    cfg.lut_style_bind   = st->lut_style_bind;
+    for (uint32_t k = 0; k < 8u; ++k) cfg.style_lut_map[k] = st->style_lut_map[k];
+    cfg.checksum = cc_cfg_checksum(&cfg);
 
     for (uint32_t i = 0; i < 2u; ++i) {
         if (cc_sd_save_path(SD_CFG_PATHS[i], &cfg)) {
@@ -1130,149 +1425,299 @@ static void cc_step_lut(volatile CcState *st, int delta) {
     st->sd_status = SD_STAT_DIRTY;
 }
 
+static inline uint8_t cc_wrap_enum(int cur, int dir, int count) {
+    int n = cur + dir;
+    while (n < 0) n += count;
+    while (n >= count) n -= count;
+    return (uint8_t)n;
+}
+
+static void cc_reset_all_factory(volatile CcState *st) {
+    mod_hook_rollback_all();
+    cc_set_builtin_slot(st, 0u);
+    st->lut_hotkey       = LUT_HK_BAR;
+    st->lut_all_styles   = 0u;
+    st->theme            = 0u;
+    st->video_unlock     = 0u;
+    st->playback_lut_fix = 0u;
+    st->cinema_mode      = 0u;
+    st->sound_mode       = 0u;
+    st->ttl_mode         = 0u;
+    st->flash120_mode    = 0u;
+    st->ttl_compat       = 0u;
+    st->fn2_preview      = 0u;
+    st->menu_bg          = 0u;
+    st->menu_bg_err      = 0u;
+    st->video_unlock_v2  = 0u;
+    st->cinemascope_mode = 0u;
+    st->alli_enable      = 0u;
+    st->sq_10bit_enable  = 0u;
+    st->hevc_bitrate     = 0u;
+    st->hhrs_enable      = 0u;
+    st->lvcnd_stops      = 0u;
+    st->timelaps_ae      = 0u;
+    st->dualiso_mode     = 0u;
+    st->cn_lang_mode     = 0u;
+    st->af_boost_enable  = 0u;
+    st->lidareye_enable  = 0u;
+    st->lut_strength_idx = 0u;
+    st->qmenu_lut_hijack = 0u;
+    st->fmtfac_mode      = 0u;
+    st->film_deco_mode   = 0u;
+    st->mburst_enable    = 0u;
+    st->wfm_mode         = 0u;
+    st->wfm_pos_sz       = 0u;
+    st->cinhud_mode      = 0u;
+    st->cinhud_aspect    = 0u;
+    st->shutoff_enable   = 0u;
+    st->sd_fix_mode      = 0u;
+    st->wifi_uhs2_keep   = 0u;
+    st->hires_ch1_lock   = 0u;
+    st->lut_style_bind   = 0u;
+    mod_dualiso_set(0);
+    cc_apply_all_modules(st);
+    st->toast_code = 2u;
+    st->sd_status = SD_STAT_DIRTY;
+    st->active_hooks_cnt = (uint16_t)mod_hook_active_count();
+    cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
+}
+
 static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
+    st->toast_code = 0u;
     switch (st->cursor) {
+    /* ---- Page 0: 视频画质 (0..6) ---- */
     case 0:
-        cc_step_lut(st, (is_set && st->sd_lut_count >= 10u) ? 10 : dir);
+        st->video_unlock_v2 = cc_wrap_enum(st->video_unlock_v2, dir, 3);
+        if (st->video_unlock_v2 > 0u && st->video_unlock == 0u) st->video_unlock = 1u;
+        if (st->video_unlock_v2 == 0u && st->cinemascope_mode == 0u && st->alli_enable == 0u) st->video_unlock = 0u;
+        cc_apply_video_v2(st);
         break;
-    case 1: {
-        int m = (int)st->lut_hotkey + dir;
-        if (m < 0) m = 2;
-        if (m > 2) m = 0;
-        st->lut_hotkey = (uint8_t)m;
-        st->sd_status = SD_STAT_DIRTY;
+    case 1:
+        st->cinemascope_mode = cc_wrap_enum(st->cinemascope_mode, dir, 3);
+        cc_apply_video_v2(st);
         break;
-    }
-    case 2: {
-        /* Cycle 3 states: (all_styles=0, pblut=1) -> (1, 1) -> (0, 0) */
-        uint8_t cur = st->playback_lut_fix ? (st->lut_all_styles ? 1u : 0u) : 2u;
-        int nxt = (int)cur + dir;
-        if (nxt < 0) nxt = 2;
-        if (nxt > 2) nxt = 0;
-        st->lut_all_styles = (nxt == 1) ? 1u : 0u;
-        st->playback_lut_fix = (nxt != 2) ? 1u : 0u;
-        mod_playback_lut_fix_set(st->playback_lut_fix ? 1 : 0);
-        cc_sync_liveview_isp(st, st->sd_lut_active ? 1u : cc_get_builtin_slot());
-        st->sd_status = SD_STAT_DIRTY;
+    case 2:
+        st->alli_enable = st->alli_enable ? 0u : 1u;
+        cc_apply_video_v2(st);
         break;
-    }
     case 3:
-        st->video_unlock = st->video_unlock ? 0u : 1u;
-        if (!mod_video_set(st->video_unlock ? 1 : 0)) {
-            st->video_unlock = 0u;
-            st->mod_err_flags |= 0x01u;
-        }
-        st->sd_status = SD_STAT_DIRTY;
+        st->sq_10bit_enable = st->sq_10bit_enable ? 0u : 1u;
+        cc_apply_video_v2(st);
         break;
     case 4:
+        st->hevc_bitrate = cc_wrap_enum(st->hevc_bitrate, dir, 3);
+        cc_apply_video_v2(st);
+        break;
+    case 5:
+        st->video_unlock = cc_wrap_enum(st->video_unlock, dir, 3);
+        cc_apply_video_v2(st);
+        break;
+    case 6:
         st->cinema_mode = st->cinema_mode ? 0u : 1u;
         if (!mod_cinema_set(st->cinema_mode ? 1 : 0)) {
             st->cinema_mode = 0u;
             st->mod_err_flags |= 0x04u;
         }
-        st->sd_status = SD_STAT_DIRTY;
         break;
-    case 5: {
-        int m = (int)st->sound_mode + dir;
-        if (m < 0) m = 2;
-        if (m > 2) m = 0;
-        cc_apply_sound_mode(st, (uint8_t)m);
-        st->sd_status = SD_STAT_DIRTY;
+
+    /* ---- Page 1: 拍照与计算 (7..13) ---- */
+    case 7:
+        st->hhrs_enable = st->hhrs_enable ? 0u : 1u;
+        if (!mod_hhrs_set(st->hhrs_enable ? 1 : 0)) {
+            st->hhrs_enable = 0u;
+            st->v2_err_flags |= 0x02u;
+        }
+        break;
+    case 8:
+        st->lvcnd_stops = cc_wrap_enum(st->lvcnd_stops, dir, 5);
+        if (!mod_lvcnd_set(st->lvcnd_stops)) {
+            st->lvcnd_stops = 0u;
+            st->v2_err_flags |= 0x04u;
+        }
+        break;
+    case 9:
+        st->timelaps_ae = st->timelaps_ae ? 0u : 1u;
+        if (!mod_timelaps_set(st->timelaps_ae ? 1 : 0)) {
+            st->timelaps_ae = 0u;
+            st->v2_err_flags |= 0x08u;
+        }
+        break;
+    case 10:
+        st->dualiso_mode = cc_wrap_enum(st->dualiso_mode, dir, 3);
+        mod_dualiso_set(st->dualiso_mode);
+        break;
+    case 11:
+        st->cn_lang_mode = cc_wrap_enum(st->cn_lang_mode, dir, 5);
+        mod_cn_lang_set(st->cn_lang_mode);
+        break;
+    case 12:
+        st->af_boost_enable = st->af_boost_enable ? 0u : 1u;
+        mod_af_boost_set(st->af_boost_enable ? 1 : 0);
+        break;
+    case 13:
+        st->lidareye_enable = st->lidareye_enable ? 0u : 1u;
+        mod_lidareye_set(st->lidareye_enable ? 1 : 0);
+        break;
+
+    /* ---- Page 2: LUT与胶片 (14..20) ---- */
+    case 14:
+        cc_step_lut(st, (is_set && st->sd_lut_count >= 10u) ? 10 : dir);
+        if (st->film_deco_mode == 1u && (st->sd_lut_active || cc_get_builtin_slot())) {
+            st->film_deco_mode = 0u;
+            mod_film_deco_set(0);
+        }
+        break;
+    case 15:
+        st->lut_style_bind = cc_wrap_enum(st->lut_style_bind, dir, 3);
+        cc_sync_liveview_isp(st, st->sd_lut_active ? 1u : cc_get_builtin_slot());
+        break;
+    case 16:
+        st->lut_strength_idx = cc_wrap_enum(st->lut_strength_idx, dir, 5);
+        break;
+    case 17: {
+        uint8_t cur_k = st->qmenu_lut_hijack ? 3u : (st->lut_hotkey <= LUT_HK_PANEL ? st->lut_hotkey : LUT_HK_BAR);
+        uint8_t nxt_k = cc_wrap_enum(cur_k, dir, 4);
+        st->qmenu_lut_hijack = (nxt_k == 3u) ? 1u : 0u;
+        st->lut_hotkey = (nxt_k < 3u) ? nxt_k : LUT_HK_BAR;
         break;
     }
-    case 6: {
-        int t = (int)st->theme + dir;
-        if (t < 0) t = 2;
-        if (t > 2) t = 0;
-        st->theme = (uint8_t)t;
-        st->sd_status = SD_STAT_DIRTY;
+    case 18:
+        st->fmtfac_mode = cc_wrap_enum(st->fmtfac_mode, dir, 4);
+        if (!mod_fmtfac_set(st->fmtfac_mode)) {
+            st->fmtfac_mode = 0u;
+            st->v2_err_flags |= 0x10u;
+        }
         break;
-    }
-    case 7: {
-        int m = (int)st->ttl_mode + dir;
-        if (m < 0) m = 3;
-        if (m > 3) m = 0;
-        st->ttl_mode = (uint8_t)m;
+    case 19:
+        st->film_deco_mode = cc_wrap_enum(st->film_deco_mode, dir, 3);
+        mod_film_deco_set(st->film_deco_mode);
+        if (st->film_deco_mode == 1u) {
+            /* Mutual exclusion: Spektr [Beta] disables LUT and alerts user */
+            cc_set_builtin_slot(st, 0u);
+            st->toast_code = 1u;
+        }
+        break;
+    case 20:
+        st->lut_all_styles = st->lut_all_styles ? 0u : 1u;
+        cc_sync_liveview_isp(st, st->sd_lut_active ? 1u : cc_get_builtin_slot());
+        break;
+
+    /* ---- Page 3: 闪光与预览 (21..27) ---- */
+    case 21:
+        st->ttl_mode = cc_wrap_enum(st->ttl_mode, dir, 4);
         if (!mod_ttl_set(st->ttl_mode, st->ttl_compat)) {
             st->ttl_mode = 0u;
             st->mod_err_flags |= 0x08u;
         }
-        st->sd_status = SD_STAT_DIRTY;
         break;
-    }
-    case 8: {
-        int m = (int)st->flash120_mode + dir;
-        if (m < 0) m = 2;
-        if (m > 2) m = 0;
-        st->flash120_mode = (uint8_t)m;
+    case 22:
+        st->flash120_mode = cc_wrap_enum(st->flash120_mode, dir, 3);
         if (!mod_flash120_set(st->flash120_mode)) {
             st->flash120_mode = 0u;
             st->mod_err_flags |= 0x10u;
         }
-        st->sd_status = SD_STAT_DIRTY;
         break;
-    }
-    case 9:
+    case 23:
+        st->mburst_enable = st->mburst_enable ? 0u : 1u;
+        if (!mod_mburst_set(st->mburst_enable ? 1 : 0)) {
+            st->mburst_enable = 0u;
+            st->v2_err_flags |= 0x01u;
+        }
+        break;
+    case 24:
         st->ttl_compat = st->ttl_compat ? 0u : 1u;
         if (st->ttl_mode != 0u)
             mod_ttl_set(st->ttl_mode, st->ttl_compat);
-        st->sd_status = SD_STAT_DIRTY;
         break;
-    case 10:
+    case 25:
         st->fn2_preview = st->fn2_preview ? 0u : 1u;
         if (!mod_fn2_preview_set(st->fn2_preview ? 1 : 0)) {
             st->fn2_preview = 0u;
             st->mod_err_flags |= 0x20u;
         }
-        st->sd_status = SD_STAT_DIRTY;
         break;
-    case 11: {
+    case 26:
+        cc_apply_sound_mode(st, cc_wrap_enum(st->sound_mode, dir, 3));
+        break;
+    case 27: {
         uint8_t want = st->menu_bg ? 0u : 1u;
         int res = mod_menu_bg_set(want ? 1 : 0, CC_IO_BUF_ADDR);
         if (res == 1) {
-            st->menu_bg = want;
-            st->menu_bg_err = 0u;
+            st->menu_bg = want; st->menu_bg_err = 0u;
         } else if (res == -1) {
-            st->menu_bg = 0u;
-            st->menu_bg_err = 1u;
+            st->menu_bg = 0u; st->menu_bg_err = 1u;
         } else {
-            st->menu_bg = 0u;
-            st->menu_bg_err = 2u;
-            st->mod_err_flags |= 0x40u;
+            st->menu_bg = 0u; st->menu_bg_err = 2u; st->mod_err_flags |= 0x40u;
         }
-        st->sd_status = SD_STAT_DIRTY;
         break;
     }
-    case 12:
-        if (!is_set)
-            return;
-        cc_set_builtin_slot(st, 0u);
-        st->lut_hotkey = LUT_HK_BAR;
-        st->lut_all_styles = 0u;
-        st->theme = 0u;
-        st->video_unlock = 0u;
-        st->playback_lut_fix = 0u;
-        st->cinema_mode = 0u;
-        st->sound_mode = 0u;
-        st->ttl_mode = 0u;
-        st->flash120_mode = 0u;
-        st->ttl_compat = 0u;
-        st->fn2_preview = 0u;
-        st->menu_bg = 0u;
-        st->menu_bg_err = 0u;
-        cc_apply_all_modules(st);
-        st->sd_status = SD_STAT_DIRTY;
-        cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
+
+    /* ---- Page 4: 监看与硬件 (28..34) ---- */
+    case 28:
+        st->wfm_mode = cc_wrap_enum(st->wfm_mode, dir, 3);
+        mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
         break;
-    case 13:
-        if (!is_set)
-            return;
+    case 29:
+        st->wfm_pos_sz = cc_wrap_enum(st->wfm_pos_sz, dir, 5);
+        mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
+        break;
+    case 30:
+        st->cinhud_mode = cc_wrap_enum(st->cinhud_mode, dir, 4);
+        break;
+    case 31:
+        st->cinhud_aspect = cc_wrap_enum(st->cinhud_aspect, dir, 6);
+        break;
+    case 32:
+        st->shutoff_enable = st->shutoff_enable ? 0u : 1u;
+        mod_shutoff_set(st->shutoff_enable ? 1 : 0);
+        break;
+    case 33:
+        st->sd_fix_mode = cc_wrap_enum(st->sd_fix_mode, dir, 4);
+        if (!mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0)) {
+            st->sd_fix_mode = 0u;
+            st->v2_err_flags |= 0x20u;
+        }
+        break;
+    case 34:
+        st->wifi_uhs2_keep = st->wifi_uhs2_keep ? 0u : 1u;
+        mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0);
+        break;
+
+    /* ---- Page 5: 系统与诊断 (35..41) ---- */
+    case 35:
+        st->theme = cc_wrap_enum(st->theme, dir, 3);
+        break;
+    case 36:
+        st->playback_lut_fix = st->playback_lut_fix ? 0u : 1u;
+        mod_playback_lut_fix_set(st->playback_lut_fix ? 1 : 0);
+        break;
+    case 37:
+        st->hires_ch1_lock = st->hires_ch1_lock ? 0u : 1u;
+        mod_hires_ch1_lock_set(st->hires_ch1_lock);
+        break;
+    case 38:
+        if (!is_set) return;
+        cc_scan_sd_luts(st);
+        cc_sd_load(st);
+        return;
+    case 39:
+        if (!is_set) return;
         if (cc_sd_save(st))
             st->visible = CC_VIS_OFF;
-        break;
+        return;
+    case 40:
+        if (!is_set) return;
+        cc_reset_all_factory(st);
+        return;
+    case 41:
+        /* Read-only diagnostic summary row */
+        return;
     default:
         break;
     }
+    st->sd_status = SD_STAT_DIRTY;
+    st->active_hooks_cnt = (uint16_t)mod_hook_active_count();
+    cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
 }
 
 /* Called directly from Setup Menu item 0x01B5 (像素更新 -> 控制中心) @ 0x068596AE. */
@@ -1551,11 +1996,21 @@ static void cc_text(int32_t surf_h, int32_t x, int32_t y_top, int32_t scale,
     }
 }
 
+static void cc_append_ascii(char *dst, uint32_t *pos, const char *s) {
+    while (*s) dst[(*pos)++] = *s++;
+}
+
+static void cc_append_u(char *dst, uint32_t *pos, uint32_t v) {
+    char tmp[12];
+    cc_fmt_uint(tmp, v);
+    cc_append_ascii(dst, pos, tmp);
+}
+
 static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf_h) {
     const uint32_t *accent = COL_ACCENT[st->theme < 3u ? st->theme : 0u];
 
-    int32_t pw = (surf_w >= 860) ? 840 : (surf_w - 40);
-    int32_t ph = (surf_h >= 560) ? 544 : (surf_h - 40);
+    int32_t pw = (surf_w >= 900) ? 876 : (surf_w - 32);
+    int32_t ph = (surf_h >= 580) ? 568 : (surf_h - 32);
     int32_t px = (surf_w - pw) / 2;
     int32_t py = (surf_h - ph) / 2;
 
@@ -1565,61 +2020,110 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
     cc_rect(surf_h, px - 2, py - 2, pw + 4, ph + 4, COL_BORDER);
     cc_rect(surf_h, px, py, pw, ph, COL_BG);
 
-    cc_text(surf_h, px + 24, py + 16, 1, "S5 自定义控制中心", accent);
-    cc_text(surf_h, px + pw - 210, py + 16, 1,
-            page == 0u ? "V2.9 全集成 [1/2]" : "V2.9 全集成 [2/2]", COL_WHITE);
-    cc_rect(surf_h, px + 18, py + 46, pw - 36, 3, accent);
+    /* Top Header */
+    cc_text(surf_h, px + 18, py + 12, 1, "S5 全能控制中心 V2.9", accent);
 
-    cc_text(surf_h, px + 104, py + 58, 1, "入口: 设置 > 控制中心", COL_MUTED);
     const char *sd_str = "[无SD卡]";
     const uint32_t *sd_bg = COL_PILL_OFF;
     const uint32_t *sd_fg = COL_WHITE;
     int32_t sd_w = 114;
     if (st->sd_status == SD_STAT_SAVED) {
-        sd_str = "[SD卡已保存]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 156;
+        sd_str = "[已保存]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 114;
     } else if (st->sd_status == SD_STAT_LOADED) {
-        sd_str = "[SD卡已加载]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 156;
+        sd_str = "[已加载]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 114;
     } else if (st->sd_status == SD_STAT_DIRTY) {
         sd_str = "[未保存]"; sd_bg = COL_AMBER; sd_fg = COL_DARK_TXT; sd_w = 114;
     } else if (st->sd_status == SD_STAT_SAVE_FAILED) {
-        sd_str = "[保存失败]"; sd_bg = COL_RED; sd_w = 156;
+        sd_str = "[保存失败]"; sd_bg = COL_RED; sd_w = 138;
     }
-    cc_rect(surf_h, px + 368, py + 56, sd_w, 28, sd_bg);
-    cc_text(surf_h, px + 378, py + 59, 1, sd_str, sd_fg);
+    cc_rect(surf_h, px + 340, py + 10, sd_w, 26, sd_bg);
+    cc_text(surf_h, px + 350, py + 12, 1, sd_str, sd_fg);
 
-    char num_buf[8];
+    char num_buf[16];
     cc_fmt_uint(num_buf, st->sd_lut_count);
-    cc_text(surf_h, px + 548, py + 58, 1, "SD卡LUT:", COL_MUTED);
-    cc_text(surf_h, px + 654, py + 58, 1, num_buf, accent);
-    cc_text(surf_h, px + 694, py + 58, 1, "个", COL_MUTED);
+    cc_text(surf_h, px + 498, py + 12, 1, "LUT:", COL_MUTED);
+    cc_text(surf_h, px + 552, py + 12, 1, num_buf, accent);
+    cc_text(surf_h, px + 592, py + 12, 1, "个", COL_MUTED);
+
+    uint32_t active_hk = mod_hook_active_count();
+    st->active_hooks_cnt = (uint16_t)active_hk;
+    cc_fmt_uint(num_buf, active_hk);
+    cc_text(surf_h, px + 634, py + 12, 1, "补丁:", COL_MUTED);
+    cc_text(surf_h, px + 706, py + 12, 1, num_buf, accent);
+
+    char pg_str[8] = { '[', (char)('1' + page), '/', '6', ']', '\0' };
+    cc_text(surf_h, px + pw - 82, py + 12, 1, pg_str, COL_WHITE);
+
+    /* Horizontal 6-Page Category Tabs */
+    static const char *const TAB_NAMES[CC_PAGE_COUNT] = {
+        "1 视频", "2 拍照", "3 LUT", "4 闪光", "5 监看", "6 系统"
+    };
+    int32_t tab_x0 = px + 14;
+    int32_t tab_y  = py + 44;
+    int32_t tab_w  = (pw - 28 - 5 * 6) / 6;
+    int32_t tab_h  = 34;
+    for (uint32_t t = 0u; t < CC_PAGE_COUNT; ++t) {
+        int32_t tx = tab_x0 + (int32_t)t * (tab_w + 6);
+        int is_cur = (t == page);
+        cc_rect(surf_h, tx, tab_y, tab_w, tab_h, is_cur ? COL_ROW_SEL : COL_ROW_ALT);
+        if (is_cur)
+            cc_rect(surf_h, tx, tab_y + tab_h - 4, tab_w, 4, accent);
+        cc_text(surf_h, tx + 14, tab_y + 5, 1, TAB_NAMES[t], is_cur ? COL_WHITE : COL_MUTED);
+    }
 
     static const char *const BUILTIN_LABELS[5] = {
         "关闭 (纯V-Log)", "机内 1 (LUT1)", "机内 2 (LUT2)", "机内 3 (LUT3)", "机内 4 (LUT4)"
     };
-    static const char *const THEME_LABELS[3]   = { "青蓝", "琥珀", "翠绿" };
-    static const char *const HK_LABELS[3]      = { "关闭 (原厂)", "Fn: 实时选LUT", "Fn: 打开面板" };
-    static const char *const SND_LABELS[3]     = { "原厂提示音", "静音对焦音", "SD自定义音效" };
+    static const char *const VID_V2_LABELS[3]  = { "原厂模式", "稳定4档(6K)", "全量电影(True24p)" };
+    static const char *const SCOPE_LABELS[3]   = { "关闭", "24p/25p 宽银幕", "含高帧 48/50/60p" };
+    static const char *const BITRATE_LABELS[3] = { "原厂 200M", "250 Mbps", "265 Mbps(91M锁)" };
+    static const char *const HDMI_LABELS[3]    = { "原厂限制", "不断流+无限时", "1080p不断流" };
+    static const char *const LVND_LABELS[5]    = { "关闭", "ND2 (-1EV)", "ND4 (-2EV)", "ND8 (-3EV)", "ND16 (-4EV)" };
+    static const char *const DISO_LABELS[3]    = { "自动切换", "锁定低增益(LCG)", "锁定高增益(HCG)" };
+    static const char *const LANG_LABELS[5]    = { "原厂设置", "简体中文", "繁體中文", "日本語", "English" };
+    static const char *const BIND_LABELS[3]    = { "跟随全局", "仅V-Log/HLG", "按格调独立绑定" };
+    static const char *const STR_LABELS[5]     = { "100% 全强度", "75% 融合", "50% 柔和", "25% 轻度", "0% 旁通" };
+    static const char *const HK_LABELS[4]      = { "关闭 (原厂)", "Fn: 实时选LUT", "Fn: 打开面板", "Q键滤镜接管" };
+    static const char *const FMT_LABELS[4]     = { "关闭", "HSP转HIF", "S5改S5M2", "实况照片 3s" };
+    static const char *const DECO_LABELS[3]    = { "关闭", "Spektr [Beta]", "日期画框水印" };
     static const char *const TTL_LABELS[4]     = { "原厂关闭", "自适应 v4.5", "稳妥单闪", "双闪提速" };
     static const char *const F120_LABELS[3]    = { "关闭 (60p)", "EVF 120fps", "DFD 120fps" };
+    static const char *const SND_LABELS[3]     = { "原厂提示音", "静音对焦音", "SD自定义音效" };
+    static const char *const WFM_LABELS[3]     = { "关闭", "硬件波形图 WFM", "矢量示波器 VSC" };
+    static const char *const WPOS_LABELS[5]    = { "右下 / 中", "左下 / 中", "右上 / 中", "左上 / 中", "右下 / 大图" };
+    static const char *const CHUD_LABELS[4]    = { "关闭", "红框 + 引导线", "顶部 NTC 温度", "底部 NTC 温度" };
+    static const char *const ASP_LABELS[6]     = { "无", "2.39:1 宽幕", "9:16 竖屏", "双框线", "16:9", "4:5" };
+    static const char *const SDFIX_LABELS[4]   = { "关闭 (200mA)", "400mA 安全提速", "600mA 高速", "800mA 极限" };
+    static const char *const THEME_LABELS[3]   = { "青蓝", "琥珀", "翠绿" };
+
     static const char *const ROW_NAMES[CC_ITEM_COUNT] = {
-        "实时 LUT 槽位", "LUT 快捷键", "LUT 格调与防双叠", "6K/5.9K扩容+不限时",
-        "Cinema Mode 零处理", "相机提示音模式", "菜单主题配色",
-        "TTL 闪光延迟优化", "插灯自动 120fps", "旧副厂灯兼容模式",
-        "Fn2 闪光实时预览", "自定义菜单背景", "恢复默认 / 全部关闭", "保存配置并退出"
+        /* P0 视频 */
+        "视频格式解锁", "宽银幕画幅比", "ALL-I 帧内编码", "S&Q 10-bit 1080",
+        "HEVC 高码率", "HDMI 与录制时长", "Cinema Mode 零处理",
+        /* P1 拍照 */
+        "手持高像素 96MP", "实时电子减光 ND", "延时摄影 AE 优先", "双原生 ISO 锁定",
+        "机身语言包切换", "AI 对焦追焦增强", "LiDAR 跟焦开关",
+        /* P2 LUT */
+        "实时 LUT 槽位", "按格调绑定 LUT", "LUT 混合强度", "LUT 快捷键映射",
+        "流式改写 (FMTFAC)", "胶片光谱与水印", "全局照片格调通用",
+        /* P3 闪光 */
+        "TTL 闪光降延迟", "插灯自动 120fps", "M 档连拍修复", "副厂旧灯兼容",
+        "Fn2 闪光实时预览", "相机提示音与音效", "自定义菜单背景",
+        /* P4 监看 */
+        "硬件波形图 / 矢量", "波形位置与尺寸", "电影监看 HUD", "安全框比例引导",
+        "关机合幕保护", "SD 卡功耗盲探修", "Wi-Fi 保持 UHS-II",
+        /* P5 系统 */
+        "控制中心配色主题", "回放双 LUT 修复", "96MP/CH1 锁帧修", "重扫 SD 卡与配置",
+        "保存 v5 配置退出", "恢复原厂全撤回", "系统运行状态诊断"
     };
 
-    cc_rect(surf_h, px + 18, py + 94, 4, 96, accent);
-    cc_text(surf_h, px + 30, py + 100, 1, "S5", accent);
-    cc_text(surf_h, px + 30, py + 130, 1, "菜单", COL_WHITE);
-    cc_text(surf_h, px + 30, py + 160, 1, page == 0u ? "1/2" : "2/2", COL_MUTED);
+    int32_t row_x = px + 14;
+    int32_t row_w = pw - 28;
+    int32_t row_y0 = py + 86;
+    int32_t row_h = 52;
+    int32_t row_gap = 57;
 
-    int32_t row_x = px + 104;
-    int32_t row_w = pw - 126;
-    int32_t row_y0 = py + 94;
-    int32_t row_h = 50;
-    int32_t row_gap = 55;
-
-    char sd_lut_label[32];
+    char dyn_label[40];
     uint32_t start_idx = page * CC_PAGE_ITEMS;
     for (uint32_t row = 0; row < CC_PAGE_ITEMS; ++row) {
         uint32_t i = start_idx + row;
@@ -1629,28 +2133,99 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
         if (selected)
             cc_rect(surf_h, row_x, ry, 6, row_h, accent);
 
-        cc_text(surf_h, row_x + 22, ry + 14, 1, ROW_NAMES[i], selected ? COL_WHITE : COL_MUTED);
+        cc_text(surf_h, row_x + 18, ry + 15, 1, ROW_NAMES[i], selected ? COL_WHITE : COL_MUTED);
 
         const char *val_str = "";
         const uint32_t *pill_col = COL_PILL_OFF;
         const uint32_t *txt_col = COL_WHITE;
-        int32_t pill_w = 240;
+        int32_t pill_w = 340;
 
         switch (i) {
         case 0:
-            pill_w = 320;
+            val_str = VID_V2_LABELS[st->video_unlock_v2 < 3u ? st->video_unlock_v2 : 0u];
+            pill_col = st->video_unlock_v2 ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->video_unlock_v2 ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 1:
+            val_str = SCOPE_LABELS[st->cinemascope_mode < 3u ? st->cinemascope_mode : 0u];
+            pill_col = st->cinemascope_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->cinemascope_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 2:
+            val_str = st->alli_enable ? "开启 (NTSC 13档)" : "关闭";
+            pill_col = st->alli_enable ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->alli_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 3:
+            val_str = st->sq_10bit_enable ? "开启 (0x0026 S&Q)" : "关闭";
+            pill_col = st->sq_10bit_enable ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->sq_10bit_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 4:
+            val_str = BITRATE_LABELS[st->hevc_bitrate < 3u ? st->hevc_bitrate : 0u];
+            pill_col = st->hevc_bitrate ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->hevc_bitrate ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 5:
+            val_str = HDMI_LABELS[st->video_unlock < 3u ? st->video_unlock : 0u];
+            pill_col = st->video_unlock ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->video_unlock ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 6:
+            val_str = st->cinema_mode ? "开启 (零锐化零降噪)" : "关闭";
+            pill_col = st->cinema_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->cinema_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+
+        case 7:
+            val_str = st->hhrs_enable ? "开启 (0x501 8帧 60s)" : "关闭";
+            pill_col = st->hhrs_enable ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->hhrs_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 8:
+            val_str = LVND_LABELS[st->lvcnd_stops < 5u ? st->lvcnd_stops : 0u];
+            pill_col = st->lvcnd_stops ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->lvcnd_stops ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 9:
+            val_str = st->timelaps_ae ? "开启 (最长 30s)" : "关闭";
+            pill_col = st->timelaps_ae ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->timelaps_ae ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 10:
+            val_str = DISO_LABELS[st->dualiso_mode < 3u ? st->dualiso_mode : 0u];
+            pill_col = st->dualiso_mode ? accent : COL_PILL_OFF;
+            txt_col = st->dualiso_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 11:
+            val_str = LANG_LABELS[st->cn_lang_mode < 5u ? st->cn_lang_mode : 0u];
+            pill_col = st->cn_lang_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->cn_lang_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 12:
+            val_str = st->af_boost_enable ? "开启 [实验]" : "关闭";
+            pill_col = st->af_boost_enable ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->af_boost_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 13:
+            val_str = st->lidareye_enable ? "开启 [实验/未实机]" : "关闭";
+            pill_col = st->lidareye_enable ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->lidareye_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+
+        case 14:
             if (st->sd_lut_err) {
                 val_str = "SD加载失败"; pill_col = COL_RED; txt_col = COL_WHITE;
             } else if (st->sd_lut_active >= 1u) {
-                sd_lut_label[0] = 'S'; sd_lut_label[1] = 'D';
+                uint32_t pos = 0u;
+                dyn_label[pos++] = 'S'; dyn_label[pos++] = 'D';
                 uint32_t idx = st->sd_lut_active;
-                uint32_t pos = 2u;
-                if (idx >= 100u) sd_lut_label[pos++] = '1';
-                sd_lut_label[pos++] = (char)('0' + (idx / 10u) % 10u);
-                sd_lut_label[pos++] = (char)('0' + (idx % 10u));
-                sd_lut_label[pos++] = ':'; sd_lut_label[pos++] = ' ';
-                cc_strcpy_n(sd_lut_label + pos, (const char *)st->active_label, 19u);
-                val_str = sd_lut_label; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
+                if (idx >= 100u) dyn_label[pos++] = '1';
+                dyn_label[pos++] = (char)('0' + (idx / 10u) % 10u);
+                dyn_label[pos++] = (char)('0' + (idx % 10u));
+                dyn_label[pos++] = ':'; dyn_label[pos++] = ' ';
+                cc_strcpy_n(dyn_label + pos, (const char *)st->active_label, 19u);
+                val_str = dyn_label; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
             } else {
                 uint32_t slot = cc_get_builtin_slot();
                 val_str = BUILTIN_LABELS[slot];
@@ -1658,106 +2233,239 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
                 txt_col = (slot != 0u) ? COL_DARK_TXT : COL_WHITE;
             }
             break;
-        case 1: {
-            uint8_t hk = (st->lut_hotkey <= LUT_HK_PANEL) ? st->lut_hotkey : LUT_HK_BAR;
-            val_str = HK_LABELS[hk];
-            pill_col = (hk == LUT_HK_STOCK) ? COL_PILL_OFF : (hk == LUT_HK_BAR ? COL_GREEN : accent);
-            txt_col = (hk == LUT_HK_STOCK) ? COL_WHITE : COL_DARK_TXT;
+        case 15:
+            val_str = BIND_LABELS[st->lut_style_bind < 3u ? st->lut_style_bind : 0u];
+            pill_col = st->lut_style_bind ? accent : COL_PILL_OFF;
+            txt_col = st->lut_style_bind ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 16:
+            val_str = STR_LABELS[st->lut_strength_idx < 5u ? st->lut_strength_idx : 0u];
+            pill_col = (st->lut_strength_idx < 4u) ? COL_GREEN : COL_PILL_OFF;
+            txt_col = (st->lut_strength_idx < 4u) ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 17: {
+            uint8_t k = st->qmenu_lut_hijack ? 3u : (st->lut_hotkey <= LUT_HK_PANEL ? st->lut_hotkey : LUT_HK_BAR);
+            val_str = HK_LABELS[k];
+            pill_col = (k == 0u) ? COL_PILL_OFF : COL_GREEN;
+            txt_col = (k == 0u) ? COL_WHITE : COL_DARK_TXT;
             break;
         }
-        case 2:
-            pill_w = 270;
-            if (!st->playback_lut_fix) {
-                val_str = "仅V-Log(原回放)"; pill_col = COL_PILL_OFF; txt_col = COL_WHITE;
-            } else if (st->lut_all_styles) {
-                val_str = "全格调+防双叠"; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
-            } else {
-                val_str = "仅V-Log+防双叠"; pill_col = accent; txt_col = COL_DARK_TXT;
-            }
+        case 18:
+            val_str = FMT_LABELS[st->fmtfac_mode < 4u ? st->fmtfac_mode : 0u];
+            pill_col = st->fmtfac_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->fmtfac_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 3:
-            val_str = st->video_unlock ? "已开启 (4档置顶)" : "原厂关闭";
-            pill_col = st->video_unlock ? COL_GREEN : COL_PILL_OFF;
-            txt_col = st->video_unlock ? COL_DARK_TXT : COL_WHITE;
+        case 19:
+            val_str = DECO_LABELS[st->film_deco_mode < 3u ? st->film_deco_mode : 0u];
+            pill_col = (st->film_deco_mode == 1u) ? COL_AMBER : (st->film_deco_mode ? COL_GREEN : COL_PILL_OFF);
+            txt_col = st->film_deco_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 4:
-            val_str = st->cinema_mode ? "开启 (真0处理)" : "关闭";
-            pill_col = st->cinema_mode ? COL_GREEN : COL_PILL_OFF;
-            txt_col = st->cinema_mode ? COL_DARK_TXT : COL_WHITE;
+        case 20:
+            val_str = st->lut_all_styles ? "全部照片格调生效" : "仅V-Log/自定义";
+            pill_col = st->lut_all_styles ? COL_GREEN : accent;
+            txt_col = COL_DARK_TXT;
             break;
-        case 5: {
-            uint8_t sm = (st->sound_mode <= 2u) ? st->sound_mode : 0u;
-            val_str = SND_LABELS[sm];
-            pill_col = (sm == 0u) ? COL_PILL_OFF : ((sm == 1u) ? COL_GREEN : accent);
-            txt_col = (sm == 0u) ? COL_WHITE : COL_DARK_TXT;
+
+        case 21:
+            val_str = TTL_LABELS[st->ttl_mode < 4u ? st->ttl_mode : 0u];
+            pill_col = st->ttl_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->ttl_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        }
-        case 6:
-            val_str = THEME_LABELS[st->theme < 3u ? st->theme : 0u];
-            pill_col = accent; txt_col = COL_DARK_TXT;
+        case 22:
+            val_str = F120_LABELS[st->flash120_mode < 3u ? st->flash120_mode : 0u];
+            pill_col = st->flash120_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->flash120_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 7: {
-            uint8_t tm = (st->ttl_mode <= 3u) ? st->ttl_mode : 0u;
-            val_str = TTL_LABELS[tm];
-            pill_col = (tm == 0u) ? COL_PILL_OFF : ((tm == 1u) ? COL_GREEN : accent);
-            txt_col = (tm == 0u) ? COL_WHITE : COL_DARK_TXT;
+        case 23:
+            val_str = st->mburst_enable ? "开启 (MBURST v1.4)" : "关闭";
+            pill_col = st->mburst_enable ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->mburst_enable ? COL_DARK_TXT : COL_WHITE;
             break;
-        }
-        case 8: {
-            uint8_t fm = (st->flash120_mode <= 2u) ? st->flash120_mode : 0u;
-            val_str = F120_LABELS[fm];
-            pill_col = (fm == 0u) ? COL_PILL_OFF : COL_GREEN;
-            txt_col = (fm == 0u) ? COL_WHITE : COL_DARK_TXT;
-            break;
-        }
-        case 9:
-            val_str = st->ttl_compat ? "开启 (无跳闪)" : "标准 (自动跳闪)";
+        case 24:
+            val_str = st->ttl_compat ? "开启 (无跳闪兼容)" : "标准 (支持跳闪)";
             pill_col = st->ttl_compat ? COL_AMBER : COL_PILL_OFF;
             txt_col = st->ttl_compat ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 10:
+        case 25:
             val_str = st->fn2_preview ? "开启 Fn2 预览" : "关闭";
             pill_col = st->fn2_preview ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->fn2_preview ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 11:
+        case 26:
+            val_str = SND_LABELS[st->sound_mode < 3u ? st->sound_mode : 0u];
+            pill_col = st->sound_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->sound_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 27:
             if (st->menu_bg_err == 1u) {
-                val_str = "缺 MENU_BG.BIN"; pill_col = COL_RED; txt_col = COL_WHITE;
+                val_str = "缺 MENU_BG.BIN"; pill_col = COL_RED;
             } else if (st->menu_bg_err == 2u) {
-                val_str = "RAM守卫冲突"; pill_col = COL_RED; txt_col = COL_WHITE;
+                val_str = "RAM守卫冲突"; pill_col = COL_RED;
             } else {
                 val_str = st->menu_bg ? "已加载背景+配色" : "关闭";
                 pill_col = st->menu_bg ? COL_GREEN : COL_PILL_OFF;
                 txt_col = st->menu_bg ? COL_DARK_TXT : COL_WHITE;
             }
             break;
-        case 12:
-            val_str = "[重置全关]"; pill_col = COL_RED; txt_col = COL_WHITE;
+
+        case 28:
+            val_str = WFM_LABELS[st->wfm_mode < 3u ? st->wfm_mode : 0u];
+            pill_col = st->wfm_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->wfm_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 13:
-            val_str = "[保存退出]"; pill_col = accent; txt_col = COL_DARK_TXT;
+        case 29:
+            val_str = WPOS_LABELS[st->wfm_pos_sz < 5u ? st->wfm_pos_sz : 0u];
+            pill_col = accent; txt_col = COL_DARK_TXT;
             break;
+        case 30:
+            val_str = CHUD_LABELS[st->cinhud_mode < 4u ? st->cinhud_mode : 0u];
+            pill_col = st->cinhud_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->cinhud_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 31:
+            val_str = ASP_LABELS[st->cinhud_aspect < 6u ? st->cinhud_aspect : 0u];
+            pill_col = st->cinhud_aspect ? accent : COL_PILL_OFF;
+            txt_col = st->cinhud_aspect ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 32:
+            val_str = st->shutoff_enable ? "开启 (电检+合幕)" : "关闭";
+            pill_col = st->shutoff_enable ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->shutoff_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 33:
+            val_str = SDFIX_LABELS[st->sd_fix_mode < 4u ? st->sd_fix_mode : 0u];
+            pill_col = st->sd_fix_mode ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->sd_fix_mode ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 34:
+            val_str = st->wifi_uhs2_keep ? "开启 [实验]" : "关闭";
+            pill_col = st->wifi_uhs2_keep ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->wifi_uhs2_keep ? COL_DARK_TXT : COL_WHITE;
+            break;
+
+        case 35:
+            val_str = THEME_LABELS[st->theme < 3u ? st->theme : 0u];
+            pill_col = accent; txt_col = COL_DARK_TXT;
+            break;
+        case 36:
+            val_str = st->playback_lut_fix ? "开启 (防双叠过曝)" : "关闭 (原厂)";
+            pill_col = st->playback_lut_fix ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->playback_lut_fix ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 37:
+            val_str = st->hires_ch1_lock ? "开启 (96MP锁帧)" : "关闭";
+            pill_col = st->hires_ch1_lock ? COL_GREEN : COL_PILL_OFF;
+            txt_col = st->hires_ch1_lock ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 38:
+            val_str = "[按SET重扫SD]"; pill_col = accent; txt_col = COL_DARK_TXT;
+            break;
+        case 39:
+            val_str = "[保存v5并退出]"; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
+            break;
+        case 40:
+            val_str = "[一键恢复原厂]"; pill_col = COL_RED; txt_col = COL_WHITE;
+            break;
+        case 41: {
+            uint32_t p = 0u;
+            cc_append_ascii(dyn_label, &p, "H:");
+            cc_append_u(dyn_label, &p, active_hk);
+            cc_append_ascii(dyn_label, &p, " M:");
+            cc_append_u(dyn_label, &p, mod_heap_used_bytes() / 1024u);
+            cc_append_ascii(dyn_label, &p, "K SD:");
+            cc_append_u(dyn_label, &p, mod_sd_get_current_ma());
+            cc_append_ascii(dyn_label, &p, "mA");
+            dyn_label[p] = '\0';
+            val_str = dyn_label;
+            pill_col = COL_ROW_SEL; txt_col = accent;
+            break;
+        }
         default:
             break;
         }
 
         int32_t pill_h = 34;
-        int32_t pill_x = row_x + row_w - pill_w - 18;
+        int32_t pill_x = row_x + row_w - pill_w - 14;
         int32_t pill_y = ry + (row_h - pill_h) / 2;
         cc_rect(surf_h, pill_x, pill_y, pill_w, pill_h, pill_col);
         cc_text(surf_h, pill_x + 14, pill_y + 6, 1, val_str, txt_col);
     }
 
-    cc_rect(surf_h, px + 18, py + ph - 52, pw - 36, 2, COL_BORDER);
-    if (st->cursor >= 7u && st->cursor <= 9u) {
-        cc_text(surf_h, px + 36, py + ph - 38, 1,
-                "注意: 开高速同步HSS时请切回原厂关闭以防过曝", COL_AMBER);
-    } else if (st->cursor == 10u) {
-        cc_text(surf_h, px + 36, py + ph - 38, 1,
-                "提示: 机身设Fn2=OFF与始终显示预览=ON (M档强制闪光)", COL_AMBER);
+    cc_rect(surf_h, px + 14, py + ph - 50, pw - 28, 2, COL_BORDER);
+    if (st->toast_code == 1u) {
+        cc_text(surf_h, px + 26, py + ph - 38, 1,
+                "提示: Spektr与LUT互斥，已自动关闭LUT", COL_AMBER);
+    } else if (st->toast_code == 2u) {
+        cc_text(surf_h, px + 26, py + ph - 38, 1,
+                "已执行全部模块原子回滚，恢复原厂状态", COL_GREEN);
+    } else if (st->cursor >= 21u && st->cursor <= 24u) {
+        cc_text(surf_h, px + 26, py + ph - 38, 1,
+                "注意: 开HSS高速同步时请切回TTL原厂关闭", COL_AMBER);
+    } else if (st->cursor == 12u || st->cursor == 13u || st->cursor == 34u) {
+        cc_text(surf_h, px + 26, py + ph - 38, 1,
+                "实验项: 仅限高级用户实机前做小范围验证", COL_AMBER);
     } else {
-        cc_text(surf_h, px + 36, py + ph - 38, 1,
-                "上下:选择/翻页  左右:切换  SET:+10/确认  回放:退出", COL_MUTED);
+        cc_text(surf_h, px + 26, py + ph - 38, 1,
+                "上下:选行翻页  左右:切换  SET:+10/确认  回放:退出", COL_MUTED);
+    }
+}
+
+static void cc_render_hud_overlay(volatile CcState *st, int32_t surf_w, int32_t surf_h) {
+    /* Draw live Cinema HUD guides / NTC bar / WFM graticule when menu panel is closed */
+    if (st->cinhud_mode > 0u) {
+        uint8_t rec = 0u;
+        uint16_t mv = 7800u;
+        int16_t main_c10 = 350, body_c10 = 330;
+        uint32_t rec_s = 0u;
+        mod_cinhud_sample(&rec, &mv, &main_c10, &body_c10, &rec_s);
+
+        if (rec) {
+            /* 6px crimson recording perimeter */
+            cc_rect(surf_h, 0, 0, surf_w, 6, COL_RED);
+            cc_rect(surf_h, 0, surf_h - 6, surf_w, 6, COL_RED);
+            cc_rect(surf_h, 0, 0, 6, surf_h, COL_RED);
+            cc_rect(surf_h, surf_w - 6, 0, 6, surf_h, COL_RED);
+        }
+
+        if (st->cinhud_aspect == 1u || st->cinhud_aspect == 3u) {
+            /* 2.39:1 horizontal cinemascope guide bars (on 16:9 / 960x640 -> ~120px margins) */
+            cc_rect(surf_h, 30, 120, surf_w - 60, 2, COL_MUTED);
+            cc_rect(surf_h, 30, surf_h - 122, surf_w - 60, 2, COL_MUTED);
+        }
+        if (st->cinhud_aspect == 2u || st->cinhud_aspect == 3u) {
+            /* 9:16 vertical guides */
+            int32_t vw = (surf_h * 9) / 16;
+            int32_t vx = (surf_w - vw) / 2;
+            cc_rect(surf_h, vx, 30, 2, surf_h - 60, COL_MUTED);
+            cc_rect(surf_h, vx + vw, 30, 2, surf_h - 60, COL_MUTED);
+        }
+
+        if (st->cinhud_mode >= 2u) {
+            int32_t by = (st->cinhud_mode == 2u) ? 14 : (surf_h - 46);
+            cc_rect(surf_h, 28, by, 470, 32, COL_BG);
+            char hud[48];
+            uint32_t p = 0u;
+            cc_append_u(hud, &p, mv / 1000u);
+            hud[p++] = '.';
+            hud[p++] = (char)('0' + ((mv / 100u) % 10u));
+            cc_append_ascii(hud, &p, "V  S:");
+            cc_append_u(hud, &p, (uint32_t)(main_c10 / 10));
+            cc_append_ascii(hud, &p, "C  B:");
+            cc_append_u(hud, &p, (uint32_t)(body_c10 / 10));
+            cc_append_ascii(hud, &p, rec ? "C  REC" : "C  STBY");
+            hud[p] = '\0';
+            cc_text(surf_h, 40, by + 5, 1, hud, rec ? COL_RED : COL_WHITE);
+        }
+    }
+
+    if (st->wfm_mode > 0u) {
+        int32_t ww = (st->wfm_pos_sz == 4u) ? 320 : 240;
+        int32_t wh = (st->wfm_pos_sz == 4u) ? 180 : 136;
+        int32_t wx = (st->wfm_pos_sz == 1u || st->wfm_pos_sz == 3u) ? 20 : (surf_w - ww - 20);
+        int32_t wy = (st->wfm_pos_sz == 2u || st->wfm_pos_sz == 3u) ? 54 : (surf_h - wh - 54);
+        cc_rect(surf_h, wx, wy, ww, 2, COL_BORDER);
+        cc_rect(surf_h, wx, wy + wh, ww, 2, COL_BORDER);
+        cc_rect(surf_h, wx, wy + wh / 2, ww, 1, COL_AMBER); /* 50% IRE */
     }
 }
 
@@ -1835,30 +2543,32 @@ static void cc_render_lut_bar(volatile CcState *st, int32_t surf_w, int32_t surf
 
 void cc_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
     const volatile CcState *ro = (const volatile CcState *)(uintptr_t)CC_STATE_ADDR;
-    if (ro->magic != CC_MAGIC || ro->visible == CC_VIS_OFF)
+    if (ro->magic != CC_MAGIC)
         return;
     volatile CcState *st = (volatile CcState *)(uintptr_t)CC_STATE_ADDR;
+    if (st->visible == CC_VIS_OFF && st->cinhud_mode == 0u && st->wfm_mode == 0u)
+        return;
 
-    if (st->visible != CC_VIS_OFF) {
-        egl_query_fn p_query = (egl_query_fn)(uintptr_t)FN_EGL_QUERY_SURF;
-        vg_geti_fn p_geti = (vg_geti_fn)(uintptr_t)FN_VG_GETI;
-        vg_seti_fn p_seti = (vg_seti_fn)(uintptr_t)FN_VG_SETI;
+    egl_query_fn p_query = (egl_query_fn)(uintptr_t)FN_EGL_QUERY_SURF;
+    vg_geti_fn p_geti = (vg_geti_fn)(uintptr_t)FN_VG_GETI;
+    vg_seti_fn p_seti = (vg_seti_fn)(uintptr_t)FN_VG_SETI;
 
-        int32_t w = 960, h = 640;
-        int32_t qw = 0, qh = 0;
-        if (p_query(dpy, surf, EGL_WIDTH, &qw) && qw >= 320 && qw <= 1920)
-            w = qw;
-        if (p_query(dpy, surf, EGL_HEIGHT, &qh) && qh >= 240 && qh <= 1200)
-            h = qh;
+    int32_t w = 960, h = 640;
+    int32_t qw = 0, qh = 0;
+    if (p_query(dpy, surf, EGL_WIDTH, &qw) && qw >= 320 && qw <= 1920)
+        w = qw;
+    if (p_query(dpy, surf, EGL_HEIGHT, &qh) && qh >= 240 && qh <= 1200)
+        h = qh;
 
-        int32_t prev_scissor = p_geti(VG_SCISSORING);
-        p_seti(VG_SCISSORING, 0);
-        if (st->visible == CC_VIS_LUT_BAR)
-            cc_render_lut_bar(st, w, h);
-        else
-            cc_render_overlay(st, w, h);
-        p_seti(VG_SCISSORING, prev_scissor);
-    }
+    int32_t prev_scissor = p_geti(VG_SCISSORING);
+    p_seti(VG_SCISSORING, 0);
+    if (st->visible == CC_VIS_LUT_BAR)
+        cc_render_lut_bar(st, w, h);
+    else if (st->visible == CC_VIS_PANEL)
+        cc_render_overlay(st, w, h);
+    else
+        cc_render_hud_overlay(st, w, h);
+    p_seti(VG_SCISSORING, prev_scissor);
 }
 
 __attribute__((naked)) void cc_egl_swap_trampoline(void) {

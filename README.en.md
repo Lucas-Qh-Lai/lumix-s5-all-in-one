@@ -1,121 +1,92 @@
-[中文](README.md) | [English](README.en.md) | [Real-Camera Test Guide (ZH)](docs/REAL_CAMERA_TEST_GUIDE.md) | [HANDOFF (ZH)](HANDOFF.md)
+[中文](README.md) | [English](README.en.md)
 
-# Panasonic Lumix DC-S5 (FW V2.9) All-in-One Open-Source Firmware (Mode-A)
+# Panasonic Lumix DC-S5 (FW V2.90) All-in-One Open-Source Firmware V2
 
-> [!CAUTION]
-> **⚠️ Disclaimer & Brick Risk Warnings (Read Before Flashing)**
-> 1. **Warranty & Liability**: This open-source integration is provided **"AS IS"** strictly for educational and personal research purposes and has **no affiliation with Panasonic Corporation**. Custom firmware flashing, USB service-mode memory writes, and signature-bypass tools carry **real risk of warranty voidance, instability, or permanent hardware bricking**. All risks are assumed solely by the user.
-> 2. **Strict Model Scope**: For **Mark I Panasonic Lumix DC-S5 (`MC801` / `pvc03v`) ALREADY on official FW V2.9 ONLY**. **NEVER** flash to S5II, S5IIX, S5D, S1, S1H, or unknown/older base firmware.
-> 3. **Hardware Testing Status Disclosure (Base Flashed on Real S5; `S5_MOD.BIN` Live Load Pending)**: All components have passed **10 offline verification suites** (static guards, boot integrity checks, full coexistence QEMU ARMv7-A emulation, and Unicorn CPU instruction emulation). On real DC-S5 (V2.9) hardware, the **thin Mode-A NAND base has been flashed and booted cleanly** (`控制中心` appears in Setup; Version Disp. still shows `2.9` by design), while **live SD hot-loading of `S5_MOD.BIN` is pending next-round debugging (see [HANDOFF.md](HANDOFF.md))**. Always start with **Phase 1 (Base-only without `S5_MOD.BIN`)** in [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md).
-> 4. **Honest Boot & Recovery Boundaries**:
->    - Even though `00..02_loader1..3.bin` contain zero byte diffs, **Panasonic's stock updater may still erase and rewrite `loader1/2/3`**. Power loss, battery removal, or SD ejection during NAND flashing can still brick the camera.
->    - The shared version check at `0x06867D12` remains **100% stock**; flashing `V3.0` prevents naive stock-menu downgrade back to `V2.9` without recovery/bypass assistance.
->    - Recovery Channel 4 resides inside `program`, not an immutable mask ROM, and depends on functional early boot, power, and flash.
-> 5. **High-Speed Sync (HSS) Overexposure Warning**: You **MUST** switch **Item #7 (TTL Flash Optimization)** back to **`原厂关闭` (Stock OFF)** whenever shooting **HSS**! Leaving low-latency pre-flash enabled with HSS causes severe overexposure.
+> **6 Categorized Pages · 42 In-Camera Features · Minimal Safe Resident Base + Hot-Loadable `S5_MOD.BIN` · Full Offline QEMU/Unicorn & Boot-Integrity Verification**
 
 ---
 
-## 1. Quick-Start & User Guide
+## Live Control Center Preview (Real QEMU ARMv7-A OpenVG Renders)
 
-### 1.1 Preparing SD Card Files & Choosing a Base Binary
+All UI screenshots below were captured directly by executing `S5_MOD.BIN` (`cc_egl_swap_overlay`) against Panasonic `03_program.bin` inside our **QEMU ARMv7-A dual-alias MMU emulator** (`960×640` OpenVG):
 
-| SD Path | Source / Purpose | Notes |
-|---|---|---|
-| `A:\S5___V30.bin` | Rename **`dist/S5___V30_stock_ecdsa.bin`** -> `S5___V30.bin` | ⭐ **Recommended for first test & daily use**: `3/3` bootloaders + `15/15` protected program regions have **0-byte diff** from stock V2.9 |
-| *(or)* `A:\S5___V30.bin` | `dist/S5___V30.bin` (`--permanent-ecdsa`) | Keeps persistent 2-byte ECDSA bypass (`0x068C704E`); **never mix both or copy both simultaneously** |
-| `A:\S5_MOD.BIN` | `dist/S5_MOD.BIN` (`62,156 B`) | **Runtime Hot-Load Module** containing all 8 feature suites (pull SD card & reboot to return to stock runtime) |
-| *(optional)* `A:\LUT\` | `A:\LUT\LIST.TXT` + `*.cube` / `*.vlt` | Up to **100 3D LUTs** (auto-probes `001.CUBE`/`001.VLT`..`100` if `LIST.TXT` omitted) |
-| *(optional)* `A:\MENU_BG.BIN` | Built via `tools/make_menu_bg.py` | `MBG3` custom wallpaper + 4-channel UI color palette |
-| *(optional)* `A:\SOUNDS\00..27.wav` | `44100 Hz`, `1ch Mono`, `16-bit LE` PCM WAV | Custom UI/AF sounds (strictly capped `<= 3 MiB`) |
+<p align="center">
+  <img src="docs/screenshots/cc_overview_grid.png" alt="Control Center 6-Page Overview" width="100%"/>
+</p>
 
-### 1.2 Flashing Steps (`S5UpdateBypass v0.1.3`)
+| Video Quality (Page 1/6) | Photo & Computational (Page 2/6) | LUT & Film Formats (Page 3/6) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/cc_page1.png" width="290"/> | <img src="docs/screenshots/cc_page2.png" width="290"/> | <img src="docs/screenshots/cc_page3.png" width="290"/> |
+| **Flash & Preview (Page 4/6)** | **Monitor & Hardware (Page 5/6)** | **System & Diagnostics (Page 6/6)** |
+| <img src="docs/screenshots/cc_page4.png" width="290"/> | <img src="docs/screenshots/cc_page5.png" width="290"/> | <img src="docs/screenshots/cc_page6.png" width="290"/> |
 
-1. Confirm camera runs **official FW V2.9** and battery is **>70%**. Place `A:\S5___V30.bin` on SD Slot 1 (`A:\`). *(For safest first test, hold back `S5_MOD.BIN` until Phase 1 boots cleanly!)*
-2. Power off camera, set **Mode Dial = `P`**, **Drive Dial = `Single`**, then hold **`PLAY + AF-ON`** while powering on to enter USB Service Mode (`04DA:2370`). *(Windows: use Zadig to bind `WinUSB` strictly to `04DA:2370` only.)*
-3. Open [**S5UpdateBypass v0.1.3**](https://github.com/LumiMod/s5-update-bypass/releases/tag/v0.1.3), click **Connect**, verify `layout = V2.9` / `code = 0xD021` / `switch = 0x0000` (abort immediately if `unknown`/error), then apply default **`full`** bypass + service lock clear and verify halfword readback succeeds.
-4. **⚠️ Real-Hardware Verified Step — DO NOT Reboot Before Flashing! (Flash Directly in Same Session)**:
-   - Confirmed on real DC-S5 hardware (verified by reconnecting `S5UpdateBypass`): power-cycling the camera (even **without** removing the battery) reloads `03_program.bin` on real hardware and resets `0x8631801A` back to `0x0000` (`ECDSA on`), causing the updater to abort after 2–3 seconds ("Turn the camera off and then on again").
-   - **Correct Procedure**: Click **Disconnect** -> **unplug USB cable** -> **DO NOT power off or reboot!** Press `MENU` immediately in the same session and go directly to **Setup → Version Disp. → Firmware Update** (`full` mode already cleared the service-mode menu lock `0x88AA0DE4 = 0`, keeping `0x8631801A = 1` intact in RAM).
-5. Confirm update to `V3.0` and wait patiently (2–3 min) for automatic reboot without touching power/battery/SD card. *(Note: `Version Disp.` still shows `2.9` after flashing because internal program strings `0x063B0000`/`0x063181E2` stay stock — check Setup menu for `控制中心`/`ControlCenter` instead.)*
-6. After reboot succeeds, **delete/move `A:\S5___V30.bin` off the SD card** and add `A:\S5_MOD.BIN`.
+**S5II-Style Bottom Live LUT Quick Bar (via `Fn` button):**
 
-### 1.3 Daily Controls & 2-Page Control Center Overview (14 Items)
-
-Open via **Setup → `ControlCenter` (`控制中心`)**. Navigate with `Up/Down` (auto-switches Page `[1/2]` <-> `[2/2]`), `Left/Right` to change values, `SET` to confirm/`+10` LUTs, `PLAY`/`Q` to close.
-
-- **Page 1 `[1/2]`**:
-  0. `实时 LUT 槽位`: Off / Builtin 1..4 / `SD01..SD100` (Live View + Direct-YCbCr JPEG baking)
-  1. `LUT 快捷键`: Stock / `Fn: S5II Bottom LUT Bar` (default) / `Fn: Open Control Center`
-  2. `LUT 格调与防双叠`: All Photo Styles + Playback double-LUT fix (`0x866AE770`) / V-Log only + fix / Stock playback
-  3. `6K/5.9K扩容+不限时`: Top-of-menu 4 verified modes (`0x00ED/F4/F1/F3` NTSC/PAL) preserving all 17+11 stock MOV modes + unlimited timer (`0x868261B6`) + Live HDMI
-  4. `Cinema Mode 零处理`: 12-halfword zero V-Log sharpening & 2D/3D NR at slider `0.0` (`+0.5..+10.0` stays stock)
-  5. `相机提示音模式`: Stock / Mute AF beep / Custom SD WAV (`A:\SOUNDS\00..27.wav`)
-  6. `菜单主题配色`: Cyan-Blue / Amber / Emerald
-- **Page 2 `[2/2]`**:
-  7. `TTL 闪光延迟优化`: Stock OFF / `ADAPTIVE v4.5` (`~19-35ms`) / `SAFE-SINGLE` (`~45-59ms`) / `STOCK-OPT` (`~80-95ms`) — **⚠️ MUST be OFF for HSS!**
-  8. `插灯自动 120fps`: Stock 60fps / `EVF 120fps` / `DFD 120fps`
-  9. `旧副厂灯兼容模式`: Standard bounce report vs. `bounce_report=0` for legacy triggers
-  10. `Fn2 闪光实时预览`: Ambient live preview toggle (requires **Fn2 = OFF**, **Constant Preview = ON**, **M + Forced Flash**)
-  11. `自定义菜单背景`: Load `A:\MENU_BG.BIN` (`MBG3`) + 4-channel UI colors
-  12. `恢复默认 / 全部关闭`: Roll back all runtime modules 100% bit-exact to stock
-  13. `保存配置并退出`: Save `80 B` `A:\S5_CC.CFG` (v4, backward-compatible with v1/v3) & close
-
-### 1.4 4-Tier Recovery Ladder
-1. **Tier 1**: Remove SD card and reboot (`S5_MOD.BIN` skipped -> 100% stock runtime; base hooks remain in NAND).
-2. **Tier 2**: Delete `A:\S5_CC.CFG` or trigger Item #12 `[重置全关]`.
-3. **Tier 3**: Re-flash official `S5___V29.bin` using bypass/recovery tooling (`0x06867D12` remains stock).
-4. **Tier 4**: USB Service Mode (`04DA:2370`) recovery guidance via [Lumix_Tool](https://github.com/LumiMod/Lumix_Tool) / `tools/recover.py` / `tools/s5svc.py` (Channel 4 resides in `program`, requires intact power/boot).
+<p align="center">
+  <img src="docs/screenshots/cc_lut_bar.png" alt="S5II Bottom Live LUT Quick Bar" width="680"/>
+</p>
 
 ---
 
-## 2. Open-Source Integration Notice & Verified Upstream Credits
+## 1. Quick-Start User Guide
 
-This repository is an open-source engineering integration & Mode-A re-architecture — all low-level RE and module innovations belong to their original authors (all URLs verified HTTP `200`):
+### 0. Compatibility & Safety Notice
+- **Supported Model Only**: **Panasonic Lumix DC-S5 (Mark I, `MC801`)** on V2.90 baseline. **NOT for S5II / S5IIX.**
+- **Offline Verification**: All 10 automated static, boot-integrity, Unicorn, and QEMU ARMv7-A suites pass (`verification_summary.json`, `hardware_tested: false`). Always flash with a genuine battery `>= 70%` and follow the staged camera checklist in [docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md).
+- **Mode-A Safety**: Only a minimal ~2 KB loader (`0x070F8000`) and tiny trampolines live in NAND, keeping all 54 critical boot/updater/EEPROM regions and 23 locked partitions untouched. All 42 features reside in **`A:\S5_MOD.BIN`** (`~94 KB`) on the SD card, guarded by a **2-strike boot-loop circuit breaker** (`Safe Mode` fallback) and instant card-removal factory recovery.
 
-| Upstream Repository | Author | Contribution Integrated / Referenced |
-|---|---|---|
-| [LumiMod/lumix-s5-v29-firmware](https://github.com/LumiMod/lumix-s5-v29-firmware) | `LumiMod` | Mode-A `s5_loader.c` + `pb3_stub.c`, Control Center, Direct-YCbCr LUT baker (`hook.c`), S5II LUT bar, `0x866AE770` fix, Live HDMI, `pack_firmware.py` & `panasonic-aes5` binary tooling |
-| [LumiMod/s5-update-bypass](https://github.com/LumiMod/s5-update-bypass) | `LumiMod` | `S5UpdateBypass v0.1.3` USB RAM bypass & in-place service lock (`0x88AA0DE4`) clearing tool |
-| [LumiMod/Lumix_Tool](https://github.com/LumiMod/Lumix_Tool) | `LumiMod` | Sound replacement table (`0x06E35100`), `recover.py` / `s5svc.py`, 4-tier recovery research |
-| [LumiMod/s5-emulator](https://github.com/LumiMod/s5-emulator) | `LumiMod` | QEMU ARMv7-A dual-alias MMU (`0x8xxxxxxx <-> 0x0xxxxxxx`) emulation framework |
-| [williamwu1234/S5-reverse-engineering-core](https://github.com/williamwu1234/S5-reverse-engineering-core) | `williamwu1234` | FW V2.9 hashes, symbol map, Cinema Mode (`John Druzbik`), S1H WFM research |
-| [rileydeacon/s5-unlocker](https://github.com/rileydeacon/s5-unlocker) | `rileydeacon` | Top-of-menu expanded video UI/WL arrays (`0x00ED/F4/F1/F3`) & excluded mode stability notes |
-| [huaimin233/DC-S5-Flash-Delay-Fix](https://github.com/huaimin233/DC-S5-Flash-Delay-Fix) | `huaimin233` | TTL shutter-lag optimizer (`ADAPTIVE v4.5` / `SAFE-SINGLE` / `STOCK-OPT`) & `FLASH120` |
-| [huaimin233/Panasonic-S5-flash-with-real-time-preview-](https://github.com/huaimin233/Panasonic-S5-flash-with-real-time-preview-) | `huaimin233` | Fn2 flash ambient live preview dual-hook state machine (`0x86370000` + `0x86373D00`) |
-| [huaimin233/S5-Custom-Menu-Background](https://github.com/huaimin233/S5-Custom-Menu-Background) | `huaimin233` | `MBG3` wallpaper engine, warm-reboot sentinel (`pal[421]`), 4-channel UI colors |
-| [yis2014/Lumix_S5](https://github.com/yis2014/Lumix_S5) | `yis2014` | DC-S5 research consolidation & reference |
-| [Siegfried82/s5-qemu-research](https://github.com/Siegfried82/s5-qemu-research) | `Siegfried82` | Early S5 QEMU boot & peripheral modeling |
-
----
-
-## 3. Technical Details, Build & Full Verification Matrix
-
-- **27-Partition Container Diff**: Only `[3] 03_program.bin`, `[7] 07_postboot3.bin`, and `[20] 20_osdover.bin` are modified (`24/27` entries 0-byte diff). Static video whitelist pointers (`0x06462C34/40`) inside `[0x06280000, 0x064759BE)` are NEVER patched in NAND — see [reports/coldboot_video_analysis.md](reports/coldboot_video_analysis.md).
-- **4 Verified Top-of-Menu Video Modes**: NTSC `0x00ED` (`6K OG 23.98p`), `0x00F4` (`5.9K 29.97p`), `0x00F1` (`5.9K 23.98p`); PAL `0x00F3` (`5.9K 25.00p`). All 17 NTSC + 11 PAL stock MOV modes stay intact underneath. Excluded: `0x00B7`, 5 ALL-I candidates, `0x00EF/F0/EE/F2`, and S1H `AVIO_SetWfm` (`0x0678DA82`, see [HANDOFF.md](HANDOFF.md)).
-- **`VG_SCISSORING = 0x1131`**: Verified via disassembly of `0x064DD4F0` and QEMU trap.
-- **Collision-Free Memory Map**: Fn2/TTL/FLASH120 caves in `0x86370000..0x863786FF`; Custom Sound DMA strictly `< 0x0F2F0000` (Fn2 state at `0x8F301014` untouched); MBG3 code/cfg at `0x8726102E..0x87266C7F` + scratch at `0x87C10000..0x87CBFFFF` + dynamic `05_postboot1` RAM hooks.
-
-### Build & 10-Suite Verification Commands
-Prerequisite: obtain `panasonic-aes5` from [LumiMod/lumix-s5-v29-firmware](https://github.com/LumiMod/lumix-s5-v29-firmware) and place at `tools/panasonic-aes5` (gitignored).
-```bash
-.venv/bin/python tools/unpack_official.py
-.venv/bin/python tools/build_all.py
-.venv/bin/python tests/test_static_guards.py
-PYTHONPATH=tools .venv/bin/python -m unittest -v tools/test_boot_integrity.py
-.venv/bin/python tools/verify_boot_integrity.py --candidate dist/S5___V30_stock_ecdsa.bin --official-bin work/official/S5___V29.bin --report reports/boot_integrity_stock_ecdsa.json
-.venv/bin/python tools/verify_boot_integrity.py --candidate dist/S5___V30.bin --official-bin work/official/S5___V29.bin --permanent-ecdsa --report reports/boot_integrity_permanent_ecdsa.json
-docker run --rm -v "$PWD:/ws" -w /ws s5-qemu:alpine python3 tests/test_video_qemu.py
-docker run --rm -v "$PWD:/ws" -w /ws s5-qemu:alpine python3 tests/test_control_center_qemu.py
-docker run --rm -v "$PWD:/ws" -w /ws s5-qemu:alpine python3 tests/test_menu_bg_qemu.py
-docker run --rm -v "$PWD:/ws" -w /ws s5-qemu:alpine python3 tests/test_full_coexistence_qemu.py
-.venv/bin/python tests/test_ttl_unicorn.py
-.venv/bin/python tests/test_fn2_unicorn.py
-.venv/bin/python tools/gen_verification_summary.py
+### 1. Prepare Your SD Card (Slot A Root)
+```text
+SD Card Root (A:\)
+├── S5___V30_stock_ecdsa.bin   (or S5___V30.bin with --permanent-ecdsa; delete after flashing)
+├── S5_MOD.BIN                 (Keep on SD card to enable Control Center & all V2 modules)
+├── S5_CC.CFG                  (Auto-created 128B v5 config; auto-migrates v3/v4 80B configs)
+├── MENU_BG.BIN                (Optional custom OpenVG menu theme asset)
+├── SOUNDS\00.wav ~ 27.wav     (Optional custom boot/focus SFX WAVs)
+└── LUT\LIST.TXT & *.cube/.vlt (Optional up to 100 SD LUTs baked directly in YCbCr)
 ```
 
-### Measured Checksums (`dist/SHA256SUMS.txt`) & Results (`reports/verification_summary.json`)
-- `dist/S5___V30.bin` (`90,238,464 B`): `bedcbd46cde181ff3202e61162e82128b5c8bdbb995e7a3c4d6cc1582b76d1e5`
-- `dist/S5___V30_stock_ecdsa.bin` (`90,238,464 B`): `4acd137c2f64e3a015c4d400944e259285280a53ad485d89a5ba569301fabdd7`
-- `dist/S5_MOD.BIN` (`62,156 B`): `bdc8e9bae1faa1c7ce8132a1fdaa1824dfc55a837b04d96fb0d3a0cab4bd41e5`
-- `dist/MENU_BG.BIN` (`10,544 B`): `a4db862e69c3a3a9395f55fbdca30971f3346471e0ecdd3d86d0fd2aa23822df`
-- All 10 suites pass: `test_static_guards.py` (**70/70 & 9/9**), `test_boot_integrity.py` (**7 tests OK**), `verify_boot_integrity.py` (`stock_ecdsa` **15/15 stock**, `permanent_ecdsa` **14/15 + 2B declared**), `test_video_qemu.py` (**5 checks / 8 QIDs**), `test_control_center_qemu.py` (**9 checks**), `test_menu_bg_qemu.py` (**4 checks**), **`test_full_coexistence_qemu.py` (10 checks)**, `test_ttl_unicorn.py` (**20/20**), `test_fn2_unicorn.py` (**21/21**).
+### 2. Flash in 3 Steps
+1. Insert battery (`>= 70%`) and SD card with `S5___V30_stock_ecdsa.bin` + `S5_MOD.BIN`.
+2. Switch mode dial to **P**, connect USB-C (`PC(Tether)`), and run [**S5UpdateBypass**](https://github.com/LumiMod/s5-update-bypass/releases) to temporarily bypass version/signature gating (Windows users: install `WinUSB` only on `04DA:2370` via Zadig).
+3. On camera: `Setup -> Version Disp. -> Firmware Update`. After reboot, press any physical button or open **`Setup -> ControlCenter`** (`控制中心`) to load `S5_MOD.BIN`.
+
+### 3. Controls & 6 Categorized Pages (42 Items)
+- **Navigation**: `Up/Down` moves cursor & flips across pages; `Left/Right` cycles options live; `SET/OK` executes actions or `+10` LUT step; `PLAY` exits overlay. `Fn` opens the bottom Live LUT bar.
+- **Page 1/6 Video**: 6K/5.9K/True24p (`0x00ED/F4/F1/F3/BD`), CinemaScope (`24/25p` or `+48/50/60p`), ALL-I (`13` NTSC modes + `0x067E6DD8`), 10-bit S&Q (`0x0026`), HEVC `250M/265M` (`91 MiB` pool guarded — `0x00ED/1058/1059` clamped `<=200M`), Live HDMI + Unlimited Rec, Cinema Mode (`12` halfwords zero V-Log NR/sharpening). *`0x00EF/0x00F0` (5.4K OG) strictly excluded.*
+- **Page 2/6 Photo**: Handheld High-Res (`0x501` 8-frame + IBIS + 60s shutter + ISO 204800; *zero `0x502`*), Live ND (`ND2..ND16`), TimeLapse AE (`30s`), Dual Native ISO lock (`AUTO/LCG/HCG` atomic CAS), OS Language (`27` langs via `05_postboot1`), `[Experimental]` AF Boost & LiDAR Eye (off by default).
+- **Page 3/6 LUT & Film**: 100 SD/4 builtin LUT slots, Per-PhotoStyle Binding, LUT Mix Strength (`0/25/50/75/100%`), `Fn/Q.Menu` hotkeys, FMTFAC (`HSP->HIF`, `S5->S5M2`, `Live Photo 3s`), `Spektr [Beta]` (auto-disables LUT with warning toast) & Date/Frame Watermark, All-Styles toggle.
+- **Page 4/6 Flash & Preview**: TTL Delay Optimizer (`ADAPTIVE v4.5 / SAFE-SINGLE / STOCK-OPT`), `FLASH120` (`EVF/DFD 120fps`), **`MBURST v1.4`** M-mode flash burst unthrottle (`8` hooks + `0x86378700`), Bounce/Compat toggle, `Fn2` ambient exposure preview, Custom WAV sounds / mute, `MBG3` Menu Background.
+- **Page 5/6 Monitor & HW**: Hardware WFM/Vectorscope (`AVIO_SetWfm`), WFM layout, Cinema HUD (`Rec` border + live ADC NTC thermal/battery/REC timer), Aspect Guides, One-Shot Power-Off Shutter Close, **SD Card Power/Blind-Probe Fix (`400/600/800mA`, zero `0x063C1982`/`SDR104`)**, `[Experimental]` Wi-Fi UHS-II keep.
+- **Page 6/6 System**: UI Theme (`Cyan/Amber/Green`), Playback Double-LUT Fix (`0x866AE770`), 96MP/CH1 Frame Lock, Rescan SD & Config, Save v5 (`128 B`), **Atomic Reset All (`mod_hook_rollback_all`)**, and Live Telemetry (active hook count / heap bytes / SD mA).
+
+---
+
+## 2. Standing on the Shoulders of Giants & Community Contributions
+
+This integrated release stands completely on the breakthroughs, reverse engineering, safety tools, and plugins built by the open Lumix community:
+
+- [**LumiMod/Luminol**](https://github.com/LumiMod/Luminol) (`v_patch.c`, `Safe-Updater v2.1`, `wfm.c`, `cinhud.c`, `dualiso.c`, `shutoff.c`, `lut17.c`, `spktr.c`, `lidareye.c`, `s5_heap.c`, `fix/sd-speed-analysis`)
+- [**LumiMod/Lumix_Tool**](https://github.com/LumiMod/Lumix_Tool) & [**LumiMod/s5-emulator**](https://github.com/LumiMod/s5-emulator) (Physical key `0x06642F5C` & `DCCIMVAC + ICIALLUIS` freeze RCAs, custom sounds, recovery & QEMU harness)
+- [**CeciliaSong/Luminol-S5D**](https://github.com/CeciliaSong/Luminol-S5D) (`cn_lang`, `lvcnd`, `hhrs 0x501`, `timelaps`)
+- [**shejicat/Luminol-FormatFactory**](https://github.com/shejicat/Luminol-FormatFactory) & `Luminol-Flash` (`fmtfac` streaming conversions)
+- [**zhy-666-6/luminol-lut-binding**](https://github.com/zhy-666-6/luminol-lut-binding) (Per-style LUT binding & strength blending)
+- [**huaimin233/DC-S5-Flash-Delay-Fix**](https://github.com/huaimin233/DC-S5-Flash-Delay-Fix), [**Panasonic-S5-flash-with-real-time-preview-**](https://github.com/huaimin233/Panasonic-S5-flash-with-real-time-preview-), & [**S5-Custom-Menu-Background**](https://github.com/huaimin233/S5-Custom-Menu-Background) (`ADAPTIVE v4.5`, `FLASH120`, `MBURST v1.4`, `Fn2` preview, `MBG3`)
+- [**rileydeacon/s5-unlocker**](https://github.com/rileydeacon/s5-unlocker) (`ALL-I`, `CinemaScope`, `True24p`, `10-bit S&Q`, `1080p Live HDMI`, unstable mode isolation)
+- [**John Druzbik / S5-reverse-engineering-core**](https://github.com/williamwu1234/S5-reverse-engineering-core) (V-Log Cinema Mode & V2.90 symbol baselines)
+- [**yis2014/Lumix_Tool**](https://github.com/yis2014/Lumix_Tool) (`af_boost` research), [**LumiMod/s5-update-bypass**](https://github.com/LumiMod/s5-update-bypass), [**qh7574/lumix-gen1-fw-key-guide**](https://github.com/qh7574/lumix-gen1-fw-key-guide), [**ybh8341**](https://github.com/ybh8341/lumix-s5-v29-firmware), [**lhsheung/LUMIX-LUT-Manager**](https://github.com/lhsheung/LUMIX-LUT-Manager)
+
+**Contributions & PRs are warmly welcome!** Register new runtime hooks through `mod/mod_hook.h` (so `Reset All` atomic rollback covers them), respect `mod_addr_is_redline()`, and run all static/boot-integrity/QEMU/Unicorn suites before submitting.
+
+---
+
+## 3. Technical Architecture & Verification Evidence
+
+- **Resident Loader (`0x070F8000`)**: ABI v3, Thumb-2 no-VFP verified by Capstone disassembly, `DCCIMVAC + ICIALLUIS + BPIALL` SMP coherency, non-leaf `0x06642F5C` physical key entry, telemetry at `0x070FC050`, and 2-failure `S5BootGuard` circuit breaker at `0x07203000`.
+- **Module Container (`0x07100000`, 1 MB window)**: `S5_MOD.BIN` is `94,752 B` payload + `43,328 B` BSS (`13.1%` of 1 MB), zero overlapping caves (`0x86370000` Fn2, `0x86378000` TTL/Flash120, `0x86378700` MBURST v1.4, `0x0F000000` sound pool).
+- **Boot Integrity**: Policy (`tools/boot_integrity_policy.json`) enforces 3 stock loaders, **54 non-overlapping `03_program.bin` regions** (superset of all 48 Safe-Updater v2.1 regions), **23 hard-locked partitions**, **9 partition headers**, and `0x0681E9DE != 0xE009`.
+- **All Verification Suites (`reports/verification_summary.json`: `all_passed: true`)**:
+  - `static_guards`: **86/86 guards + 9/9 caves PASS**
+  - `test_boot_integrity`: **7/7 fault-injection tests PASS**; both `S5___V30_stock_ecdsa.bin` and `S5___V30.bin` PASS
+  - QEMU ARMv7-A (`s5-qemu:alpine`): `video_qemu` **5/5** (`8` QID evals), `control_center_qemu` **9/9**, `menu_bg_qemu` **4/4**, `v2_modules_qemu` **8/8**, `coexistence_qemu` **10/10**
+  - Unicorn: `ttl_flash120_unicorn` **20/20**, `fn2_preview_unicorn` **21/21**

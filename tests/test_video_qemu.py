@@ -153,13 +153,22 @@ def main() -> None:
                 })
         report["checks"].append("Native firmware QID validator (0x064629B2) & mode converter (0x06825296) passed for all 4 modes")
 
-        # 5. Toggle video_unlock OFF via Control Center UI (item 3) and verify full rollback to stock
+        # 5. Toggle Video Mode (item 0: 1 -> 2 -> 0) and cycle HDMI/Limit (item 5: 0 -> 1 -> 2 -> 0) -> stock rollback
         h.open_control_center()
         assert h.state_byte(4) == 1
-        for _ in range(3):
-            h.gui_key(6, 0)  # Down to item 3 ("6K/5.9K扩容+不限时")
-        assert h.state_byte(5) == 3
-        h.gui_key(4, 0)  # Right -> toggle OFF
+        assert h.state_byte(5) == 0
+        h.gui_key(4, 0)  # item 0: 1 -> 2 (full_cinema)
+        assert h.state_byte(64) == 2
+        h.gui_key(4, 0)  # item 0: 2 -> 0 (stock table)
+        assert h.state_byte(64) == 0 and h.state_byte(51) == 0
+        for _ in range(5):
+            h.gui_key(6, 0)  # Down to item 5 (HDMI & rec limit)
+        assert h.state_byte(5) == 5
+        h.gui_key(4, 0)  # 0 -> 1
+        assert h.state_byte(51) == 1
+        h.gui_key(4, 0)  # 1 -> 2
+        assert h.state_byte(51) == 2
+        h.gui_key(4, 0)  # 2 -> 0 (stock)
         assert h.state_byte(51) == 0
         assert read_u32(h, 0x06462C34) == 0x06F15E30
         assert read_u32(h, 0x06462C40) == 0x06F15E9A

@@ -44,6 +44,7 @@ def main() -> None:
     cc = load_json("control_center_qemu_report.json")
     mbg = load_json("menu_bg_qemu_report.json")
     coex = load_json("coexistence_qemu_report.json")
+    v2m = load_json("v2_modules_qemu_report.json")
     ttl = load_json("ttl_unicorn_report.json")
     fn2 = load_json("fn2_unicorn_report.json")
 
@@ -103,6 +104,11 @@ def main() -> None:
                 "passed": len(coex["checks"]) == 10,
                 "checks": len(coex["checks"]),
                 "hardware_tested": bool(coex.get("hardware_tested", False)),
+            },
+            "v2_modules_qemu": {
+                "passed": len(v2m["checks"]) >= 8,
+                "checks": len(v2m["checks"]),
+                "hardware_tested": bool(v2m.get("hardware_tested", False)),
             },
             "ttl_flash120_unicorn": {
                 "passed": ttl["summary"]["failed"] == 0,

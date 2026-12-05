@@ -784,3 +784,257 @@ def build_flash120_cave(dfd120=False):
 BL_FLASH120 = bl(FLASH120_HOOK_ADDR, FLASH120_CAVE)
 
 
+# ==============================================================================
+# MBURST v1.4 (512-byte code cave at 0x86378700..0x863788FF)
+# Fixes M-mode flash high-speed continuous shooting throttling on DC-S5
+# ==============================================================================
+
+MBURST_CAVE = 0x86378700
+MBURST_CAVE_SIZE = 0x200
+MBURST_STATE_ADDR = 0x86378880
+MBURST_MAGIC_EN = 0x4D420401
+MBURST_FL_BASE = 0x08B441EC
+MBURST_DIAG_HNDL = 0x08C9AA98
+MBURST_FIRE_CFG = 0x090C4B54
+MBURST_FN_GET_UIFLASH = 0x86844256
+MBURST_FN_EN_A_GATE = 0x866B1816
+MBURST_FN_FLASH_LV_CHK = 0x86514008
+MBURST_FN_IS_FLASH_NEED = 0x86734A10
+MBURST_FN_PRE_ARM_HOOKED = 0x867708C6
+MBURST_FN_HW_TIMER = 0x866C19E2
+
+
+def _enc_push16(regs_mask, lr=False):
+    return struct.pack("<H", 0xB400 | (0x0100 if lr else 0) | regs_mask)
+
+
+def _enc_pop16(regs_mask, pc=False):
+    return struct.pack("<H", 0xBC00 | (0x0100 if pc else 0) | regs_mask)
+
+
+def _enc_pop_w(regs_mask, lr=False, pc=False):
+    m = regs_mask | (0x4000 if lr else 0) | (0x8000 if pc else 0)
+    return struct.pack("<HH", 0xE8BD, m)
+
+
+def _enc_ldrb_w(rt, rn, imm12):
+    return struct.pack("<HH", 0xF890 | rn, (rt << 12) | imm12)
+
+
+def _enc_strb_w(rt, rn, imm12):
+    return struct.pack("<HH", 0xF880 | rn, (rt << 12) | imm12)
+
+
+def build_mburst_cave(enabled=1):
+    """Build 512-byte Thumb-2 code cave at 0x86378700..0x863788FF for MBURST v1.4."""
+    syms = {}
+    for _pass in range(2):
+        buf = bytearray()
+
+        def pc():
+            return MBURST_CAVE + len(buf)
+
+        def mark(name):
+            syms[name] = pc()
+
+        def emit(b):
+            buf.extend(b)
+
+        def addr(name, aligned4=False):
+            if name in syms:
+                return syms[name]
+            p = pc() + 4
+            return (p + 3) & ~3 if aligned4 else p
+
+        # 1. m_capmode_uiflash (0x86819028 & 0x866A29B4)
+        mark("m_capmode_uiflash")
+        emit(_enc_push16((1 << 0) | (1 << 1) | (1 << 4), lr=True))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("cap_stock")))
+        emit(struct.pack("<H", 0x8961))          # ldrh r1, [r4, #0x0a]
+        emit(struct.pack("<H", 0x3101))          # adds r1, #1
+        emit(struct.pack("<H", 0x8161))          # strh r1, [r4, #0x0a]
+        emit(struct.pack("<H", 0x2005))          # movs r0, #5
+        emit(struct.pack("<H", 0xB002))          # add sp, #8
+        emit(_enc_pop16(1 << 4, pc=True))
+        mark("cap_stock")
+        emit(_enc_pop_w((1 << 0) | (1 << 1) | (1 << 4), lr=True))
+        emit(bw(pc(), MBURST_FN_GET_UIFLASH))
+
+        # 2. m_burst_lv_gate (0x867207F4: bl 0x86514008)
+        mark("m_burst_lv_gate")
+        emit(_enc_push16(1 << 4, lr=True))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("blv_stock")))
+        emit(struct.pack("<H", 0x88E1))          # ldrh r1, [r4, #0x06]
+        emit(struct.pack("<H", 0x3101))          # adds r1, #1
+        emit(struct.pack("<H", 0x80E1))          # strh r1, [r4, #0x06]
+        emit(struct.pack("<H", 0x2000))          # movs r0, #0
+        emit(_enc_pop16(1 << 4, pc=True))
+        mark("blv_stock")
+        emit(_enc_pop_w(1 << 4, lr=True))
+        emit(bw(pc(), MBURST_FN_FLASH_LV_CHK))
+
+        # 3. m_upper_gate (0x866A28F0)
+        mark("m_upper_gate")
+        emit(_enc_push16(1 << 4, lr=True))
+        emit(_ldr_pc16(pc(), 4, addr("lit_state", True)))
+        emit(bl(pc(), MBURST_FN_HW_TIMER))
+        emit(struct.pack("<H", 0x69E1))
+        emit(struct.pack("<HH", 0xF001, 0x0207))
+        emit(struct.pack("<HH", 0xF104, 0x0340))
+        emit(struct.pack("<HH", 0xF843, 0x0022))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("upper_stock")))
+        emit(struct.pack("<H", 0x88A1))
+        emit(struct.pack("<H", 0x3101))
+        emit(struct.pack("<H", 0x80A1))
+        emit(struct.pack("<H", 0x2000))
+        emit(_enc_pop16(1 << 4, pc=True))
+        mark("upper_stock")
+        emit(_enc_pop_w(1 << 4, lr=True))
+        emit(bw(pc(), MBURST_FN_EN_A_GATE))
+
+        # 4. m_lv_gate (0x86720C46)
+        mark("m_lv_gate")
+        emit(_enc_push16(1 << 4, lr=True))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("skip_stock")))
+        emit(struct.pack("<H", 0x8921))
+        emit(struct.pack("<H", 0x3101))
+        emit(struct.pack("<H", 0x8121))
+        emit(struct.pack("<H", 0x2000))
+        emit(_enc_pop16(1 << 4, pc=True))
+
+        # 5. m_seq_skip (0x866D1B92)
+        mark("m_seq_skip")
+        emit(_enc_push16(1 << 4, lr=True))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("skip_stock")))
+        emit(struct.pack("<H", 0x89E1))
+        emit(struct.pack("<H", 0x3101))
+        emit(struct.pack("<H", 0x81E1))
+        emit(bl(pc(), MBURST_FN_HW_TIMER))
+        emit(struct.pack("<H", 0x69E1))
+        emit(struct.pack("<HH", 0xF001, 0x0207))
+        emit(struct.pack("<HH", 0xF104, 0x0360))
+        emit(struct.pack("<HH", 0xF843, 0x0022))
+        emit(struct.pack("<H", 0x2000))
+        emit(_enc_pop16(1 << 4, pc=True))
+
+        # 6. m_overlap_skip (0x867363DE)
+        mark("m_overlap_skip")
+        emit(_enc_push16((1 << 4) | (1 << 5) | (1 << 6), lr=True))
+        emit(struct.pack("<H", 0x0005))
+        emit(_ldr_pc16(pc(), 4, addr("lit_state", True)))
+        emit(bl(pc(), MBURST_FN_HW_TIMER))
+        emit(struct.pack("<H", 0x69E1))
+        emit(struct.pack("<HH", 0xF001, 0x0207))
+        emit(struct.pack("<HH", 0xF104, 0x0360))
+        emit(struct.pack("<HH", 0xF843, 0x0022))
+        emit(struct.pack("<H", 0x2301))
+        emit(struct.pack("<H", 0x4093))
+        emit(struct.pack("<H", 0x7E21))
+        emit(struct.pack("<H", 0x4399))
+        emit(_cbz16(pc(), 5, addr("who_clr")))
+        emit(struct.pack("<H", 0x4319))
+        mark("who_clr")
+        emit(struct.pack("<H", 0x7621))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("ovl_stock")))
+        emit(struct.pack("<H", 0x89A1))
+        emit(struct.pack("<H", 0x3101))
+        emit(struct.pack("<H", 0x81A1))
+        emit(struct.pack("<H", 0x2000))
+        emit(_enc_pop16((1 << 4) | (1 << 5) | (1 << 6), pc=True))
+        mark("ovl_stock")
+        emit(_enc_pop_w((1 << 4) | (1 << 5) | (1 << 6), lr=True))
+        emit(bw(pc(), MBURST_FN_IS_FLASH_NEED))
+
+        mark("skip_stock")
+        emit(_enc_pop_w(1 << 4, lr=True))
+        emit(bw(pc(), MBURST_FN_IS_FLASH_NEED))
+
+        # 7. m_arm_hook (0x86710F66)
+        mark("m_arm_hook")
+        emit(_enc_push16((1 << 4) | (1 << 5) | (1 << 6), lr=True))
+        emit(_ldr_pc16(pc(), 4, addr("lit_state", True)))
+        emit(_ldr_pc16(pc(), 5, addr("lit_flbase", True)))
+        emit(_enc_ldrb_w(0, 5, 0x22B))
+        emit(struct.pack("<H", 0x7660))
+        emit(_enc_ldrb_w(1, 5, 0x233))
+        emit(struct.pack("<H", 0x76A1))
+        emit(_enc_ldrb_w(2, 5, 0x232))
+        emit(struct.pack("<H", 0x76E2))
+        emit(struct.pack("<H", 0x6962))
+        emit(struct.pack("<H", 0x3201))
+        emit(struct.pack("<H", 0x6162))
+        emit(bl(pc(), addr("is_m_ready")))
+        emit(_cbz16(pc(), 0, addr("arm_log_ts")))
+        emit(struct.pack("<H", 0x2201))
+        emit(_enc_strb_w(2, 5, 0x232))
+        emit(_enc_strb_w(2, 5, 0x231))
+        emit(_enc_strb_w(2, 5, 0x597))
+        emit(struct.pack("<H", 0x6922))
+        emit(struct.pack("<H", 0x3201))
+        emit(struct.pack("<H", 0x6122))
+        mark("arm_log_ts")
+        emit(bl(pc(), MBURST_FN_HW_TIMER))
+        emit(struct.pack("<H", 0x69E1))
+        emit(struct.pack("<HH", 0xF001, 0x0207))
+        emit(struct.pack("<HH", 0xF104, 0x0320))
+        emit(struct.pack("<HH", 0xF843, 0x0022))
+        emit(struct.pack("<H", 0x3101))
+        emit(struct.pack("<H", 0x61E1))
+        emit(_enc_pop_w((1 << 4) | (1 << 5) | (1 << 6), lr=True))
+        emit(bw(pc(), MBURST_FN_PRE_ARM_HOOKED))
+
+        # 8. is_m_ready()
+        mark("is_m_ready")
+        emit(_ldr_pc16(pc(), 4, addr("lit_state", True)))
+        emit(struct.pack("<H", 0x7820))
+        emit(_cbz16(pc(), 0, addr("ready_no")))
+        emit(_ldr_pc16(pc(), 1, addr("lit_flbase", True)))
+        emit(_enc_ldrb_w(0, 1, 0x233))
+        emit(_cbz16(pc(), 0, addr("ready_no")))
+        emit(_enc_ldrb_w(0, 1, 0x22B))
+        emit(struct.pack("<H", 0x2803))
+        emit(_bcond16(pc(), 1, addr("ready_no")))
+        emit(_ldr_pc16(pc(), 1, addr("lit_diag", True)))
+        emit(struct.pack("<H", 0x8808))
+        emit(struct.pack("<H", 0x280C))
+        emit(_bcond16(pc(), 1, addr("ready_no")))
+        emit(_ldr_pc16(pc(), 1, addr("lit_firecfg", True)))
+        emit(struct.pack("<H", 0x6988))
+        emit(_cbz16(pc(), 0, addr("ready_no")))
+        emit(struct.pack("<H", 0x2001))
+        emit(struct.pack("<H", 0x4770))
+        mark("ready_no")
+        emit(struct.pack("<H", 0x2000))
+        emit(struct.pack("<H", 0x4770))
+
+        while len(buf) & 3:
+            emit(b"\x00\x00")
+
+        mark("lit_state")
+        emit(struct.pack("<I", MBURST_STATE_ADDR))
+        mark("lit_flbase")
+        emit(struct.pack("<I", MBURST_FL_BASE))
+        mark("lit_diag")
+        emit(struct.pack("<I", MBURST_DIAG_HNDL))
+        mark("lit_firecfg")
+        emit(struct.pack("<I", MBURST_FIRE_CFG))
+
+        assert len(buf) <= (MBURST_STATE_ADDR - MBURST_CAVE)
+        while len(buf) < (MBURST_STATE_ADDR - MBURST_CAVE):
+            emit(b"\x00")
+
+        magic = (MBURST_MAGIC_EN & ~1) | (1 if enabled else 0)
+        emit(struct.pack("<I", magic))
+        emit(b"\x00" * (MBURST_CAVE_SIZE - len(buf)))
+
+    assert len(buf) == MBURST_CAVE_SIZE
+    return bytes(buf), {k: v - MBURST_CAVE for k, v in syms.items()}
+
+
+

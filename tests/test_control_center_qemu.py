@@ -86,23 +86,24 @@ def main() -> None:
         assert h.e.read_mem(TABLE_ADDR + 8, 1)[0] == 1 and h.fs_calls > 0
         report["checks"].append("Drive-not-ready guard & readiness-transition physical key load verified")
 
-        # Open Control Center & verify 2-page navigation (cursor 0..13)
+        # Open Control Center & verify 6-page navigation (cursor 0..41)
         assert h.open_control_center() == 1
         assert h.state_byte(4) == 1 and h.state_byte(5) == 0 and h.state_byte(50) == 0
 
-        # Move to item 4 (Cinema Mode) on page 1 -> toggle ON
-        for _ in range(4):
+        # Move to item 6 (Cinema Mode) on page 0 -> toggle ON
+        for _ in range(6):
             h.gui_key(6, 0)  # Down
-        assert h.state_byte(5) == 4 and h.state_byte(50) == 0
+        assert h.state_byte(5) == 6 and h.state_byte(50) == 0
         h.gui_key(4, 0)  # Right -> Cinema Mode ON
         assert h.state_byte(53) == 1
         for va, _, patch in CINEMA_ADDRS:
             assert read_u16(h, va) == patch, f"Cinema patch missing @ 0x{va:08x}"
         report["checks"].append("Cinema Mode 12-halfword live injection verified")
 
-        # Move to item 5 (Sound Mode): 0 -> 1 (Mute) -> 2 (SD WAV)
-        h.gui_key(6, 0)
-        assert h.state_byte(5) == 5
+        # Navigate across pages to Page 3 (Flash & Preview) -> item 26 (Sound Mode): 0 -> 1 (Mute) -> 2 (SD WAV)
+        for _ in range(20):
+            h.gui_key(6, 0)
+        assert h.state_byte(5) == 26 and h.state_byte(50) == 3
         h.gui_key(4, 0)
         assert h.state_byte(54) == 1 and h.state_byte(7) == 1 and read_u32(h, 0x06E35134) == 0
         h.gui_key(4, 0)
@@ -112,29 +113,24 @@ def main() -> None:
         assert 0x0F000000 <= snd1_ptr < 0x0F2F0000 and snd1_len == 128
         report["checks"].append("Sound mode mute & A:\\SOUNDS\\01.wav loading (<0x0F2F0000) verified")
 
-        # Cross to page 2 (cursor 7..13)
-        h.gui_key(6, 0)  # 6 (theme)
-        h.gui_key(6, 0)  # 7 (TTL mode) -> page 1!
-        assert h.state_byte(5) == 7 and h.state_byte(50) == 1
-
-        # Navigate down to item 13 (Save & Exit), test readonly failure first
-        for _ in range(6):
+        # Navigate to Page 5 (System & Diagnostics) -> item 39 (Save & Exit)
+        for _ in range(13):
             h.gui_key(6, 0)
-        assert h.state_byte(5) == 13 and h.state_byte(50) == 1
+        assert h.state_byte(5) == 39 and h.state_byte(50) == 5
         h.readonly = True
         h.gui_key(7, 0)  # Center/SET -> save fails
         assert h.state_byte(4) == 1 and h.state_byte(10) == 4  # stays open, SD_STAT_SAVE_FAILED
         report["checks"].append("Readonly SD save failure keeps Control Center open & sets SD_STAT_SAVE_FAILED")
 
-        # Enable write & save A:\S5_CC.CFG (80B v4)
+        # Enable write & save A:\S5_CC.CFG (128B v5)
         h.readonly = False
         h.gui_key(7, 0)
         assert h.state_byte(4) == 0 and h.state_byte(10) == 2
         saved_cfg = h.files["A:\\S5_CC.CFG"]
-        assert len(saved_cfg) == 80
+        assert len(saved_cfg) == 128
         magic, ver = struct.unpack_from("<II", saved_cfg, 0)
-        assert magic == 0x46433553 and ver == 4
-        report["checks"].append("Saved 80B S5_CC.CFG v4 cleanly and closed Control Center")
+        assert magic == 0x46433553 and ver == 5
+        report["checks"].append("Saved 128B S5_CC.CFG v5 cleanly and closed Control Center")
 
         # Test SD CUBE LUT load + pb3_stub Direct-YCbCr JPEG hook path
         cube = ["TITLE \"Inverse\"\n", "LUT_3D_SIZE 9\n"]
@@ -145,6 +141,9 @@ def main() -> None:
         h.files["A:\\LUT\\LIST.TXT"] = b"Inverse.cube\n"
         h.files["A:\\LUT\\Inverse.cube"] = "".join(cube).encode("ascii")
         assert h.open_control_center() == 1
+        for _ in range(14):
+            h.gui_key(6, 0)  # Page 2 -> item 14 (Realtime LUT Slot)
+        assert h.state_byte(5) == 14 and h.state_byte(50) == 2
         h.gui_key(4, 0)  # Select SD1: Inverse
         assert h.state_byte(12) == 1 and h.isp[-1] == [1, 1, 1]
         h.gui_key(8, 0)  # PLAY closes menu
@@ -218,11 +217,11 @@ def main() -> None:
         assert h2.state_byte(54) == 2 and h2.state_byte(62) == 1, "Custom sound not auto-restored"
         for va, _, patch in CINEMA_ADDRS:
             assert read_u16(h2, va) == patch
-        # Test Reset All (item 12) -> restores Cinema Mode & Sound Table to stock
+        # Test Reset All (item 40) -> restores Cinema Mode & Sound Table to stock
         h2.open_control_center()
-        for _ in range(12):
+        for _ in range(40):
             h2.gui_key(6, 0)
-        assert h2.state_byte(5) == 12
+        assert h2.state_byte(5) == 40
         h2.gui_key(7, 0)  # SET -> Reset All
         assert h2.state_byte(51) == 0 and h2.state_byte(53) == 0 and h2.state_byte(54) == 0
         for va, stock, _ in CINEMA_ADDRS:

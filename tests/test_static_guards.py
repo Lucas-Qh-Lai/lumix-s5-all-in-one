@@ -168,7 +168,29 @@ def main() -> None:
         check_fill(pb3, PB3_BASE, 0x87C10000, 0xB0000, 0xFF, "cave_87C10000_mbg3_scratch_680kib"),
     ]
 
-    # 8. Disassembly probes for VG_SCISSORING, WFM, and UI table usage
+    # 8. V2 community modules & Phase 0 loader guards (in 03_program.bin / 05_postboot1.bin)
+    v2_prog_checks = [
+        (0x06642F5C, "7cf0e1fe", "v2_phys_key_gate_callsite"),
+        (0x064BBE6A, "fff766fb", "v2_sd_fix_200ma_callsite"),
+        (0x063CA3AE, "f5f732fd", "v2_sd_fix_blind_probe_callsite"),
+        (0x063E5EF4, "fff791ff", "v2_sd_fix_wifi_uhs2_callsite"),
+        (0x066866F8, "fff7eaff", "v2_hhrs_ibis_gate_callsite"),
+        (0x06794B3E, "fff734ff", "v2_lvcnd_leaf_callsite"),
+        (0x066AB30C, "b1f5e3fd", "v2_timelaps_state_callsite"),
+        (0x068263CE, "fff7f5fe", "v2_fmtfac_rec_limit_callsite"),
+        (0x066C0D9C, "78f131ff", "v2_shutoff_s4_callsite"),
+        (0x066C113C, "78f161fd", "v2_shutoff_s6_callsite"),
+        (0x06819028, "2bf015f9", "v2_mburst_capmode_callsite"),
+        (0x066A29B4, "a1f14ffc", "v2_mburst_burst_start_callsite"),
+        (0x067207F4, "f3f508fc", "v2_mburst_burst_lv_callsite"),
+        (0x06710F66, "5ff0aefc", "v2_mburst_arm_hook_callsite"),
+    ]
+    for va, hx, name in v2_prog_checks:
+        checks.append(check_bytes(prog, PROG_BASE, va, bytes.fromhex(hx), name))
+    checks.append(check_bytes(pb1, PB1_BASE, 0x8727BEC2, bytes.fromhex("c2f081fb"), "v2_wfm_pb1_callsite"))
+    checks.append(check_bytes(pb1, PB1_BASE, 0x8736368A, bytes.fromhex("10b50446"), "v2_cn_lang_osd_set_lang"))
+
+    # Disassembly probes for VG_SCISSORING, WFM, and UI table usage
     disasms = {
         "vgSeti_0x065D93D6": disasm(prog, PROG_BASE, 0x065D93D6, 64),
         "vgGeti_0x065D9450": disasm(prog, PROG_BASE, 0x065D9450, 64),
