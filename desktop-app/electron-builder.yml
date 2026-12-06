@@ -1,6 +1,6 @@
 appId: com.lumixs5.lumideck
 productName: LumiDeck
-copyright: MIT License - LUMIX S5 Open Firmware Community
+copyright: "Copyright © 2026 Lucas-Qh-Lai (github.com/Lucas-Qh-Lai) · MIT License"
 directories:
   output: release
 files:

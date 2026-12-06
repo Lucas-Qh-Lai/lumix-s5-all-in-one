@@ -69,6 +69,13 @@ function createWindow(): BrowserWindow {
 }
 
 app.setName("LumiDeck");
+app.setAboutPanelOptions({
+  applicationName: "LumiDeck",
+  applicationVersion: app.getVersion() || APP_VERSION,
+  copyright: "Copyright © 2026 Lucas-Qh-Lai (github.com/Lucas-Qh-Lai) · MIT License",
+  credits: "GitHub: https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one",
+  website: "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one",
+});
 
 app.whenReady().then(() => {
   ipcMain.handle("s5:pick-file", async (_ev, filters?: { name: string; extensions: string[] }[]) => {

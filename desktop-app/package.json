@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "LumiDeck (光匣) — Native macOS & Windows desktop app for Panasonic Lumix DC-S5 (MC801 V2.90) All-in-One Open Firmware",
   "main": "dist-electron/electron/main.js",
-  "author": "LUMIX S5 Open Firmware Community",
+  "author": "Lucas-Qh-Lai (https://github.com/Lucas-Qh-Lai)",
+  "homepage": "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
