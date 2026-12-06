@@ -1,0 +1,43 @@
+name: Desktop Companion App CI
+
+on:
+  push:
+    paths:
+      - "desktop-app/**"
+      - ".github/workflows/build-desktop.yml"
+  pull_request:
+    paths:
+      - "desktop-app/**"
+  workflow_dispatch:
+
+jobs:
+  verify-and-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+            artifact_cmd: npm run build
+          - os: windows-latest
+            platform: win
+            artifact_cmd: npm run build
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop-app/package-lock.json
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Typecheck & Unit Tests
+        run: |
+          npm run typecheck
+          npm test
+      - name: Build Renderer & Main Process
+        run: ${{ matrix.artifact_cmd }}

@@ -1,0 +1,22 @@
+appId: com.lumixs5.allinone.companion
+productName: LUMIX S5 Companion V2
+copyright: MIT License - LUMIX S5 Open Firmware Community
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+mac:
+  category: public.app-category.photography
+  target:
+    - dmg
+    - zip
+  darkModeSupport: true
+win:
+  target:
+    - nsis
+    - zip
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
