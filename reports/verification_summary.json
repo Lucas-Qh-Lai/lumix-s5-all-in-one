@@ -4,15 +4,15 @@
   "artifacts": {
     "S5___V30.bin": {
       "size_bytes": 90238464,
-      "sha256": "ddf0320779d1a7c1f61943a78a242b8692f5e01b313755c61ea5dae7b729c837"
+      "sha256": "4772a9769f997e8d1e7271163a2883a07f3b4ad23682561219574fbb18397dc6"
     },
     "S5___V30_stock_ecdsa.bin": {
       "size_bytes": 90238464,
-      "sha256": "066779b8ae84c597b698cc15dcc2f64d8ba335ad1ef87d9582c3cab7174a1897"
+      "sha256": "430c050dbf78bd6212c1fc729e9970306f2de53fb52dd0a6f6b3fccf1b1c7b68"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 94752,
-      "sha256": "ae94048fda42a2bc88cd1607599d03564fa2976c5ef266d808eb0bdd2291e138"
+      "size_bytes": 113692,
+      "sha256": "a86812c0b06fe75a6ce01c6f785e863cb6d21bdae3bf24ac750ee526ec84858c"
     },
     "MENU_BG.BIN": {
       "size_bytes": 10544,
@@ -22,7 +22,7 @@
   "suites": {
     "static_guards": {
       "passed": true,
-      "guards": "86/86",
+      "guards": "104/104",
       "caves": "9/9"
     },
     "boot_integrity_stock_ecdsa": {
@@ -65,7 +65,7 @@
     },
     "v2_modules_qemu": {
       "passed": true,
-      "checks": 8,
+      "checks": 9,
       "hardware_tested": false
     },
     "ttl_flash120_unicorn": {

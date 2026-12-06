@@ -1,8 +1,8 @@
 {
-  "name": "lumix-s5-companion",
-  "version": "2.0.0",
-  "description": "Cross-platform Apple-inspired Companion App for Panasonic Lumix DC-S5 All-in-One Open Firmware V2",
-  "main": "dist-electron/main.js",
+  "name": "lumideck",
+  "version": "1.0.0",
+  "description": "LumiDeck (光匣) — Native macOS & Windows desktop app for Panasonic Lumix DC-S5 (MC801 V2.90) All-in-One Open Firmware",
+  "main": "dist-electron/electron/main.js",
   "author": "LUMIX S5 Open Firmware Community",
   "license": "MIT",
   "scripts": {

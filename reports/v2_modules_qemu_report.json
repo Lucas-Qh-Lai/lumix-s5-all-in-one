@@ -8,6 +8,7 @@
     "Page 2 LUT & Formats V2: FMTFAC (0x068263CE) + Spektr mutual-exclusion LUT guard verified",
     "Page 3 MBURST v1.4: 8 hooks & 0x86378700 code cave active",
     "Page 4 Monitor & SD Fix V2: WFM, CinHUD, Shutoff, SD Fix active; 0x063C1982/0x066BFD22 untouched",
+    "Page 6 Dedicated Experimental Menu (4 items) & empty-slot cursor skipping verified",
     "Page 5 Atomic Reset All restored ALL V2 patches & DualISO CAS back to exact stock"
   ]
 }

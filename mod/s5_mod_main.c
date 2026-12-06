@@ -55,4 +55,5 @@ void s5_mod_main(volatile S5ModTable *tbl) {
     tbl->on_lv_style_gate = cc_lv_style_gate;
     tbl->on_jpeg_image    = image_hook_body;
     tbl->on_ui_event      = cc_ui_event_hook;
+    tbl->on_rear_touch    = cc_rear_touch_hook;
 }

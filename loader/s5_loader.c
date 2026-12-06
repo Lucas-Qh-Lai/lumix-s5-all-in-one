@@ -12,8 +12,10 @@
 #define FN_KEY_DISPATCH     0x06643681u
 #define FN_RAW_INPUT        0x06642D23u
 #define FN_PHYS_KEY_GATE    0x066BFD23u
-#define FN_ORIG_PIXEL_REF   0x06825F19u
+#define FN_ORIG_ONLINE_MANUAL 0x068A35A7u
 #define FN_ORIG_LV_STYLE    0x066A07F5u
+#define FN_ORIG_REAR_TOUCH  0x0686697Du
+#define FN_UI_RELEASE_MSG   0x067F0DD1u
 
 #define FN_FS_PARSE_PATH    0x06426DA7u
 #define FN_FS_OPEN          0x067DC0D5u
@@ -26,6 +28,8 @@ typedef void     (*orig_key_fn)(uint32_t *ev);
 typedef void     (*orig_raw_fn)(uint32_t source, const uint32_t *state);
 typedef uint32_t (*orig_phys_gate_fn)(void);
 typedef int      (*orig_lv_style_fn)(uint32_t style);
+typedef void     (*orig_rear_touch_fn)(uint16_t *packet);
+typedef void     (*ui_release_msg_fn)(void *packet);
 typedef uint32_t (*fs_parse_fn)(const char *path, uint32_t *out_drv, const char **out_rel, uint16_t *out_flag);
 typedef uint32_t (*fs_open_fn)(uint32_t drv, uint32_t *out_fd, const char *rel, uint32_t mode);
 typedef uint32_t (*fs_read_fn)(uint32_t fd, void *buf, uint32_t flags, uint32_t len, uint32_t z, uint32_t *out_stat);
@@ -349,7 +353,8 @@ __attribute__((naked)) void ldr_ui_event_trampoline(void) {
     );
 }
 
-/* Hook 2: Setup Menu ID 0x01B5 (像素更新 -> 控制中心) @ 0x068596AE */
+/* Hook 2: Setup Menu ID 0x01CA (在线使用手册 -> 控制中心) @ 0x0685942A
+ * Keep Pixel Refresh (0x01B5 @ 0x068596AE) 100% factory stock. */
 int ldr_setup_menu_handler(void) {
     volatile S5ModTable *tbl = ldr_get_table();
     ldr_get_telem()->setup_hits++;
@@ -369,9 +374,9 @@ __attribute__((naked)) void ldr_setup_menu_trampoline(void) {
         "beq 1f\n\t"
         "ldr pc, =0x068598D1\n\t"  /* pop {r4..r8, lr}; b.w 0x0683291c (commit_ui) */
         "1:\n\t"
-        "ldr ip, =0x06825F19\n\t"  /* Stock Pixel Refresh fallback when no S5_MOD.BIN */
+        "ldr ip, =0x068A35A7\n\t"  /* Stock Online Manual fallback when no S5_MOD.BIN */
         "blx ip\n\t"
-        "ldr pc, =0x068596B3\n\t"
+        "ldr pc, =0x0685942F\n\t"  /* b #0x68598d0 */
         ".ltorg\n\t"
     );
 }
@@ -431,4 +436,19 @@ __attribute__((naked)) void ldr_egl_swap_trampoline(void) {
         "bx ip\n\t"
         ".ltorg\n\t"
     );
+}
+
+/* Hook 6: Rear LCD Touchscreen uiTSK001 msg 0x11F410 @ 0x06475BCC */
+void ldr_rear_touch_hook(uint16_t *packet) {
+    const volatile S5ModTable *tbl = (const volatile S5ModTable *)(uintptr_t)S5_MOD_TABLE_ADDR;
+    if (tbl->magic == S5_MOD_TBL_MAGIC) {
+        ldr_get_telem()->rear_touch_hits++;
+        if (tbl->loaded && tbl->abi_version == S5_MOD_ABI_VERSION && tbl->on_rear_touch) {
+            if (tbl->on_rear_touch(packet)) {
+                ((ui_release_msg_fn)(uintptr_t)FN_UI_RELEASE_MSG)(packet);
+                return;
+            }
+        }
+    }
+    ((orig_rear_touch_fn)(uintptr_t)FN_ORIG_REAR_TOUCH)(packet);
 }

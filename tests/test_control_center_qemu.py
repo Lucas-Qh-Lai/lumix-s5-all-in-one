@@ -53,6 +53,14 @@ def read_u32(h: S5QemuHarness, va: int) -> int:
     return struct.unpack("<I", h.e.read_mem(va, 4))[0]
 
 
+def goto_item(h: S5QemuHarness, target: int) -> None:
+    for _ in range(56):
+        if h.state_byte(5) == target:
+            return
+        h.gui_key(6, 0)
+    raise AssertionError(f"Failed to reach item {target} (stuck at {h.state_byte(5)})")
+
+
 def main() -> None:
     build_dir = REPO_ROOT / "build" / "permanent_ecdsa"
     out_root = REPO_ROOT / "work" / "qemu_cc_test"
@@ -101,8 +109,7 @@ def main() -> None:
         report["checks"].append("Cinema Mode 12-halfword live injection verified")
 
         # Navigate across pages to Page 3 (Flash & Preview) -> item 26 (Sound Mode): 0 -> 1 (Mute) -> 2 (SD WAV)
-        for _ in range(20):
-            h.gui_key(6, 0)
+        goto_item(h, 26)
         assert h.state_byte(5) == 26 and h.state_byte(50) == 3
         h.gui_key(4, 0)
         assert h.state_byte(54) == 1 and h.state_byte(7) == 1 and read_u32(h, 0x06E35134) == 0
@@ -113,9 +120,8 @@ def main() -> None:
         assert 0x0F000000 <= snd1_ptr < 0x0F2F0000 and snd1_len == 128
         report["checks"].append("Sound mode mute & A:\\SOUNDS\\01.wav loading (<0x0F2F0000) verified")
 
-        # Navigate to Page 5 (System & Diagnostics) -> item 39 (Save & Exit)
-        for _ in range(13):
-            h.gui_key(6, 0)
+        # Navigate to Page 5 (System) -> item 39 (Save & Exit)
+        goto_item(h, 39)
         assert h.state_byte(5) == 39 and h.state_byte(50) == 5
         h.readonly = True
         h.gui_key(7, 0)  # Center/SET -> save fails
@@ -141,8 +147,7 @@ def main() -> None:
         h.files["A:\\LUT\\LIST.TXT"] = b"Inverse.cube\n"
         h.files["A:\\LUT\\Inverse.cube"] = "".join(cube).encode("ascii")
         assert h.open_control_center() == 1
-        for _ in range(14):
-            h.gui_key(6, 0)  # Page 2 -> item 14 (Realtime LUT Slot)
+        goto_item(h, 14)
         assert h.state_byte(5) == 14 and h.state_byte(50) == 2
         h.gui_key(4, 0)  # Select SD1: Inverse
         assert h.state_byte(12) == 1 and h.isp[-1] == [1, 1, 1]
@@ -204,8 +209,28 @@ def main() -> None:
         assert seen_vg_geti == [0x1131], f"Expected VG_SCISSORING 0x1131, got {[hex(x) for x in seen_vg_geti]}"
         assert seen_vg_seti == [(0x1131, 0), (0x1131, 1)], f"Unexpected vgSeti calls: {seen_vg_seti}"
         assert clear_count > 50, f"Expected full OpenVG UI draws, got {clear_count}"
+
+        # Rear touchscreen test while panel is open (cc_touch_regions populated above):
+        # First verify EVF eye sensor (0x0B14BFC0 = 1) suppresses touch & releases packet cleanly
+        rel_before = len(h.released_touch_msgs)
+        stk_before = len(h.stock_rear_touch)
+        h.e.write_mem(0x0B14BFC0, struct.pack("<I", 1))
+        h.rear_touch(160, 120, 1)
+        h.rear_touch(160, 120, 2)
+        assert len(h.stock_rear_touch) == stk_before and len(h.released_touch_msgs) == rel_before + 2
+        h.e.write_mem(0x0B14BFC0, struct.pack("<I", 0))
+
+        # Tap Left Category Rail Tab 1 (Photo page: x=0..176, y=130..198 -> 640x480: x~60, y~122)
+        h.rear_touch(60, 122, 1)
+        h.rear_touch(60, 122, 2)
+        assert h.state_byte(50) == 1 and h.state_byte(5) == 7, f"Rear touch tab 1 failed: page={h.state_byte(50)} cursor={h.state_byte(5)}"
+
+        # Close panel -> rear touch passes through to stock handler
         h.e.write_mem(STATE_ADDR + 4, b"\x00")
-        report["checks"].append(f"QEMU executed cc_egl_swap_overlay: VG_SCISSORING=0x1131 verified, {clear_count} vgClear draws")
+        h.rear_touch(100, 100, 1)
+        h.rear_touch(100, 100, 2)
+        assert len(h.stock_rear_touch) == stk_before + 2, "Stock rear touch passthrough failed when CC closed"
+        report["checks"].append(f"QEMU executed cc_egl_swap_overlay ({clear_count} vgClear draws) + rear touchscreen EVF guard, tab tap & stock passthrough")
 
     # 3. Cold-boot fresh QEMU instance with saved S5_CC.CFG & A:\SOUNDS\01.wav -> auto-restore!
     with S5QemuHarness(build_dir, out_root / "coldboot_restore") as h2:
@@ -219,8 +244,7 @@ def main() -> None:
             assert read_u16(h2, va) == patch
         # Test Reset All (item 40) -> restores Cinema Mode & Sound Table to stock
         h2.open_control_center()
-        for _ in range(40):
-            h2.gui_key(6, 0)
+        goto_item(h2, 40)
         assert h2.state_byte(5) == 40
         h2.gui_key(7, 0)  # SET -> Reset All
         assert h2.state_byte(51) == 0 and h2.state_byte(53) == 0 and h2.state_byte(54) == 0

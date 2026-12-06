@@ -8,7 +8,7 @@
     "Readonly SD save failure keeps Control Center open & sets SD_STAT_SAVE_FAILED",
     "Saved 128B S5_CC.CFG v5 cleanly and closed Control Center",
     "SD .cube LUT parse + pb3_stub Direct-YCbCr JPEG baker verified",
-    "QEMU executed cc_egl_swap_overlay: VG_SCISSORING=0x1131 verified, 5354 vgClear draws",
+    "QEMU executed cc_egl_swap_overlay (5600 vgClear draws) + rear touchscreen EVF guard, tab tap & stock passthrough",
     "Cold-boot auto-restore from S5_CC.CFG & Reset-All stock restoration verified"
   ]
 }

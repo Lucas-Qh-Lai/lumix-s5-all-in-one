@@ -6,13 +6,14 @@ export type FeatureCategory =
   | "color"
   | "flash"
   | "monitor"
-  | "system";
+  | "system"
+  | "experimental";
 
 export type RiskBadge = "stable" | "experimental" | "warning" | "blocked";
 
 export interface FeatureModuleItem {
   readonly id: string;
-  readonly page: 1 | 2 | 3 | 4 | 5 | 6;
+  readonly page: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   readonly category: FeatureCategory;
   readonly titleZh: string;
   readonly titleEn: string;
@@ -38,6 +39,7 @@ export const CATEGORY_LABELS: Record<
   flash: { zh: "TTL 闪光与预览", en: "Flash & Preview", page: 4 },
   monitor: { zh: "监看 HUD & 硬件", en: "Monitoring & Hardware", page: 5 },
   system: { zh: "系统定制 & 资源", en: "System & Media Assets", page: 6 },
+  experimental: { zh: "实验性功能（谨慎启用）", en: "Experimental (Use with Caution)", page: 7 },
 };
 
 export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
@@ -46,10 +48,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "video_unlock_v2",
     page: 1,
     category: "video",
-    titleZh: "6K Open Gate / True 24p / 4K-A 150M 全量解锁",
-    titleEn: "6K Open Gate / True 24.00p / 4K-A 150M",
-    descZh: "6 处 Clean Hook + 91 MiB HEVC 码率池守卫，置顶常用电影格式",
-    descEn: "6 clean hooks + 91 MiB HEVC pool guardrail, top-of-menu cinema formats",
+    titleZh: "6K Open Gate / True 24p / 全画幅电影格式解锁",
+    titleEn: "6K Open Gate / True 24.00p / Cinema Formats",
+    descZh: "置顶全传感器 6K、5.9K 与真 24p 电影帧率，解除录制时长与外接监看限制",
+    descEn: "Unlocks 6K Open Gate, 5.9K, True 24p, unlimited recording, and uninterrupted HDMI output",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 12800,
@@ -59,10 +61,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "cinemascope",
     page: 1,
     category: "video",
-    titleZh: "宽银幕 CinemaScope 24p/25p 画幅",
-    titleEn: "CinemaScope Anamorphic 24p/25p",
-    descZh: "CS6K / CS4K / UHD Wide / CS3K 全宽比例，物理隔离 Open Gate 越界",
-    descEn: "Full-width CinemaScope formats isolated cleanly from Open Gate slots",
+    titleZh: "2.39:1 宽银幕 CinemaScope 画幅",
+    titleEn: "2.39:1 CinemaScope Widescreen",
+    descZh: "直出超宽电影构图比例，无需后期裁切，画面干净无条纹",
+    descEn: "Native anamorphic widescreen presets isolated cleanly from Open Gate slots",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 4200,
@@ -72,10 +74,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "alli_13",
     page: 1,
     category: "video",
-    titleZh: "ALL-I 帧内编码（13 档 400M/200M）",
-    titleEn: "ALL-I Intra-Frame (13 Presets 400M/200M)",
-    descZh: "解锁 4K / C4K 400Mbps 与 1080p 200Mbps 高质量帧内编码",
-    descEn: "Unlocks 4K/C4K 400Mbps and 1080p 200Mbps ALL-I presets",
+    titleZh: "ALL-I 帧内高码率编码（最高 400Mbps）",
+    titleEn: "ALL-I Intra-Frame (Up to 400Mbps)",
+    descZh: "开放 4K 400M 与 1080p 200M 高规格帧内编码，大幅提升后期剪辑流畅度与细节",
+    descEn: "Unlocks 4K/C4K 400Mbps and 1080p 200Mbps ALL-I intra-frame presets",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 3600,
@@ -85,10 +87,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "sq_10bit",
     page: 1,
     category: "video",
-    titleZh: "S&Q 10-bit 1080p (NTSC 0x0026)",
-    titleEn: "S&Q 10-bit 1080p (NTSC 0x0026)",
-    descZh: "解锁 10-bit 慢动作采样并完整保留 PAL 原厂 S&Q",
-    descEn: "Enables 10-bit S&Q slow-motion while protecting PAL S&Q",
+    titleZh: "S&Q 10-bit 升格慢动作",
+    titleEn: "10-bit S&Q Slow Motion",
+    descZh: "在 NTSC 制式下开启 10-bit 1080p 慢动作，并保留 PAL 原厂配置",
+    descEn: "Enables 10-bit S&Q slow-motion in NTSC while preserving PAL defaults",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 2400,
@@ -98,10 +100,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "hevc_265m",
     page: 1,
     category: "video",
-    titleZh: "5.9K HEVC 提速（最高 265Mbps）",
-    titleEn: "5.9K HEVC High Bitrate (up to 265Mbps)",
-    descZh: "0x00ED 6K OG 强制锁定 <=200M 安全红线，防止硬件溢帧",
-    descEn: "Boosts 5.9K bitrate while clamping 0x00ED 6K OG safely to <=200M",
+    titleZh: "5.9K 高码率强化（最高 265Mbps）",
+    titleEn: "5.9K High Bitrate Boost (Up to 265Mbps)",
+    descZh: "提升 5.9K HEVC 码率上限，6K Open Gate 自动锁稳防溢出安全值",
+    descEn: "Boosts 5.9K HEVC ceiling while keeping 6K Open Gate within safe encoder limits",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 2200,
@@ -111,10 +113,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "cinema_mode",
     page: 1,
     category: "video",
-    titleZh: "Cinema Mode 真零锐化零降噪",
+    titleZh: "Cinema Mode 电影级零锐化零降噪",
     titleEn: "Cinema Mode True-Zero NR & Sharpening",
-    descZh: "12 半字原生寄存器清空 V-Log 机内涂抹感与人工锐化",
-    descEn: "12-halfword zeroing of in-camera V-Log noise reduction & edge sharpening",
+    descZh: "彻底去除 V-Log 机内数码锐化与抹平感，保留自然有机电影颗粒",
+    descEn: "Removes in-camera V-Log edge sharpening and noise-reduction smearing",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 1800,
@@ -124,10 +126,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "blocked_54k",
     page: 1,
     category: "video",
-    titleZh: "5.4K Open Gate (0x00EF/0x00F0) — 永久屏蔽",
-    titleEn: "5.4K Open Gate (0x00EF/0x00F0) — Hardware Blocked",
-    descZh: "上游实机 9/9 开录黑屏挂死，固件层与桌面端双重永久封禁",
-    descEn: "9/9 guaranteed black-screen hang on real hardware; permanently disabled",
+    titleZh: "5.4K Open Gate（硬件屏蔽）",
+    titleEn: "5.4K Open Gate (Blocked)",
+    descZh: "实机录影必黑屏死机，已在固件层永久封禁",
+    descEn: "Guaranteed black-screen hang on hardware; permanently disabled",
     badge: "blocked",
     defaultEnabled: false,
     lockedBlocked: true,
@@ -140,10 +142,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "hhrs_96mp",
     page: 2,
     category: "photo",
-    titleZh: "手持 9600 万高像素 (0x501 8 帧) + 60s 扩展",
-    titleEn: "Handheld 96MP Hi-Res (0x501 8-Frame) + 60s Exp",
-    descZh: "走安全 0x501 路径与防抖补偿（物理屏蔽卡死 13% 的 0x502）",
-    descEn: "Uses safe 0x501 handheld pipeline (blocks deadlocking 0x502 path)",
+    titleZh: "手持 9600 万高像素 + 60 秒长曝光",
+    titleEn: "Handheld 96MP Hi-Res + 60s Long Exposure",
+    descZh: "稳定 8 帧防抖合成，支持最慢 60 秒长曝且避开原厂卡死路径",
+    descEn: "Stable 8-frame handheld high-resolution composite up to 60s shutter",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 6400,
@@ -153,10 +155,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "live_nd",
     page: 2,
     category: "photo",
-    titleZh: "Live ND 电子减光 (ND2 ~ ND16) + 延时 AE 30s",
+    titleZh: "机内 Live ND 电子减光 + 30 秒延时 AE",
     titleEn: "Electronic Live ND (ND2-ND16) + 30s Timelapse AE",
-    descZh: "无需外挂 ND 镜直出慢门流水合成，延时 AE 最慢开放至 30s",
-    descEn: "Multi-frame electronic ND simulation plus 30s AE-priority timelapse",
+    descZh: "免外挂滤镜直出 ND2~ND16 慢门流水；延时自动曝光慢门开放至 30 秒",
+    descEn: "In-camera ND2-ND16 long-exposure effect plus 30s auto timelapse shutter range",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 7200,
@@ -166,10 +168,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "dual_iso",
     page: 2,
     category: "photo",
-    titleZh: "双原生 ISO 手动锁定 (AUTO / LCG / HCG)",
-    titleEn: "Manual Dual Native ISO Lock (AUTO / LCG / HCG)",
-    descZh: "通过 LDREX/STREX 原子操作切换，杜绝多核竞态",
-    descEn: "Lock low/high gain circuits safely via atomic LDREX/STREX writes",
+    titleZh: "双原生 ISO 手动锁定（低增益 / 高增益）",
+    titleEn: "Manual Dual Native ISO Lock (LCG / HCG)",
+    descZh: "自由锁定高/低原生电路增益，避免拍摄时噪点或动态范围突然跳变",
+    descEn: "Manually lock Low or High Native ISO base circuit for consistent noise & DR",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 3100,
@@ -179,44 +181,14 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "cn_lang_27",
     page: 2,
     category: "photo",
-    titleZh: "全区域 27 国菜单语言解锁 (纯 RAM)",
-    titleEn: "All-Region 27 Menu Languages (RAM Only)",
-    descZh: "零 NAND 修改即时切换简中 / 繁中 / 日 / 英等全语种",
-    descEn: "Unlocks all 27 Panasonic menu languages in RAM without NAND edits",
+    titleZh: "全区域 27 国菜单语言解锁",
+    titleEn: "All-Region 27 Menu Languages",
+    descZh: "日版或海外水货机身无需拆改即可切换完整简体/繁体中文并持久化保存",
+    descEn: "Unlocks all 27 Panasonic menu languages safely in runtime memory",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 2800,
-    hookSlots: 1,
-  },
-  {
-    id: "af_boost",
-    page: 2,
-    category: "photo",
-    titleZh: "SD 流式 AI 对焦追焦增强 [实验]",
-    titleEn: "SD Streaming AI AF Boost [Experimental]",
-    descZh: "默认关闭；勾选后开启实验性追踪增强开关",
-    descEn: "Default off; enables experimental CEVA tracking parameter patch",
-    badge: "experimental",
-    defaultEnabled: false,
-    estimatedBytes: 3400,
-    hookSlots: 2,
-    safetyNoteZh: "实验性功能，默认关闭，尚未真机上电标定。",
-    safetyNoteEn: "Experimental feature; disabled by default pending real-camera validation.",
-  },
-  {
-    id: "lidareye",
-    page: 2,
-    category: "photo",
-    titleZh: "DJI LiDAR 跟焦支持 [实验/未实机]",
-    titleEn: "DJI LiDAR Focus Support [Experimental]",
-    descZh: "默认关闭；开启 S5D 伪装与 PTP 门禁旁路，实机未测",
-    descEn: "Default off; experimental S5D PTP spoofing for external LiDAR",
-    badge: "experimental",
-    defaultEnabled: false,
-    estimatedBytes: 2900,
-    hookSlots: 2,
-    safetyNoteZh: "明确标注为 [未实机验证]，默认关闭。",
-    safetyNoteEn: "Explicitly marked untested on real hardware; disabled by default.",
+    hookSlots: 3,
   },
 
   // Page 3: Color
@@ -224,10 +196,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "live_lut_100",
     page: 3,
     category: "color",
-    titleZh: "100 个 SD 卡实时 3D LUT + S5II Fn 快捷栏",
-    titleEn: "100 SD Card Live 3D LUTs + S5II Quick Bar",
-    descZh: "含 0%–100% 强度融合、按格调绑定、Direct-YCbCr 直出烘焙与防回放双叠",
-    descEn: "100 .cube/.vlt slots, opacity blending, Fn quick bar & playback anti-double fix",
+    titleZh: "100 个实时 LUT 直出 + 纯黑快捷选色栏",
+    titleEn: "100 Live 3D LUTs + Native Quick Bar",
+    descZh: "支持 0~100% 混合强度、按格调独立绑定、机身按键呼出，并修复回放偏色过曝",
+    descEn: "100 .cube/.vlt LUTs with blending strength, per-style binding, and playback exposure fix",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 18500,
@@ -238,30 +210,30 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "fmtfac",
     page: 3,
     category: "color",
-    titleZh: "机内流式格式工厂 FMTFAC (HSP→HIF / S5M2 RW2 / 实况 3s)",
-    titleEn: "Format Factory FMTFAC (HLG->HEIC / S5M2 RW2 / 3s Live)",
-    descZh: "机内直接生成 iOS / 小红书 / OPPO 通用 3 秒实况照片",
-    descEn: "Writes 3-second motion photos and modernized container metadata in-camera",
+    titleZh: "机内实况照片（3 秒）与格式转换",
+    titleEn: "In-Camera 3s Live Photo & Format Converter",
+    descZh: "相机直接生成兼容苹果 / 小红书 / 安卓相册的 3 秒实况照片或 10-bit HEIC",
+    descEn: "Saves 3-second motion photos and 10-bit HEIC directly in camera",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 8400,
-    hookSlots: 3,
+    hookSlots: 4,
   },
   {
     id: "spektrafilm",
     page: 3,
     category: "color",
-    titleZh: "SpektraFilm 物理胶片模拟 [Beta]",
-    titleEn: "SpektraFilm Physical Emulation [Beta]",
-    descZh: "与实时 3D LUT 引擎运行期互斥；勾选将自动挂起实时 LUT 烘焙",
-    descEn: "Mutually exclusive with Live 3D LUT at runtime; enabling suspends LUT baking",
+    titleZh: "经典胶片日期水印（与实时 LUT 互斥）",
+    titleEn: "Retro Film Date Stamp (Mutex with Live LUT)",
+    descZh: "按机身时钟在成片角落直印胶片风日期，启用时自动暂停实时 LUT 避免冲突",
+    descEn: "Stamps YYYY.MM.DD date cleanly onto JPEGs; suspends Live LUT while active",
     badge: "warning",
     defaultEnabled: false,
     estimatedBytes: 6200,
     hookSlots: 3,
     conflictsWith: ["live_lut_100"],
-    safetyNoteZh: "开启 SpektraFilm [Beta] 时，机内与配置将自动关闭实时 LUT 烘焙以避免冲突。",
-    safetyNoteEn: "Enabling SpektraFilm [Beta] automatically suspends Live 3D LUT baking.",
+    safetyNoteZh: "启用日期水印模式时，将自动暂时关闭实时 LUT。",
+    safetyNoteEn: "Enabling date stamp automatically pauses Live 3D LUT mode.",
   },
 
   // Page 4: Flash
@@ -269,25 +241,25 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "ttl_v45",
     page: 4,
     category: "flash",
-    titleZh: "TTL 闪光自适应 v4.5 (110~130ms → 19~35ms) + 旧灯兼容",
-    titleEn: "Adaptive TTL v4.5 Latency Fix (19-35ms) + Legacy Compat",
-    descZh: "大幅缩短预闪延时；使用高速同步（HSS）时请先在控制中心切回原厂关闭",
-    descEn: "Dramatically reduces TTL pre-flash lag; turn OFF before using HSS",
+    titleZh: "TTL 闪光降延迟与旧灯兼容",
+    titleEn: "Fast TTL Pre-Flash & Legacy Strobe Compat",
+    descZh: "将 TTL 闪光按下快门延迟降至毫秒级；使用高速同步（HSS）前请在机内切回关闭",
+    descEn: "Reduces TTL pre-flash shutter lag dramatically (turn OFF before using HSS)",
     badge: "warning",
     defaultEnabled: true,
     estimatedBytes: 5100,
     hookSlots: 4,
-    safetyNoteZh: "使用高速同步（HSS）闪光时务必先关闭 TTL 优化，否则会过曝。",
-    safetyNoteEn: "Must switch back to Stock OFF before using High-Speed Sync (HSS).",
+    safetyNoteZh: "使用高速同步（HSS）闪光时，请先在机内将 TTL 优化切回原厂关闭。",
+    safetyNoteEn: "Turn TTL optimization OFF in-camera before using High-Speed Sync (HSS).",
   },
   {
     id: "mburst_v14",
     page: 4,
     category: "flash",
-    titleZh: "MBURST v1.4 M 档闪光连拍不降速 (3.55 → 6.66 fps)",
-    titleEn: "MBURST v1.4 Manual Flash Burst Fix (6.66 fps)",
-    descZh: "专用 0x86378700 洞穴 8 Hook，零冲突消除 M 档连拍降速",
-    descEn: "Dedicated 0x86378700 cave (8 hooks) restoring full mechanical burst speed",
+    titleZh: "M 档闪光全速连拍不降速（6.66 fps）",
+    titleEn: "Full-Speed Manual Flash Burst (6.66 fps)",
+    descZh: "解除外接闪光灯下 M 档机械快门被限速的问题，恢复满血连拍体验",
+    descEn: "Restores full 6.66 fps mechanical burst speed when using manual flash",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 4200,
@@ -297,14 +269,14 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "flash120_fn2",
     page: 4,
     category: "flash",
-    titleZh: "插灯解锁 EVF 120fps + Fn2 闪光环境光实时预览",
-    titleEn: "120fps Flash EVF + Fn2 Live Ambient Preview",
-    descZh: "含 DFD 退出保护、TBL18 修复与 ISO 到顶不退出修补",
-    descEn: "Includes DFD exit guard, TBL18 fix, and Fn2 ISO ceiling fix",
+    titleZh: "插灯 120Hz 高刷取景 + Fn2 环境光预览",
+    titleEn: "120fps Flash Viewfinder + Fn2 Ambient Preview",
+    descZh: "外闪下保持 120fps 顺滑取景与追焦，按下 Fn2 即可实时对比现场环境光线",
+    descEn: "Keeps 120fps EVF & tracking responsive with flash; adds instant Fn2 ambient preview",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 5800,
-    hookSlots: 5,
+    hookSlots: 6,
   },
 
   // Page 5: Monitor & Hardware
@@ -312,42 +284,27 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "wfm_cinhud",
     page: 5,
     category: "monitor",
-    titleZh: "硬件 WFM 波形图 / 矢量图 + 电影 HUD (NTC 温度/安全框)",
-    titleEn: "Hardware Waveform / Vectorscope + Cinema HUD (NTC Temp)",
-    descZh: "OpenVG 硬件级示波器叠加四角停靠，实时换算主板温度与 2.39:1 框线",
-    descEn: "Hardware luminance waveform/vectorscope plus NTC thermal & frame-guide HUD",
+    titleZh: "波形图 / 矢量示波器 + 电影监看安全框",
+    titleEn: "Waveform / Vectorscope + Cinema Guides",
+    descZh: "支持 3 档透明度调节、角落停靠、2.39:1 / 9:16 安全框与主板实时温度显示",
+    descEn: "Adjustable WFM/VSC overlays, 3 opacity levels, aspect frame guides, and live body temp",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 9400,
-    hookSlots: 4,
+    hookSlots: 6,
   },
   {
     id: "sd_600ma_fix",
     page: 5,
     category: "monitor",
-    titleZh: "SD 槽 600mA 限流突破 + 盲探优化 + 关机防尘合幕",
-    titleEn: "SD 600mA Power Fix + Quick Fallback + Safe Curtain",
-    descZh: "安全 Hook 0x064BBE6A/0x063CA3AE，绝不超频 SDR104、绝不改禁区 0x063C1982",
-    descEn: "Safe runtime UHS-I current negotiation (no SDR104 overclock, no 0x063C1982 edit)",
+    titleZh: "SD 卡/相册回放卡顿修复 + 关机合幕防尘",
+    titleEn: "SD/Album Playback Lag Fix + Dust-Shutter Guard",
+    descZh: "解除开机 SD 卡功耗限流并优化寻址缓存以缓解相册卡顿；安全电压下关机自动合幕",
+    descEn: "Removes SD boot power throttling & laggy probe cache to smooth playback; auto-closes shutter safely",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 4600,
-    hookSlots: 3,
-  },
-  {
-    id: "wifi_uhs2",
-    page: 5,
-    category: "monitor",
-    titleZh: "Wi-Fi 开启时维持槽 1 UHS-II 速率 [实验]",
-    titleEn: "Keep UHS-II Speed During Wi-Fi [Experimental]",
-    descZh: "默认关闭；开启后屏蔽 Wi-Fi 触发的槽 1 降速，可能略影响 2.4GHz 吞吐",
-    descEn: "Default off; bypasses UHS-II downclocking when Wi-Fi is active",
-    badge: "experimental",
-    defaultEnabled: false,
-    estimatedBytes: 1600,
-    hookSlots: 1,
-    safetyNoteZh: "实验性选项，默认关闭。",
-    safetyNoteEn: "Experimental toggle; disabled by default.",
+    hookSlots: 4,
   },
 
   // Page 6: System & Assets
@@ -355,10 +312,10 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "menu_bg_sfx",
     page: 6,
     category: "system",
-    titleZh: "自定义菜单壁纸 (MENU_BG.BIN) + 28 组自定义音效",
-    titleEn: "Custom Menu Wallpaper (MENU_BG.BIN) + 28 WAV Sounds",
-    descZh: "取消勾选则在部署 SD 卡时同步剔除 MENU_BG.BIN 与音效目录",
-    descEn: "Unchecking trims MENU_BG.BIN and SOUNDS/ from SD deployment",
+    titleZh: "自定义菜单壁纸与对焦/开关机音效",
+    titleEn: "Custom Menu Wallpaper & Camera Sounds",
+    descZh: "写入 SD 卡自定义菜单底图与 28 组音效文件，支持机内静音对焦提示音",
+    descEn: "Includes custom menu background artwork and 28 sound slots for SD deployment",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 14800,
@@ -368,14 +325,61 @@ export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
     id: "pack_sd_luts",
     page: 6,
     category: "system",
-    titleZh: "生成 SD 卡 LUT\\ 示例槽位与 LIST.TXT 目录清单",
-    titleEn: "Deploy Sample LUT\\ Directory & LIST.TXT",
-    descZh: "随卡创建兼容 100 槽位的 LUT/LIST.TXT，可随时拖入 .cube/.vlt",
-    descEn: "Creates LUT/LIST.TXT scaffolding for up to 100 SD LUTs",
+    titleZh: "创建 SD 卡 LUT 文件夹与索引清单",
+    titleEn: "Create LUT Folder & Index on SD Card",
+    descZh: "在存储卡根目录自动准备好 LUT 目录模板，拖入 .cube 文件即可直接加载",
+    descEn: "Initializes LUT/ directory and index ready for drag-and-drop .cube LUT files",
     badge: "stable",
     defaultEnabled: true,
     estimatedBytes: 4096,
     hookSlots: 0,
+  },
+
+  // Page 7: Dedicated Experimental Menu
+  {
+    id: "af_boost",
+    page: 7,
+    category: "experimental",
+    titleZh: "AI 对焦追焦增强 [实验·谨慎]",
+    titleEn: "AI AF Tracking Boost [Experimental]",
+    descZh: "尝试强化连续追踪对焦灵敏度；尚未完成全镜头实机标定，默认安全关闭",
+    descEn: "Experimental AF tracking tuning; uncalibrated across all lenses, default off",
+    badge: "experimental",
+    defaultEnabled: false,
+    estimatedBytes: 3400,
+    hookSlots: 2,
+    safetyNoteZh: "实验性功能，默认关闭，尚未完成全量实机标定，启用风险自负。",
+    safetyNoteEn: "Experimental feature; disabled by default, use at your own risk.",
+  },
+  {
+    id: "lidareye",
+    page: 7,
+    category: "experimental",
+    titleZh: "DJI LiDAR 激光跟焦支持 [实验]",
+    titleEn: "DJI LiDAR Focus Bridge [Experimental]",
+    descZh: "面向外接大疆如影 LiDAR 跟焦器的测试支持，未经真机雷达上电验证，默认关闭",
+    descEn: "Experimental external DJI LiDAR focus support; untested on real LiDAR units, default off",
+    badge: "experimental",
+    defaultEnabled: false,
+    estimatedBytes: 2900,
+    hookSlots: 7,
+    safetyNoteZh: "明确标注未经雷达实机验证，默认关闭。",
+    safetyNoteEn: "Untested on real LiDAR hardware; disabled by default.",
+  },
+  {
+    id: "wifi_uhs2",
+    page: 7,
+    category: "experimental",
+    titleZh: "Wi-Fi 开启时保持 UHS-II 高速传图 [实验]",
+    titleEn: "Keep UHS-II SD Speed Over Wi-Fi [Experimental]",
+    descZh: "阻止连接无线图传时将卡槽 1 自动降速，可能略微增加机身发热或影响无线吞吐",
+    descEn: "Prevents Slot-1 downclocking during Wi-Fi; may slightly affect Wi-Fi throughput or thermals",
+    badge: "experimental",
+    defaultEnabled: false,
+    estimatedBytes: 1600,
+    hookSlots: 1,
+    safetyNoteZh: "实验性选项，默认关闭，无线传输稳定性请自测。",
+    safetyNoteEn: "Experimental toggle; disabled by default.",
   },
 ];
 
@@ -387,6 +391,16 @@ export function createDefaultSelection(): SelectionMap {
     map[item.id] = item.defaultEnabled;
   }
   return map;
+}
+
+export function disableAllExperimental(current: SelectionMap): SelectionMap {
+  const next: SelectionMap = { ...current };
+  for (const item of FEATURE_CATALOG) {
+    if (item.category === "experimental") {
+      next[item.id] = false;
+    }
+  }
+  return next;
 }
 
 export interface PruneSummary {
@@ -497,6 +511,7 @@ export function evaluateSelection(
   cfg.fn2Preview = sel.flash120_fn2 ? 1 : 0;
 
   cfg.wfmMode = sel.wfm_cinhud ? 1 : 0;
+  cfg.wfmOpacityIdx = 0; // Default 75% (SET in Control Center cycles 75%/100%/50%)
   cfg.cinhudMode = sel.wfm_cinhud ? 2 : 0;
   cfg.cinhudAspect = sel.wfm_cinhud ? 1 : 0;
   cfg.sdFixMode = sel.sd_600ma_fix ? 2 : 0;
@@ -513,11 +528,11 @@ export function evaluateSelection(
         : "Note: Adaptive TTL v4.5 is active; switch it OFF before using High-Speed Sync (HSS).",
     );
   }
-  if (sel.af_boost || sel.lidareye) {
+  if (sel.af_boost || sel.lidareye || sel.wifi_uhs2) {
     warnings.push(
       lang === "zh"
-        ? "已勾选 [实验] 对焦/LiDAR 模块，尚未完成实体真机实测。"
-        : "Experimental AF/LiDAR modules enabled; not yet validated on real hardware.",
+        ? "免责声明：已启用第 7 页 [实验性功能] 开关，尚未完成全量实机标定，请谨慎评估风险。"
+        : "Disclaimer: Experimental Page-7 toggles enabled; uncalibrated on full hardware, use at your own risk.",
     );
   }
 
@@ -538,7 +553,7 @@ export function evaluateSelection(
 
 export function buildTrimmedManifestText(sel: SelectionMap): string {
   const lines = [
-    "# S5_MODS.LST - Trimmed module manifest generated by LUMIX S5 Companion V2",
+    "# S5_MODS.LST - Trimmed module manifest generated by LumiDeck",
     "# Mode: Runtime selective activation paired with S5_CC.CFG v5",
   ];
   for (const item of FEATURE_CATALOG) {

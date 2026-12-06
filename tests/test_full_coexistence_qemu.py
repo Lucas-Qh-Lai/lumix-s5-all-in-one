@@ -84,6 +84,14 @@ def read_u32(h: S5QemuHarness, va: int) -> int:
     return struct.unpack("<I", h.e.read_mem(va, 4))[0]
 
 
+def goto_item(h: S5QemuHarness, target: int) -> None:
+    for _ in range(56):
+        if h.state_byte(5) == target:
+            return
+        h.gui_key(6, 0)
+    raise AssertionError(f"Failed to reach item {target} (stuck at {h.state_byte(5)})")
+
+
 def make_test_wav(pcm_samples: int = 128) -> bytes:
     data = b"\x11\x22" * pcm_samples
     fmt_chunk = struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, 1, 44100, 88200, 2, 16)
@@ -230,8 +238,7 @@ def test_full_coexistence(report: dict) -> None:
         assert h.state_byte(53) == 1
 
         # Item 14: SD LUT #1
-        for _ in range(8):
-            h.gui_key(6, 0)
+        goto_item(h, 14)
         assert h.state_byte(5) == 14
         h.gui_key(4, 0)
         assert h.state_byte(12) == 1
@@ -301,8 +308,7 @@ def test_full_coexistence(report: dict) -> None:
         report["checks"].append("All 8 runtime modules active simultaneously with zero RAM/hook collision")
 
         # Save & Exit (item 39)
-        for _ in range(12):
-            h.gui_key(6, 0)
+        goto_item(h, 39)
         assert h.state_byte(5) == 39
         h.gui_key(7, 0)
         assert h.state_byte(4) == 0 and h.state_byte(10) == 2
@@ -353,8 +359,7 @@ def test_full_coexistence(report: dict) -> None:
 
         # Trigger Control Center item 40 (Reset All) -> verify 100% bit-exact rollback against stock_snap!
         assert h2.open_control_center() == 1
-        for _ in range(40):
-            h2.gui_key(6, 0)
+        goto_item(h2, 40)
         assert h2.state_byte(5) == 40
         h2.gui_key(7, 0)  # Reset All
 

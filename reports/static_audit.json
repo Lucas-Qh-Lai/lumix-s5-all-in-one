@@ -1,6 +1,6 @@
 {
-  "guards_count": 86,
-  "guards_passed": 86,
+  "guards_count": 104,
+  "guards_passed": 104,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -29,10 +29,24 @@
       "passed": true
     },
     {
-      "name": "setup_menu_01b5",
+      "name": "setup_menu_01ca_online_manual",
+      "va": "0x0685942a",
+      "expected": "4af0bcf8",
+      "actual": "4af0bcf8",
+      "passed": true
+    },
+    {
+      "name": "setup_menu_01b5_pixel_refresh_untouched",
       "va": "0x068596ae",
       "expected": "ccf733fc",
       "actual": "ccf733fc",
+      "passed": true
+    },
+    {
+      "name": "rear_touch_msg_call",
+      "va": "0x06475bcc",
+      "expected": "f0f3d6fe",
+      "actual": "f0f3d6fe",
       "passed": true
     },
     {
@@ -596,6 +610,104 @@
       "passed": true
     },
     {
+      "name": "v2_flash120_dfd_exit_guard",
+      "va": "0x06664348",
+      "expected": "fff7c0ff",
+      "actual": "fff7c0ff",
+      "passed": true
+    },
+    {
+      "name": "v2_wfm_setconfig_bl",
+      "va": "0x0678da14",
+      "expected": "fef520fa",
+      "actual": "fef520fa",
+      "passed": true
+    },
+    {
+      "name": "v2_vsc_setconfig_bl",
+      "va": "0x0678d9ac",
+      "expected": "fef54dfb",
+      "actual": "fef54dfb",
+      "passed": true
+    },
+    {
+      "name": "v2_mshut_stage1_prologue",
+      "va": "0x0657a54e",
+      "expected": "70b5a44c",
+      "actual": "70b5a44c",
+      "passed": true
+    },
+    {
+      "name": "v2_mshut_stage2_prologue",
+      "va": "0x0657a618",
+      "expected": "10b50446",
+      "actual": "10b50446",
+      "passed": true
+    },
+    {
+      "name": "v2_mshut_emerg_prologue",
+      "va": "0x067b0a18",
+      "expected": "10b53c4c",
+      "actual": "10b53c4c",
+      "passed": true
+    },
+    {
+      "name": "v2_hhrs_motion_get",
+      "va": "0x065dbf18",
+      "expected": "8af6e5fb",
+      "actual": "8af6e5fb",
+      "passed": true
+    },
+    {
+      "name": "v2_hhrs_motion_set",
+      "va": "0x068ab4fe",
+      "expected": "bbf7f6f0",
+      "actual": "bbf7f6f0",
+      "passed": true
+    },
+    {
+      "name": "v2_hhrs_frame_cmd",
+      "va": "0x067c37ea",
+      "expected": "01f02afb",
+      "actual": "01f02afb",
+      "passed": true
+    },
+    {
+      "name": "v2_hhrs_fusion_queue",
+      "va": "0x0679e712",
+      "expected": "c6f6b7ff",
+      "actual": "c6f6b7ff",
+      "passed": true
+    },
+    {
+      "name": "v2_timelaps_record_ae",
+      "va": "0x0671051a",
+      "expected": "fff75bf9",
+      "actual": "fff75bf9",
+      "passed": true
+    },
+    {
+      "name": "v2_timelaps_release_callsite",
+      "va": "0x066abf9a",
+      "expected": "12f099f8",
+      "actual": "12f099f8",
+      "passed": true
+    },
+    {
+      "name": "v2_af_boost_multi_callsite",
+      "va": "0x067e077a",
+      "expected": "29f01cf9",
+      "actual": "29f01cf9",
+      "passed": true
+    },
+    {
+      "name": "v2_af_boost_sng_callsite",
+      "va": "0x067e07a6",
+      "expected": "29f006f9",
+      "actual": "29f006f9",
+      "passed": true
+    },
+    {
       "name": "v2_wfm_pb1_callsite",
       "va": "0x8727bec2",
       "expected": "c2f081fb",
@@ -607,6 +719,20 @@
       "va": "0x8736368a",
       "expected": "10b50446",
       "actual": "10b50446",
+      "passed": true
+    },
+    {
+      "name": "v2_cn_lang_pb1_set_call",
+      "va": "0x8727b8f4",
+      "expected": "e7f0c9fe",
+      "actual": "e7f0c9fe",
+      "passed": true
+    },
+    {
+      "name": "v2_cn_lang_pb1_get_call",
+      "va": "0x873635d8",
+      "expected": "bdf427dd",
+      "actual": "bdf427dd",
       "passed": true
     }
   ],

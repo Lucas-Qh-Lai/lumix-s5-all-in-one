@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { FirmwareVerifyResult } from "../src/core/firmwareVerifier";
 import type { SelectionMap } from "../src/core/moduleCatalog";
+import type { ReleaseCheckResult } from "../src/core/releaseChecker";
 import type { RescueBuildResult } from "../src/core/rescueKit";
 import type { DeployResult } from "../src/core/sdDeployer";
 import type { BypassApplyResult, UsbIdentifyResult } from "../src/core/usbBridge";
@@ -27,6 +28,8 @@ export interface S5DesktopBridge {
     sdRootDir: string;
   }) => Promise<RescueBuildResult>;
   setNativeTheme: (mode: "system" | "dark" | "light") => Promise<boolean>;
+  openExternalUrl: (url: string) => Promise<boolean>;
+  checkGithubUpdate: () => Promise<ReleaseCheckResult>;
 }
 
 const bridge: S5DesktopBridge = {
@@ -39,6 +42,8 @@ const bridge: S5DesktopBridge = {
   deploySd: (args) => ipcRenderer.invoke("s5:deploy-sd", args),
   prepareRescueSd: (args) => ipcRenderer.invoke("s5:prepare-rescue", args),
   setNativeTheme: (mode) => ipcRenderer.invoke("s5:set-theme", mode),
+  openExternalUrl: (url) => ipcRenderer.invoke("s5:open-external", url),
+  checkGithubUpdate: () => ipcRenderer.invoke("s5:check-update"),
 };
 
 contextBridge.exposeInMainWorld("s5Desktop", bridge);

@@ -84,8 +84,28 @@
 #define KEY_SET             58u
 
 #define CC_PAGE_ITEMS       7u
-#define CC_PAGE_COUNT       6u
-#define CC_ITEM_COUNT       42u
+#define CC_PAGE_COUNT       7u
+#define CC_ITEM_COUNT       49u
+
+static const uint8_t CC_PAGE_COUNTS[CC_PAGE_COUNT] = { 7u, 5u, 7u, 7u, 6u, 6u, 4u };
+
+static uint8_t cc_cursor_next(uint8_t cur) {
+    uint32_t pg = (uint32_t)(cur / CC_PAGE_ITEMS) % CC_PAGE_COUNT;
+    uint32_t row = (uint32_t)(cur % CC_PAGE_ITEMS);
+    if (row + 1u < CC_PAGE_COUNTS[pg])
+        return (uint8_t)(pg * CC_PAGE_ITEMS + row + 1u);
+    uint32_t nxt = (pg + 1u) % CC_PAGE_COUNT;
+    return (uint8_t)(nxt * CC_PAGE_ITEMS);
+}
+
+static uint8_t cc_cursor_prev(uint8_t cur) {
+    uint32_t pg = (uint32_t)(cur / CC_PAGE_ITEMS) % CC_PAGE_COUNT;
+    uint32_t row = (uint32_t)(cur % CC_PAGE_ITEMS);
+    if (row > 0u)
+        return (uint8_t)(pg * CC_PAGE_ITEMS + row - 1u);
+    uint32_t prv = (pg == 0u) ? (CC_PAGE_COUNT - 1u) : (pg - 1u);
+    return (uint8_t)(prv * CC_PAGE_ITEMS + CC_PAGE_COUNTS[prv] - 1u);
+}
 
 /* UI visibility modes */
 #define CC_VIS_OFF          0u
@@ -168,7 +188,9 @@ typedef struct {
     uint8_t  toast_code;       /* +98: 0=none, 1=spktr_vs_lut, 2=reset_all */
     uint8_t  v2_err_flags;     /* +99 */
     uint16_t active_hooks_cnt; /* +100 */
-    uint16_t v2_reserved[13];  /* +102..+127 */
+    uint8_t  wfm_opacity_idx;  /* +102: 0=75%, 1=100%, 2=50% */
+    uint8_t  v2_pad_b;         /* +103 */
+    uint16_t v2_reserved[12];  /* +104..+127 */
 } CcState;
 
 _Static_assert(sizeof(CcState) == 128u, "CcState must be 128 bytes");
@@ -250,7 +272,8 @@ typedef struct {
     uint8_t  hires_ch1_lock;
     uint8_t  lut_style_bind;
     uint8_t  style_lut_map[8];
-    uint8_t  v5_pad[22];
+    uint8_t  wfm_opacity_idx;  /* +101: 0=75%(stock), 1=100%, 2=50% */
+    uint8_t  v5_pad[21];
     uint32_t checksum;
 } CcDiskCfg;                   /* 128 B (v5) */
 
@@ -272,22 +295,27 @@ typedef uint32_t (*fs_read_fn)(uint32_t fd, void *buf, uint32_t flags, uint32_t 
 typedef uint32_t (*fs_write_fn)(uint32_t fd, const void *buf, uint32_t flags, uint32_t len, uint32_t z, uint32_t *out_stat);
 typedef uint32_t (*fs_close_fn)(uint32_t fd, uint32_t flags);
 
-static const uint32_t COL_BG[4]       = { 0x3D808081u, 0x3DA4A4A5u, 0x3DE0E0E1u, 0x3F70A3D7u };
-static const uint32_t COL_BORDER[4]   = { 0x3E48C8C9u, 0x3E828283u, 0x3EA6A6A7u, 0x3F800000u };
-static const uint32_t COL_ROW_ALT[4]  = { 0x3DB0B0B1u, 0x3DE0E0E1u, 0x3E141415u, 0x3F800000u };
-static const uint32_t COL_ROW_SEL[4]  = { 0x3E088889u, 0x3E48C8C9u, 0x3E949495u, 0x3F800000u };
-static const uint32_t COL_WHITE[4]    = { 0x3F6E6E6Fu, 0x3F727273u, 0x3F787879u, 0x3F800000u };
-static const uint32_t COL_MUTED[4]    = { 0x3F0E0E0Fu, 0x3F181819u, 0x3F262627u, 0x3F800000u };
-static const uint32_t COL_DARK_TXT[4] = { 0x3D404041u, 0x3D606061u, 0x3D808081u, 0x3F800000u };
-static const uint32_t COL_PILL_OFF[4] = { 0x3E888889u, 0x3E989899u, 0x3EB0B0B1u, 0x3F800000u };
-static const uint32_t COL_GREEN[4]    = { 0x3DA0A0A1u, 0x3F28A8A9u, 0x3EE4E4E5u, 0x3F800000u };
-static const uint32_t COL_AMBER[4]    = { 0x3F6E6E6Fu, 0x3F28A8A9u, 0x3DF0F0F1u, 0x3F800000u };
-static const uint32_t COL_RED[4]      = { 0x3F646465u, 0x3E686869u, 0x3E888889u, 0x3F800000u };
+static const uint32_t COL_BG[4]        = { 0x00000000u, 0x00000000u, 0x00000000u, 0x3f800000u }; /* #000000 pure black */
+static const uint32_t COL_HEADER[4]    = { 0x3d20a0a1u, 0x3d20a0a1u, 0x3d40c0c1u, 0x3f800000u }; /* #0A0A0C top/bottom bar */
+static const uint32_t COL_RAIL[4]      = { 0x3d40c0c1u, 0x3d40c0c1u, 0x3d60e0e1u, 0x3f800000u }; /* #0C0C0E left rail */
+static const uint32_t COL_ROW_EVEN[4]  = { 0x3d008081u, 0x3d008081u, 0x3d008081u, 0x3f800000u }; /* #080808 zebra even */
+static const uint32_t COL_ROW_ALT[4]   = { 0x3d888889u, 0x3d888889u, 0x3d888889u, 0x3f800000u }; /* #111111 zebra odd */
+static const uint32_t COL_ROW_SEL[4]   = { 0x3f800000u, 0x3f33b3b4u, 0x3db0b0b1u, 0x3f800000u }; /* #FFB316 Lumix amber */
+static const uint32_t COL_BORDER[4]    = { 0x3e70f0f1u, 0x3e70f0f1u, 0x3e70f0f1u, 0x3f800000u }; /* #3C3C3C thin frame */
+static const uint32_t COL_SCROLL_TR[4] = { 0x3e109091u, 0x3e109091u, 0x3e109091u, 0x3f800000u }; /* #242424 track */
+static const uint32_t COL_WHITE[4]     = { 0x3f5cdcddu, 0x3f5cdcddu, 0x3f5cdcddu, 0x3f800000u }; /* #DCDCDC Lumix text */
+static const uint32_t COL_MUTED[4]     = { 0x3f0c8c8du, 0x3f0c8c8du, 0x3f0c8c8du, 0x3f800000u }; /* #8C8C8C muted */
+static const uint32_t COL_DARK_TXT[4]  = { 0x3d008081u, 0x3d008081u, 0x3d008081u, 0x3f800000u }; /* #080808 dark text */
+static const uint32_t COL_PILL_OFF[4]  = { 0x3df0f0f1u, 0x3df0f0f1u, 0x3e008081u, 0x3f800000u }; /* #1E1E20 dark pill */
+static const uint32_t COL_GREEN[4]     = { 0x3e50d0d1u, 0x3f47c7c8u, 0x3eb2b2b3u, 0x3f800000u }; /* #34C759 active */
+static const uint32_t COL_AMBER[4]     = { 0x3f800000u, 0x3f33b3b4u, 0x3db0b0b1u, 0x3f800000u }; /* #FFB316 amber */
+static const uint32_t COL_RED[4]       = { 0x3f800000u, 0x3e6cecedu, 0x3e40c0c1u, 0x3f800000u }; /* #FF3B30 red */
+static const uint32_t COL_SCRIM[4]     = { 0x00000000u, 0x00000000u, 0x00000000u, 0x3f4ccccdu }; /* 80% black modal */
 
 static const uint32_t COL_ACCENT[3][4] = {
-    { 0x3DCCCCCDu, 0x3F266667u, 0x3F6E6E6Fu, 0x3F800000u }, /* 青蓝 */
-    { 0x3F6E6E6Fu, 0x3F28A8A9u, 0x3DF0F0F1u, 0x3F800000u }, /* 琥珀 */
-    { 0x3DF0F0F1u, 0x3F48C8C9u, 0x3EFAFAFBu, 0x3F800000u }, /* 翠绿 */
+    { 0x3f800000u, 0x3f33b3b4u, 0x3db0b0b1u, 0x3f800000u }, /* 原厂琥珀 #FFB316 */
+    { 0x00000000u, 0x3edcdcddu, 0x3f800000u, 0x3f800000u }, /* 机内青蓝 #006EFF */
+    { 0x3e50d0d1u, 0x3f47c7c8u, 0x3eb2b2b3u, 0x3f800000u }, /* 幽谷翠绿 #34C759 */
 };
 
 static const uint16_t OCTANT_BASES[8] = { 0u, 125u, 225u, 325u, 405u, 505u, 585u, 665u };
@@ -471,7 +499,9 @@ static inline volatile CcState *cc_get_state(void) {
         st->toast_code       = 0u;
         st->v2_err_flags     = 0u;
         st->active_hooks_cnt = 0u;
-        for (uint32_t i = 0u; i < 13u; ++i) st->v2_reserved[i] = 0u;
+        st->wfm_opacity_idx  = 0u;
+        st->v2_pad_b         = 0u;
+        for (uint32_t i = 0u; i < 12u; ++i) st->v2_reserved[i] = 0u;
         __asm__ volatile("dmb sy" ::: "memory");
         st->magic = CC_MAGIC;
         cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
@@ -501,9 +531,11 @@ extern int mod_fmtfac_set(int mode);
 extern int mod_film_deco_set(int mode);
 extern int mod_hires_ch1_lock_set(int enable);
 extern int mod_wfm_set(int mode, int pos_sz);
+extern void mod_wfm_set_opacity(uint8_t pct);
 extern int mod_shutoff_set(int enable);
 extern int mod_sd_fix_set(int speed_mode, int wifi_uhs2_keep);
 extern uint16_t mod_sd_get_current_ma(void);
+extern uint8_t  mod_sd_get_diag_flags(void);
 #else
 static int mod_video_set(int e) { (void)e; return 1; }
 static int mod_video_apply_cfg(int a,int b,int c,int d,int e,int f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
@@ -526,9 +558,11 @@ static int mod_fmtfac_set(int m) { (void)m; return 1; }
 static int mod_film_deco_set(int m) { (void)m; return 1; }
 static int mod_hires_ch1_lock_set(int e) { (void)e; return 1; }
 static int mod_wfm_set(int m, int p) { (void)m; (void)p; return 1; }
+static void mod_wfm_set_opacity(uint8_t p) { (void)p; }
 static int mod_shutoff_set(int e) { (void)e; return 1; }
 static int mod_sd_fix_set(int s, int w) { (void)s; (void)w; return 1; }
 static uint16_t mod_sd_get_current_ma(void) { return 200u; }
+static uint8_t  mod_sd_get_diag_flags(void) { return 0u; }
 static inline uint32_t mod_hook_rollback_all(void) { return 0u; }
 static inline uint32_t mod_hook_active_count(void) { return 0u; }
 static inline uint32_t mod_heap_used_bytes(void) { return 0u; }
@@ -1097,7 +1131,7 @@ static void cc_apply_all_modules(volatile CcState *st) {
     /* V2 Computational & Photo modules */
     if (!mod_hhrs_set(st->hhrs_enable ? 1 : 0))           errs2 |= 0x02u;
     if (!mod_lvcnd_set(st->lvcnd_stops))                  errs2 |= 0x04u;
-    if (!mod_timelaps_set(st->timelaps_ae ? 1 : 0))       errs2 |= 0x08u;
+    if (!mod_timelaps_set(st->timelaps_ae))               errs2 |= 0x08u;
     if (st->dualiso_mode != 0u)
         mod_dualiso_set(st->dualiso_mode);
     if (st->cn_lang_mode != 0u)
@@ -1111,6 +1145,7 @@ static void cc_apply_all_modules(volatile CcState *st) {
     if (!mod_fmtfac_set(st->fmtfac_mode))                 errs2 |= 0x10u;
     mod_film_deco_set(st->film_deco_mode);
     mod_hires_ch1_lock_set(st->hires_ch1_lock);
+    mod_wfm_set_opacity((st->wfm_opacity_idx == 1u) ? 100u : (st->wfm_opacity_idx == 2u) ? 50u : 75u);
     mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
     mod_shutoff_set(st->shutoff_enable ? 1 : 0);
     if (!mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0)) errs2 |= 0x20u;
@@ -1210,7 +1245,7 @@ static int cc_sd_load(volatile CcState *st) {
                 st->cinema_mode      = cfg.cinema_mode ? 1u : 0u;
                 st->sound_mode       = (cfg.sound_mode <= 2u) ? cfg.sound_mode : (cfg.beep_muted ? 1u : 0u);
                 st->ttl_mode         = (cfg.ttl_mode <= 3u) ? cfg.ttl_mode : 0u;
-                st->flash120_mode    = (cfg.flash120_mode <= 2u) ? cfg.flash120_mode : 0u;
+                st->flash120_mode    = (cfg.flash120_mode <= 3u) ? cfg.flash120_mode : 0u;
                 st->ttl_compat       = cfg.ttl_compat ? 1u : 0u;
                 st->fn2_preview      = cfg.fn2_preview ? 1u : 0u;
                 st->menu_bg          = cfg.menu_bg ? 1u : 0u;
@@ -1234,9 +1269,9 @@ static int cc_sd_load(volatile CcState *st) {
                 st->hevc_bitrate     = (cfg.hevc_bitrate <= 2u) ? cfg.hevc_bitrate : 0u;
                 st->hhrs_enable      = cfg.hhrs_enable ? 1u : 0u;
                 st->lvcnd_stops      = (cfg.lvcnd_stops <= 4u) ? cfg.lvcnd_stops : 0u;
-                st->timelaps_ae      = cfg.timelaps_ae ? 1u : 0u;
+                st->timelaps_ae      = (cfg.timelaps_ae <= 2u) ? cfg.timelaps_ae : 0u;
                 st->dualiso_mode     = (cfg.dualiso_mode <= 2u) ? cfg.dualiso_mode : 0u;
-                st->cn_lang_mode     = (cfg.cn_lang_mode <= 4u) ? cfg.cn_lang_mode : 0u;
+                st->cn_lang_mode     = (cfg.cn_lang_mode < 28u) ? cfg.cn_lang_mode : 0u;
                 st->af_boost_enable  = cfg.af_boost_enable ? 1u : 0u;
                 st->lidareye_enable  = cfg.lidareye_enable ? 1u : 0u;
                 st->lut_strength_idx = (cfg.lut_strength_idx <= 4u) ? cfg.lut_strength_idx : 0u;
@@ -1254,6 +1289,7 @@ static int cc_sd_load(volatile CcState *st) {
                 st->hires_ch1_lock   = cfg.hires_ch1_lock ? 1u : 0u;
                 st->lut_style_bind   = (cfg.lut_style_bind <= 2u) ? cfg.lut_style_bind : 0u;
                 for (uint32_t k = 0; k < 8u; ++k) st->style_lut_map[k] = cfg.style_lut_map[k];
+                st->wfm_opacity_idx  = (cfg.wfm_opacity_idx <= 2u) ? cfg.wfm_opacity_idx : 0u;
             } else {
                 st->video_unlock_v2  = st->video_unlock ? 1u : 0u;
                 st->hires_ch1_lock   = 1u;
@@ -1381,6 +1417,7 @@ static int cc_sd_save(volatile CcState *st) {
     cfg.hires_ch1_lock   = st->hires_ch1_lock;
     cfg.lut_style_bind   = st->lut_style_bind;
     for (uint32_t k = 0; k < 8u; ++k) cfg.style_lut_map[k] = st->style_lut_map[k];
+    cfg.wfm_opacity_idx  = st->wfm_opacity_idx;
     cfg.checksum = cc_cfg_checksum(&cfg);
 
     for (uint32_t i = 0; i < 2u; ++i) {
@@ -1474,6 +1511,7 @@ static void cc_reset_all_factory(volatile CcState *st) {
     st->wifi_uhs2_keep   = 0u;
     st->hires_ch1_lock   = 0u;
     st->lut_style_bind   = 0u;
+    st->wfm_opacity_idx  = 0u;
     mod_dualiso_set(0);
     cc_apply_all_modules(st);
     st->toast_code = 2u;
@@ -1536,8 +1574,8 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
         }
         break;
     case 9:
-        st->timelaps_ae = st->timelaps_ae ? 0u : 1u;
-        if (!mod_timelaps_set(st->timelaps_ae ? 1 : 0)) {
+        st->timelaps_ae = cc_wrap_enum(st->timelaps_ae, dir, 3);
+        if (!mod_timelaps_set(st->timelaps_ae)) {
             st->timelaps_ae = 0u;
             st->v2_err_flags |= 0x08u;
         }
@@ -1547,16 +1585,8 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
         mod_dualiso_set(st->dualiso_mode);
         break;
     case 11:
-        st->cn_lang_mode = cc_wrap_enum(st->cn_lang_mode, dir, 5);
+        st->cn_lang_mode = cc_wrap_enum(st->cn_lang_mode, dir, is_set ? 28 : 5);
         mod_cn_lang_set(st->cn_lang_mode);
-        break;
-    case 12:
-        st->af_boost_enable = st->af_boost_enable ? 0u : 1u;
-        mod_af_boost_set(st->af_boost_enable ? 1 : 0);
-        break;
-    case 13:
-        st->lidareye_enable = st->lidareye_enable ? 0u : 1u;
-        mod_lidareye_set(st->lidareye_enable ? 1 : 0);
         break;
 
     /* ---- Page 2: LUT与胶片 (14..20) ---- */
@@ -1611,7 +1641,7 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
         }
         break;
     case 22:
-        st->flash120_mode = cc_wrap_enum(st->flash120_mode, dir, 3);
+        st->flash120_mode = cc_wrap_enum(st->flash120_mode, dir, 4);
         if (!mod_flash120_set(st->flash120_mode)) {
             st->flash120_mode = 0u;
             st->mod_err_flags |= 0x10u;
@@ -1658,7 +1688,12 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
         mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
         break;
     case 29:
-        st->wfm_pos_sz = cc_wrap_enum(st->wfm_pos_sz, dir, 5);
+        if (is_set) {
+            st->wfm_opacity_idx = cc_wrap_enum(st->wfm_opacity_idx, dir, 3);
+            mod_wfm_set_opacity((st->wfm_opacity_idx == 1u) ? 100u : (st->wfm_opacity_idx == 2u) ? 50u : 75u);
+        } else {
+            st->wfm_pos_sz = cc_wrap_enum(st->wfm_pos_sz, dir, 5);
+        }
         mod_wfm_set(st->wfm_mode, st->wfm_pos_sz);
         break;
     case 30:
@@ -1678,12 +1713,8 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
             st->v2_err_flags |= 0x20u;
         }
         break;
-    case 34:
-        st->wifi_uhs2_keep = st->wifi_uhs2_keep ? 0u : 1u;
-        mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0);
-        break;
 
-    /* ---- Page 5: 系统与诊断 (35..41) ---- */
+    /* ---- Page 5: 系统与设置 (35..40) ---- */
     case 35:
         st->theme = cc_wrap_enum(st->theme, dir, 3);
         break;
@@ -1709,9 +1740,30 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
         if (!is_set) return;
         cc_reset_all_factory(st);
         return;
-    case 41:
-        /* Read-only diagnostic summary row */
-        return;
+
+    /* ---- Page 6: 实验性功能 · 谨慎启用 (42..45) ---- */
+    case 42:
+        st->af_boost_enable = st->af_boost_enable ? 0u : 1u;
+        mod_af_boost_set(st->af_boost_enable ? 1 : 0);
+        break;
+    case 43:
+        st->lidareye_enable = st->lidareye_enable ? 0u : 1u;
+        mod_lidareye_set(st->lidareye_enable ? 1 : 0);
+        break;
+    case 44:
+        st->wifi_uhs2_keep = st->wifi_uhs2_keep ? 0u : 1u;
+        mod_sd_fix_set(st->sd_fix_mode, st->wifi_uhs2_keep ? 1 : 0);
+        break;
+    case 45:
+        if (!is_set) return;
+        st->af_boost_enable = 0u;
+        st->lidareye_enable = 0u;
+        st->wifi_uhs2_keep  = 0u;
+        mod_af_boost_set(0);
+        mod_lidareye_set(0);
+        mod_sd_fix_set(st->sd_fix_mode, 0);
+        st->toast_code = 3u;
+        break;
     default:
         break;
     }
@@ -1829,10 +1881,10 @@ void cc_key_hook(uint32_t *ev) {
             }
         } else {
             if (key == KEY_UP) {
-                st->cursor = (st->cursor == 0u) ? (CC_ITEM_COUNT - 1u) : (st->cursor - 1u);
+                st->cursor = cc_cursor_prev(st->cursor);
                 st->page = st->cursor / CC_PAGE_ITEMS;
             } else if (key == KEY_DOWN) {
-                st->cursor = (st->cursor + 1u >= CC_ITEM_COUNT) ? 0u : (st->cursor + 1u);
+                st->cursor = cc_cursor_next(st->cursor);
                 st->page = st->cursor / CC_PAGE_ITEMS;
             } else if (key == KEY_LEFT) {
                 cc_adjust_item(st, -1, 0);
@@ -1907,6 +1959,217 @@ int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
 
     uint32_t ev[2] = { key, 1u };
     cc_key_hook(ev); /* Shared panel actions, with explicitly translated semantics. */
+    return 1;
+}
+
+#define CC_MAX_TOUCH_REGIONS 64u
+#define CC_REAR_TOUCH_W      640u
+#define CC_REAR_TOUCH_H      480u
+#define CC_TOUCH_DOWN        1u
+#define CC_TOUCH_UP          2u
+#define CC_TOUCH_MOVE        3u
+
+enum {
+    CC_TOUCH_NONE = 0u,
+    CC_TOUCH_TAB,
+    CC_TOUCH_ROW,
+    CC_TOUCH_MINUS,
+    CC_TOUCH_PLUS,
+    CC_TOUCH_PAGE_PREV,
+    CC_TOUCH_PAGE_NEXT,
+    CC_TOUCH_CLOSE,
+    CC_TOUCH_LUT_PREV,
+    CC_TOUCH_LUT_NEXT,
+    CC_TOUCH_LUT_STR,
+    CC_TOUCH_LUT_CLOSE,
+    CC_TOUCH_DIALOG_OK,
+    CC_TOUCH_DIALOG_CANCEL
+};
+
+typedef struct {
+    int16_t  x, y, w, h;
+    uint16_t kind;
+    uint16_t arg;
+} CcTouchRegion;
+
+static CcTouchRegion cc_touch_regions[CC_MAX_TOUCH_REGIONS];
+static volatile uint32_t cc_touch_count = 0u;
+static volatile uint32_t cc_touch_view_w = 0u;
+static volatile uint32_t cc_touch_view_h = 0u;
+static volatile uint32_t cc_touch_busy = 0u;
+static uint8_t cc_touch_suppressed = 0u;
+static uint8_t cc_confirm_reset = 0u;
+static uint16_t cc_touch_down_kind = CC_TOUCH_NONE;
+static uint16_t cc_touch_down_arg = 0u;
+
+static void cc_touch_begin_frame(int32_t surf_w, int32_t surf_h) {
+    if (__sync_lock_test_and_set(&cc_touch_busy, 1u) != 0u)
+        return;
+    cc_touch_count = 0u;
+    cc_touch_view_w = (uint32_t)surf_w;
+    cc_touch_view_h = (uint32_t)surf_h;
+    __sync_lock_release(&cc_touch_busy);
+}
+
+static void cc_touch_add(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t kind, uint16_t arg) {
+    if (w <= 0 || h <= 0)
+        return;
+    if (__sync_lock_test_and_set(&cc_touch_busy, 1u) != 0u)
+        return;
+    if (cc_touch_count < CC_MAX_TOUCH_REGIONS) {
+        CcTouchRegion *r = &cc_touch_regions[cc_touch_count++];
+        r->x = (int16_t)x;
+        r->y = (int16_t)y;
+        r->w = (int16_t)w;
+        r->h = (int16_t)h;
+        r->kind = kind;
+        r->arg = arg;
+    }
+    __sync_lock_release(&cc_touch_busy);
+}
+
+static int cc_touch_hit_test(uint32_t rx, uint32_t ry, uint16_t *out_kind, uint16_t *out_arg) {
+    *out_kind = CC_TOUCH_NONE;
+    *out_arg = 0u;
+    if (rx >= CC_REAR_TOUCH_W || ry >= CC_REAR_TOUCH_H)
+        return 0;
+    if (__sync_lock_test_and_set(&cc_touch_busy, 1u) != 0u)
+        return 0;
+    uint32_t vw = cc_touch_view_w ? cc_touch_view_w : 960u;
+    uint32_t vh = cc_touch_view_h ? cc_touch_view_h : 640u;
+    int32_t px = (int32_t)((rx * vw) / CC_REAR_TOUCH_W);
+    int32_t py = (int32_t)((ry * vh) / CC_REAR_TOUCH_H);
+    int found = 0;
+    for (uint32_t i = cc_touch_count; i > 0u; --i) {
+        const CcTouchRegion *r = &cc_touch_regions[i - 1u];
+        if (px >= r->x && py >= r->y && px < r->x + r->w && py < r->y + r->h) {
+            *out_kind = r->kind;
+            *out_arg = r->arg;
+            found = 1;
+            break;
+        }
+    }
+    __sync_lock_release(&cc_touch_busy);
+    return found;
+}
+
+int cc_rear_touch_hook(uint16_t *packet) {
+    if (!packet)
+        return 0;
+    volatile CcState *st = cc_get_state();
+    uint32_t event = packet[4];
+    int overlay = (st->visible != CC_VIS_OFF);
+    int suppress = overlay || (event != CC_TOUCH_DOWN && cc_touch_suppressed);
+    cc_touch_suppressed = (uint8_t)(suppress && event != CC_TOUCH_UP);
+    if (!suppress)
+        return 0;
+
+    /* EVF eye sensor / LVF / non-960x640 HDMI nose guard */
+    if (*(const volatile uint32_t *)(uintptr_t)0x0B14BFC0u != 0u ||
+        (cc_touch_view_h != 0u && (cc_touch_view_w != 960u || cc_touch_view_h != 640u))) {
+        cc_touch_down_kind = CC_TOUCH_NONE;
+        return 1;
+    }
+    if (!overlay) {
+        cc_touch_down_kind = CC_TOUCH_NONE;
+        return 1;
+    }
+
+    uint16_t hit_kind = CC_TOUCH_NONE, hit_arg = 0u;
+    cc_touch_hit_test(packet[0], packet[1], &hit_kind, &hit_arg);
+
+    commit_ui_fn p_commit = (commit_ui_fn)(uintptr_t)FN_COMMIT_UI;
+    int dirty = 0;
+
+    if (event == CC_TOUCH_DOWN) {
+        cc_touch_down_kind = hit_kind;
+        cc_touch_down_arg = hit_arg;
+        if (hit_kind == CC_TOUCH_ROW && st->visible == CC_VIS_PANEL &&
+            st->page < CC_PAGE_COUNT && hit_arg < CC_PAGE_COUNTS[st->page]) {
+            uint32_t idx = (uint32_t)st->page * CC_PAGE_ITEMS + hit_arg;
+            if (idx < CC_ITEM_COUNT && st->cursor != idx) {
+                st->cursor = (uint8_t)idx;
+                dirty = 1;
+            }
+        }
+    } else if (event == CC_TOUCH_MOVE) {
+        if (cc_touch_down_kind == CC_TOUCH_ROW && hit_kind == CC_TOUCH_ROW &&
+            st->visible == CC_VIS_PANEL && st->page < CC_PAGE_COUNT &&
+            hit_arg < CC_PAGE_COUNTS[st->page]) {
+            uint32_t idx = (uint32_t)st->page * CC_PAGE_ITEMS + hit_arg;
+            if (idx < CC_ITEM_COUNT && st->cursor != idx) {
+                st->cursor = (uint8_t)idx;
+                dirty = 1;
+            }
+        }
+    } else if (event == CC_TOUCH_UP) {
+        uint16_t dk = cc_touch_down_kind;
+        uint16_t da = cc_touch_down_arg;
+        cc_touch_down_kind = CC_TOUCH_NONE;
+        cc_touch_down_arg = 0u;
+        if (dk != CC_TOUCH_NONE && hit_kind == dk) {
+            if (hit_kind == CC_TOUCH_DIALOG_OK) {
+                cc_confirm_reset = 0u;
+                cc_reset_all_factory(st);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_DIALOG_CANCEL) {
+                cc_confirm_reset = 0u;
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_TAB) {
+                cc_confirm_reset = 0u;
+                uint32_t pg = (uint32_t)hit_arg % CC_PAGE_COUNT;
+                st->page = (uint8_t)pg;
+                st->cursor = (uint8_t)(pg * CC_PAGE_ITEMS);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_ROW && st->visible == CC_VIS_PANEL &&
+                       st->page < CC_PAGE_COUNT && hit_arg < CC_PAGE_COUNTS[st->page]) {
+                uint32_t idx = (uint32_t)st->page * CC_PAGE_ITEMS + hit_arg;
+                if (idx == 40u) {
+                    cc_confirm_reset = 1u;
+                    dirty = 1;
+                } else if (idx < CC_ITEM_COUNT) {
+                    st->cursor = (uint8_t)idx;
+                    cc_adjust_item(st, +1, 1);
+                    dirty = 1;
+                }
+            } else if ((hit_kind == CC_TOUCH_MINUS || hit_kind == CC_TOUCH_PLUS) &&
+                       hit_arg == da && hit_arg < CC_ITEM_COUNT &&
+                       (hit_arg % CC_PAGE_ITEMS) < CC_PAGE_COUNTS[hit_arg / CC_PAGE_ITEMS]) {
+                st->cursor = (uint8_t)hit_arg;
+                st->page = (uint8_t)(hit_arg / CC_PAGE_ITEMS);
+                cc_adjust_item(st, (hit_kind == CC_TOUCH_MINUS) ? -1 : +1, 0);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_PAGE_PREV) {
+                uint32_t pg = (st->page == 0u) ? (CC_PAGE_COUNT - 1u) : (st->page - 1u);
+                st->page = (uint8_t)pg;
+                st->cursor = (uint8_t)(pg * CC_PAGE_ITEMS);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_PAGE_NEXT) {
+                uint32_t pg = (st->page + 1u) % CC_PAGE_COUNT;
+                st->page = (uint8_t)pg;
+                st->cursor = (uint8_t)(pg * CC_PAGE_ITEMS);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_CLOSE || hit_kind == CC_TOUCH_LUT_CLOSE) {
+                cc_confirm_reset = 0u;
+                st->visible = CC_VIS_OFF;
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_LUT_PREV) {
+                cc_step_lut(st, -1);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_LUT_NEXT) {
+                cc_step_lut(st, +1);
+                dirty = 1;
+            } else if (hit_kind == CC_TOUCH_LUT_STR) {
+                st->lut_strength_idx = (uint8_t)((st->lut_strength_idx + 1u) % 5u);
+                dirty = 1;
+            }
+        }
+    }
+
+    if (dirty) {
+        cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
+        p_commit();
+    }
     return 1;
 }
 #endif
@@ -2008,137 +2271,177 @@ static void cc_append_u(char *dst, uint32_t *pos, uint32_t v) {
 
 static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf_h) {
     const uint32_t *accent = COL_ACCENT[st->theme < 3u ? st->theme : 0u];
-
-    int32_t pw = (surf_w >= 900) ? 876 : (surf_w - 32);
-    int32_t ph = (surf_h >= 580) ? 568 : (surf_h - 32);
-    int32_t px = (surf_w - pw) / 2;
-    int32_t py = (surf_h - ph) / 2;
-
     uint32_t page = (st->cursor / CC_PAGE_ITEMS) % CC_PAGE_COUNT;
     st->page = (uint8_t)page;
 
-    cc_rect(surf_h, px - 2, py - 2, pw + 4, ph + 4, COL_BORDER);
-    cc_rect(surf_h, px, py, pw, ph, COL_BG);
+    /* Full-screen pure-black Panasonic Lumix S5/S5D menu canvas (#000000) */
+    cc_rect(surf_h, 0, 0, surf_w, surf_h, COL_BG);
 
-    /* Top Header */
-    cc_text(surf_h, px + 18, py + 12, 1, "S5 全能控制中心 V2.9", accent);
+    /* Top Header Bar (y=0..50, #0A0A0C + #3C3C3C divider) */
+    cc_rect(surf_h, 0, 0, surf_w, 50, COL_HEADER);
+    cc_rect(surf_h, 0, 50, surf_w, 1, COL_BORDER);
+    cc_rect(surf_h, 14, 12, 6, 26, accent);
+    cc_text(surf_h, 28, 13, 1, "控制中心", COL_WHITE);
 
-    const char *sd_str = "[无SD卡]";
+    static const char *const PAGE_TITLES[CC_PAGE_COUNT] = {
+        "视频画质", "拍照与计算", "LUT 与胶片", "闪光与音效", "监看与硬件", "系统与设置", "实验性功能 · 谨慎启用"
+    };
+    cc_text(surf_h, 128, 13, 1, PAGE_TITLES[page], (page == 6u) ? COL_AMBER : accent);
+
+    const char *sd_str = "[无SD]";
     const uint32_t *sd_bg = COL_PILL_OFF;
     const uint32_t *sd_fg = COL_WHITE;
-    int32_t sd_w = 114;
+    int32_t sd_w = 88;
     if (st->sd_status == SD_STAT_SAVED) {
-        sd_str = "[已保存]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 114;
+        sd_str = "[已保存]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 104;
     } else if (st->sd_status == SD_STAT_LOADED) {
-        sd_str = "[已加载]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 114;
+        sd_str = "[已加载]"; sd_bg = COL_GREEN; sd_fg = COL_DARK_TXT; sd_w = 104;
     } else if (st->sd_status == SD_STAT_DIRTY) {
-        sd_str = "[未保存]"; sd_bg = COL_AMBER; sd_fg = COL_DARK_TXT; sd_w = 114;
+        sd_str = "[未保存]"; sd_bg = COL_AMBER; sd_fg = COL_DARK_TXT; sd_w = 104;
     } else if (st->sd_status == SD_STAT_SAVE_FAILED) {
-        sd_str = "[保存失败]"; sd_bg = COL_RED; sd_w = 138;
+        sd_str = "[保存失败]"; sd_bg = COL_RED; sd_w = 124;
     }
-    cc_rect(surf_h, px + 340, py + 10, sd_w, 26, sd_bg);
-    cc_text(surf_h, px + 350, py + 12, 1, sd_str, sd_fg);
+    int32_t stat_x = surf_w - 418;
+    cc_rect(surf_h, stat_x, 11, sd_w, 28, sd_bg);
+    cc_text(surf_h, stat_x + 8, 13, 1, sd_str, sd_fg);
 
     char num_buf[16];
     cc_fmt_uint(num_buf, st->sd_lut_count);
-    cc_text(surf_h, px + 498, py + 12, 1, "LUT:", COL_MUTED);
-    cc_text(surf_h, px + 552, py + 12, 1, num_buf, accent);
-    cc_text(surf_h, px + 592, py + 12, 1, "个", COL_MUTED);
+    cc_text(surf_h, surf_w - 282, 13, 1, "LUT:", COL_MUTED);
+    cc_text(surf_h, surf_w - 234, 13, 1, num_buf, accent);
 
     uint32_t active_hk = mod_hook_active_count();
     st->active_hooks_cnt = (uint16_t)active_hk;
     cc_fmt_uint(num_buf, active_hk);
-    cc_text(surf_h, px + 634, py + 12, 1, "补丁:", COL_MUTED);
-    cc_text(surf_h, px + 706, py + 12, 1, num_buf, accent);
+    cc_text(surf_h, surf_w - 196, 13, 1, "H:", COL_MUTED);
+    cc_text(surf_h, surf_w - 170, 13, 1, num_buf, accent);
 
-    char pg_str[8] = { '[', (char)('1' + page), '/', '6', ']', '\0' };
-    cc_text(surf_h, px + pw - 82, py + 12, 1, pg_str, COL_WHITE);
+    char pg_str[8] = { (char)('1' + page), '/', (char)('0' + CC_PAGE_COUNT), '\0' };
+    cc_text(surf_h, surf_w - 122, 13, 1, pg_str, COL_MUTED);
 
-    /* Horizontal 6-Page Category Tabs */
+    /* Top-right Touch Close Pill [ X ] */
+    cc_rect(surf_h, surf_w - 72, 9, 58, 32, COL_PILL_OFF);
+    cc_rect(surf_h, surf_w - 72, 9, 58, 1, COL_BORDER);
+    cc_text(surf_h, surf_w - 50, 13, 1, "X", COL_WHITE);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(surf_w - 82, 0, 82, 50, CC_TOUCH_CLOSE, 0u);
+#endif
+
+    /* Left Category Rail (x=0..176, y=51..584) */
+    int32_t rail_w = 176;
+    cc_rect(surf_h, 0, 51, rail_w, surf_h - 105, COL_RAIL);
+    cc_rect(surf_h, rail_w, 51, 1, surf_h - 105, COL_BORDER);
+
     static const char *const TAB_NAMES[CC_PAGE_COUNT] = {
-        "1 视频", "2 拍照", "3 LUT", "4 闪光", "5 监看", "6 系统"
+        "1 视频", "2 拍照", "3 LUT", "4 闪光", "5 监看", "6 系统", "7 实验"
     };
-    int32_t tab_x0 = px + 14;
-    int32_t tab_y  = py + 44;
-    int32_t tab_w  = (pw - 28 - 5 * 6) / 6;
-    int32_t tab_h  = 34;
+    int32_t tab_y0  = 56;
+    int32_t tab_h   = 58;
+    int32_t tab_gap = 64;
     for (uint32_t t = 0u; t < CC_PAGE_COUNT; ++t) {
-        int32_t tx = tab_x0 + (int32_t)t * (tab_w + 6);
+        int32_t ty = tab_y0 + (int32_t)t * tab_gap;
         int is_cur = (t == page);
-        cc_rect(surf_h, tx, tab_y, tab_w, tab_h, is_cur ? COL_ROW_SEL : COL_ROW_ALT);
-        if (is_cur)
-            cc_rect(surf_h, tx, tab_y + tab_h - 4, tab_w, 4, accent);
-        cc_text(surf_h, tx + 14, tab_y + 5, 1, TAB_NAMES[t], is_cur ? COL_WHITE : COL_MUTED);
+        const uint32_t *tab_acc = (t == 6u) ? COL_AMBER : accent;
+        cc_rect(surf_h, 6, ty, rail_w - 12, tab_h, is_cur ? COL_PILL_OFF : COL_RAIL);
+        if (is_cur) {
+            cc_rect(surf_h, 6, ty, 6, tab_h, tab_acc);
+            cc_rect(surf_h, 6, ty + tab_h - 1, rail_w - 12, 1, COL_BORDER);
+        }
+        cc_text(surf_h, 22, ty + 16, 1, TAB_NAMES[t], is_cur ? tab_acc : (t == 6u ? COL_AMBER : COL_MUTED));
+#ifdef S5_MOD_BUILD
+        cc_touch_add(0, ty, rail_w, tab_h, CC_TOUCH_TAB, (uint16_t)t);
+#endif
     }
+
+    /* Left Rail Bottom Touch Paging Arrows (< / >) */
+    cc_rect(surf_h, 8, 512, 76, 56, COL_ROW_ALT);
+    cc_rect(surf_h, 8, 512, 76, 1, COL_BORDER);
+    cc_text(surf_h, 38, 528, 1, "<", COL_WHITE);
+    cc_rect(surf_h, 92, 512, 76, 56, COL_ROW_ALT);
+    cc_rect(surf_h, 92, 512, 76, 1, COL_BORDER);
+    cc_text(surf_h, 122, 528, 1, ">", COL_WHITE);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(4, 510, 82, 60, CC_TOUCH_PAGE_PREV, 0u);
+    cc_touch_add(90, 510, 82, 60, CC_TOUCH_PAGE_NEXT, 0u);
+#endif
 
     static const char *const BUILTIN_LABELS[5] = {
         "关闭 (纯V-Log)", "机内 1 (LUT1)", "机内 2 (LUT2)", "机内 3 (LUT3)", "机内 4 (LUT4)"
     };
     static const char *const VID_V2_LABELS[3]  = { "原厂模式", "稳定4档(6K)", "全量电影(True24p)" };
     static const char *const SCOPE_LABELS[3]   = { "关闭", "24p/25p 宽银幕", "含高帧 48/50/60p" };
-    static const char *const BITRATE_LABELS[3] = { "原厂 200M", "250 Mbps", "265 Mbps(91M锁)" };
+    static const char *const BITRATE_LABELS[3] = { "原厂 200M", "250 Mbps", "265 Mbps (高码率)" };
     static const char *const HDMI_LABELS[3]    = { "原厂限制", "不断流+无限时", "1080p不断流" };
     static const char *const LVND_LABELS[5]    = { "关闭", "ND2 (-1EV)", "ND4 (-2EV)", "ND8 (-3EV)", "ND16 (-4EV)" };
     static const char *const DISO_LABELS[3]    = { "自动切换", "锁定低增益(LCG)", "锁定高增益(HCG)" };
     static const char *const LANG_LABELS[5]    = { "原厂设置", "简体中文", "繁體中文", "日本語", "English" };
+    static const char *const TL_LABELS[3]      = { "关闭", "快门优先 (最长30s)", "ISO 优先" };
     static const char *const BIND_LABELS[3]    = { "跟随全局", "仅V-Log/HLG", "按格调独立绑定" };
     static const char *const STR_LABELS[5]     = { "100% 全强度", "75% 融合", "50% 柔和", "25% 轻度", "0% 旁通" };
     static const char *const HK_LABELS[4]      = { "关闭 (原厂)", "Fn: 实时选LUT", "Fn: 打开面板", "Q键滤镜接管" };
     static const char *const FMT_LABELS[4]     = { "关闭", "HSP转HIF", "S5改S5M2", "实况照片 3s" };
-    static const char *const DECO_LABELS[3]    = { "关闭", "Spektr [Beta]", "日期画框水印" };
-    static const char *const TTL_LABELS[4]     = { "原厂关闭", "自适应 v4.5", "稳妥单闪", "双闪提速" };
-    static const char *const F120_LABELS[3]    = { "关闭 (60p)", "EVF 120fps", "DFD 120fps" };
+    static const char *const DECO_LABELS[3]    = { "关闭", "胶片互斥模式", "日期画框水印" };
+    static const char *const TTL_LABELS[4]     = { "原厂关闭", "自适应闪光", "稳妥单闪", "双闪提速" };
+    static const char *const F120_LABELS[4]    = { "关闭 (60p)", "EVF 120fps", "DFD 120fps", "仅对焦 120fps" };
     static const char *const SND_LABELS[3]     = { "原厂提示音", "静音对焦音", "SD自定义音效" };
     static const char *const WFM_LABELS[3]     = { "关闭", "硬件波形图 WFM", "矢量示波器 VSC" };
     static const char *const WPOS_LABELS[5]    = { "右下 / 中", "左下 / 中", "右上 / 中", "左上 / 中", "右下 / 大图" };
     static const char *const CHUD_LABELS[4]    = { "关闭", "红框 + 引导线", "顶部 NTC 温度", "底部 NTC 温度" };
     static const char *const ASP_LABELS[6]     = { "无", "2.39:1 宽幕", "9:16 竖屏", "双框线", "16:9", "4:5" };
-    static const char *const SDFIX_LABELS[4]   = { "关闭 (200mA)", "400mA 安全提速", "600mA 高速", "800mA 极限" };
-    static const char *const THEME_LABELS[3]   = { "青蓝", "琥珀", "翠绿" };
+    static const char *const SDFIX_LABELS[4]   = { "关闭 (原厂)", "标准提速 (400mA)", "高速防卡 (600mA)", "极限防卡 (800mA)" };
+    static const char *const THEME_LABELS[3]   = { "原厂琥珀", "机内青蓝", "幽谷翠绿" };
 
     static const char *const ROW_NAMES[CC_ITEM_COUNT] = {
-        /* P0 视频 */
+        /* P0 视频 (7) */
         "视频格式解锁", "宽银幕画幅比", "ALL-I 帧内编码", "S&Q 10-bit 1080",
         "HEVC 高码率", "HDMI 与录制时长", "Cinema Mode 零处理",
-        /* P1 拍照 */
+        /* P1 拍照 (5) */
         "手持高像素 96MP", "实时电子减光 ND", "延时摄影 AE 优先", "双原生 ISO 锁定",
-        "机身语言包切换", "AI 对焦追焦增强", "LiDAR 跟焦开关",
-        /* P2 LUT */
+        "机身语言包切换", "", "",
+        /* P2 LUT (7) */
         "实时 LUT 槽位", "按格调绑定 LUT", "LUT 混合强度", "LUT 快捷键映射",
-        "流式改写 (FMTFAC)", "胶片光谱与水印", "全局照片格调通用",
-        /* P3 闪光 */
-        "TTL 闪光降延迟", "插灯自动 120fps", "M 档连拍修复", "副厂旧灯兼容",
+        "机内格式工厂", "胶片与日期水印", "全局照片格调通用",
+        /* P3 闪光 (7) */
+        "TTL 闪光降延迟", "插灯自动 120fps", "M 档连拍提速", "副厂旧灯兼容",
         "Fn2 闪光实时预览", "相机提示音与音效", "自定义菜单背景",
-        /* P4 监看 */
+        /* P4 监看 (6) */
         "硬件波形图 / 矢量", "波形位置与尺寸", "电影监看 HUD", "安全框比例引导",
-        "关机合幕保护", "SD 卡功耗盲探修", "Wi-Fi 保持 UHS-II",
-        /* P5 系统 */
-        "控制中心配色主题", "回放双 LUT 修复", "96MP/CH1 锁帧修", "重扫 SD 卡与配置",
-        "保存 v5 配置退出", "恢复原厂全撤回", "系统运行状态诊断"
+        "关机合幕保护", "SD/相册卡顿修复", "",
+        /* P5 系统 (6) */
+        "控制中心配色主题", "回放双 LUT 修复", "96MP 防掉帧保护", "重扫 SD 卡与配置",
+        "保存配置并退出", "恢复原厂全撤回", "",
+        /* P6 实验性功能 (4, 底部留白+免责声明) */
+        "AI 对焦追焦增强", "LiDAR 跟焦开关", "Wi-Fi 保持 UHS-II", "一键关闭全部实验项",
+        "", "", ""
     };
 
-    int32_t row_x = px + 14;
-    int32_t row_w = pw - 28;
-    int32_t row_y0 = py + 86;
-    int32_t row_h = 52;
-    int32_t row_gap = 57;
+    /* Right Main List Area (x=184..surf_w-22, y=56..570) */
+    int32_t row_x = rail_w + 8;
+    int32_t row_w = surf_w - rail_w - 28;
+    int32_t row_y0 = 56;
+    int32_t row_h = 68;
+    int32_t row_gap = 74;
 
     char dyn_label[40];
     uint32_t start_idx = page * CC_PAGE_ITEMS;
-    for (uint32_t row = 0; row < CC_PAGE_ITEMS; ++row) {
+    uint32_t page_n = CC_PAGE_COUNTS[page];
+    for (uint32_t row = 0; row < page_n; ++row) {
         uint32_t i = start_idx + row;
         int32_t ry = row_y0 + (int32_t)row * row_gap;
         int selected = (st->cursor == i);
-        cc_rect(surf_h, row_x, ry, row_w, row_h, selected ? COL_ROW_SEL : COL_ROW_ALT);
-        if (selected)
-            cc_rect(surf_h, row_x, ry, 6, row_h, accent);
+        const uint32_t *row_bg = selected ? accent : ((row & 1u) ? COL_ROW_ALT : COL_ROW_EVEN);
+        cc_rect(surf_h, row_x, ry, row_w, row_h, row_bg);
+        if (!selected)
+            cc_rect(surf_h, row_x, ry + row_h - 1, row_w, 1, COL_BORDER);
 
-        cc_text(surf_h, row_x + 18, ry + 15, 1, ROW_NAMES[i], selected ? COL_WHITE : COL_MUTED);
+        cc_text(surf_h, row_x + 16, ry + 20, 1, ROW_NAMES[i], selected ? COL_DARK_TXT : COL_WHITE);
+#ifdef S5_MOD_BUILD
+        cc_touch_add(row_x, ry, row_w, row_h, CC_TOUCH_ROW, (uint16_t)row);
+#endif
 
         const char *val_str = "";
         const uint32_t *pill_col = COL_PILL_OFF;
         const uint32_t *txt_col = COL_WHITE;
-        int32_t pill_w = 340;
 
         switch (i) {
         case 0:
@@ -2157,7 +2460,7 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             txt_col = st->alli_enable ? COL_DARK_TXT : COL_WHITE;
             break;
         case 3:
-            val_str = st->sq_10bit_enable ? "开启 (0x0026 S&Q)" : "关闭";
+            val_str = st->sq_10bit_enable ? "开启 (10-bit S&Q)" : "关闭";
             pill_col = st->sq_10bit_enable ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->sq_10bit_enable ? COL_DARK_TXT : COL_WHITE;
             break;
@@ -2178,7 +2481,7 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             break;
 
         case 7:
-            val_str = st->hhrs_enable ? "开启 (0x501 8帧 60s)" : "关闭";
+            val_str = st->hhrs_enable ? "开启 (8帧防抖 60s)" : "关闭";
             pill_col = st->hhrs_enable ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->hhrs_enable ? COL_DARK_TXT : COL_WHITE;
             break;
@@ -2188,7 +2491,7 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             txt_col = st->lvcnd_stops ? COL_DARK_TXT : COL_WHITE;
             break;
         case 9:
-            val_str = st->timelaps_ae ? "开启 (最长 30s)" : "关闭";
+            val_str = TL_LABELS[st->timelaps_ae < 3u ? st->timelaps_ae : 0u];
             pill_col = st->timelaps_ae ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->timelaps_ae ? COL_DARK_TXT : COL_WHITE;
             break;
@@ -2198,19 +2501,17 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             txt_col = st->dualiso_mode ? COL_DARK_TXT : COL_WHITE;
             break;
         case 11:
-            val_str = LANG_LABELS[st->cn_lang_mode < 5u ? st->cn_lang_mode : 0u];
+            if (st->cn_lang_mode < 5u) {
+                val_str = LANG_LABELS[st->cn_lang_mode];
+            } else {
+                uint32_t pos = 0u;
+                cc_append_ascii(dyn_label, &pos, "语言 #");
+                cc_append_u(dyn_label, &pos, st->cn_lang_mode);
+                dyn_label[pos] = '\0';
+                val_str = dyn_label;
+            }
             pill_col = st->cn_lang_mode ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->cn_lang_mode ? COL_DARK_TXT : COL_WHITE;
-            break;
-        case 12:
-            val_str = st->af_boost_enable ? "开启 [实验]" : "关闭";
-            pill_col = st->af_boost_enable ? COL_AMBER : COL_PILL_OFF;
-            txt_col = st->af_boost_enable ? COL_DARK_TXT : COL_WHITE;
-            break;
-        case 13:
-            val_str = st->lidareye_enable ? "开启 [实验/未实机]" : "关闭";
-            pill_col = st->lidareye_enable ? COL_AMBER : COL_PILL_OFF;
-            txt_col = st->lidareye_enable ? COL_DARK_TXT : COL_WHITE;
             break;
 
         case 14:
@@ -2272,12 +2573,12 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             txt_col = st->ttl_mode ? COL_DARK_TXT : COL_WHITE;
             break;
         case 22:
-            val_str = F120_LABELS[st->flash120_mode < 3u ? st->flash120_mode : 0u];
+            val_str = F120_LABELS[st->flash120_mode < 4u ? st->flash120_mode : 0u];
             pill_col = st->flash120_mode ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->flash120_mode ? COL_DARK_TXT : COL_WHITE;
             break;
         case 23:
-            val_str = st->mburst_enable ? "开启 (MBURST v1.4)" : "关闭";
+            val_str = st->mburst_enable ? "开启 (全速 6.66fps)" : "关闭";
             pill_col = st->mburst_enable ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->mburst_enable ? COL_DARK_TXT : COL_WHITE;
             break;
@@ -2337,11 +2638,6 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             pill_col = st->sd_fix_mode ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->sd_fix_mode ? COL_DARK_TXT : COL_WHITE;
             break;
-        case 34:
-            val_str = st->wifi_uhs2_keep ? "开启 [实验]" : "关闭";
-            pill_col = st->wifi_uhs2_keep ? COL_AMBER : COL_PILL_OFF;
-            txt_col = st->wifi_uhs2_keep ? COL_DARK_TXT : COL_WHITE;
-            break;
 
         case 35:
             val_str = THEME_LABELS[st->theme < 3u ? st->theme : 0u];
@@ -2353,7 +2649,7 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             txt_col = st->playback_lut_fix ? COL_DARK_TXT : COL_WHITE;
             break;
         case 37:
-            val_str = st->hires_ch1_lock ? "开启 (96MP锁帧)" : "关闭";
+            val_str = st->hires_ch1_lock ? "开启 (稳态保护)" : "关闭";
             pill_col = st->hires_ch1_lock ? COL_GREEN : COL_PILL_OFF;
             txt_col = st->hires_ch1_lock ? COL_DARK_TXT : COL_WHITE;
             break;
@@ -2361,52 +2657,113 @@ static void cc_render_overlay(volatile CcState *st, int32_t surf_w, int32_t surf
             val_str = "[按SET重扫SD]"; pill_col = accent; txt_col = COL_DARK_TXT;
             break;
         case 39:
-            val_str = "[保存v5并退出]"; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
+            val_str = "[保存配置退出]"; pill_col = COL_GREEN; txt_col = COL_DARK_TXT;
             break;
         case 40:
             val_str = "[一键恢复原厂]"; pill_col = COL_RED; txt_col = COL_WHITE;
             break;
-        case 41: {
-            uint32_t p = 0u;
-            cc_append_ascii(dyn_label, &p, "H:");
-            cc_append_u(dyn_label, &p, active_hk);
-            cc_append_ascii(dyn_label, &p, " M:");
-            cc_append_u(dyn_label, &p, mod_heap_used_bytes() / 1024u);
-            cc_append_ascii(dyn_label, &p, "K SD:");
-            cc_append_u(dyn_label, &p, mod_sd_get_current_ma());
-            cc_append_ascii(dyn_label, &p, "mA");
-            dyn_label[p] = '\0';
-            val_str = dyn_label;
-            pill_col = COL_ROW_SEL; txt_col = accent;
+        case 42:
+            val_str = st->af_boost_enable ? "开启 [实验·谨慎]" : "关闭";
+            pill_col = st->af_boost_enable ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->af_boost_enable ? COL_DARK_TXT : COL_WHITE;
             break;
-        }
+        case 43:
+            val_str = st->lidareye_enable ? "开启 [实验·谨慎]" : "关闭";
+            pill_col = st->lidareye_enable ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->lidareye_enable ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 44:
+            val_str = st->wifi_uhs2_keep ? "开启 [实验·谨慎]" : "关闭";
+            pill_col = st->wifi_uhs2_keep ? COL_AMBER : COL_PILL_OFF;
+            txt_col = st->wifi_uhs2_keep ? COL_DARK_TXT : COL_WHITE;
+            break;
+        case 45:
+            val_str = "[按SET全部关闭]";
+            pill_col = COL_RED; txt_col = COL_WHITE;
+            break;
         default:
             break;
         }
 
-        int32_t pill_h = 34;
-        int32_t pill_x = row_x + row_w - pill_w - 14;
-        int32_t pill_y = ry + (row_h - pill_h) / 2;
-        cc_rect(surf_h, pill_x, pill_y, pill_w, pill_h, pill_col);
-        cc_text(surf_h, pill_x + 14, pill_y + 6, 1, val_str, txt_col);
+        int32_t row_pill_h = 40;
+        int32_t row_pill_w = 276;
+        int32_t row_pill_x = row_x + row_w - row_pill_w - 58;
+        int32_t row_pill_y = ry + (row_h - row_pill_h) / 2;
+        if (selected) {
+            /* Highlighted row gets solid Lumix dark pill + native < > steppers (48px touch) */
+            cc_rect(surf_h, row_pill_x - 46, row_pill_y, 40, row_pill_h, COL_HEADER);
+            cc_text(surf_h, row_pill_x - 32, row_pill_y + 7, 1, "<", accent);
+            cc_rect(surf_h, row_pill_x, row_pill_y, row_pill_w, row_pill_h, COL_BG);
+            cc_text(surf_h, row_pill_x + 12, row_pill_y + 7, 1, val_str, COL_WHITE);
+            cc_rect(surf_h, row_pill_x + row_pill_w + 6, row_pill_y, 40, row_pill_h, COL_HEADER);
+            cc_text(surf_h, row_pill_x + row_pill_w + 20, row_pill_y + 7, 1, ">", accent);
+#ifdef S5_MOD_BUILD
+            cc_touch_add(row_pill_x - 50, ry, 48, row_h, CC_TOUCH_MINUS, (uint16_t)i);
+            cc_touch_add(row_pill_x + row_pill_w + 2, ry, 52, row_h, CC_TOUCH_PLUS, (uint16_t)i);
+#endif
+        } else {
+            int32_t np_x = row_x + row_w - row_pill_w - 14;
+            cc_rect(surf_h, np_x, row_pill_y, row_pill_w, row_pill_h, pill_col);
+            cc_text(surf_h, np_x + 12, row_pill_y + 7, 1, val_str, txt_col);
+        }
     }
 
-    cc_rect(surf_h, px + 14, py + ph - 50, pw - 28, 2, COL_BORDER);
+    /* Non-selectable disclaimer panel in open space on Page 7 (Experimental) */
+    if (page == 6u) {
+        int32_t dy = row_y0 + (int32_t)page_n * row_gap + 14;
+        int32_t dh = 140;
+        cc_rect(surf_h, row_x, dy, row_w, dh, COL_HEADER);
+        cc_rect(surf_h, row_x, dy, row_w, 1, COL_BORDER);
+        cc_rect(surf_h, row_x, dy + dh - 1, row_w, 1, COL_BORDER);
+        cc_rect(surf_h, row_x, dy, 6, dh, COL_AMBER);
+        cc_text(surf_h, row_x + 22, dy + 28, 1, "免责声明: 本页为实验性功能，未经全量实机标定", COL_AMBER);
+        cc_text(surf_h, row_x + 22, dy + 78, 1, "默认保持关闭，启用风险自负，异常可一键关闭", COL_WHITE);
+    }
+
+    /* Proportional Panasonic Scrollbar (right edge) */
+    int32_t sb_x = surf_w - 14, sb_y = 56, sb_h = 512;
+    int32_t thumb_h = sb_h / CC_PAGE_COUNT;
+    cc_rect(surf_h, sb_x, sb_y, 6, sb_h, COL_SCROLL_TR);
+    cc_rect(surf_h, sb_x, sb_y + (int32_t)page * thumb_h, 6, thumb_h, COL_MUTED);
+
+    /* Bottom Key-Legend Bar (y=586..640) */
+    cc_rect(surf_h, 0, 586, surf_w, 54, COL_HEADER);
+    cc_rect(surf_h, 0, 586, surf_w, 1, COL_BORDER);
     if (st->toast_code == 1u) {
-        cc_text(surf_h, px + 26, py + ph - 38, 1,
-                "提示: Spektr与LUT互斥，已自动关闭LUT", COL_AMBER);
+        cc_text(surf_h, 20, 600, 1, "提示: Spektr 与 LUT 互斥，已自动关闭实时 LUT", COL_AMBER);
     } else if (st->toast_code == 2u) {
-        cc_text(surf_h, px + 26, py + ph - 38, 1,
-                "已执行全部模块原子回滚，恢复原厂状态", COL_GREEN);
+        cc_text(surf_h, 20, 600, 1, "已原子回滚全部动态 Hook，当前 100% 恢复原厂固件状态", COL_GREEN);
+    } else if (st->toast_code == 3u) {
+        cc_text(surf_h, 20, 600, 1, "已安全关闭全部实验性功能并回滚对应 Hook", COL_GREEN);
+    } else if (st->toast_code == 4u) {
+        cc_text(surf_h, 20, 600, 1, "免责声明: 实验功能按现状提供，使用风险由用户自行承担", COL_RED);
     } else if (st->cursor >= 21u && st->cursor <= 24u) {
-        cc_text(surf_h, px + 26, py + ph - 38, 1,
-                "注意: 开HSS高速同步时请切回TTL原厂关闭", COL_AMBER);
-    } else if (st->cursor == 12u || st->cursor == 13u || st->cursor == 34u) {
-        cc_text(surf_h, px + 26, py + ph - 38, 1,
-                "实验项: 仅限高级用户实机前做小范围验证", COL_AMBER);
+        cc_text(surf_h, 20, 600, 1, "注意: 开启 HSS 高速同步时请切回 TTL 原厂关闭以防过曝", COL_AMBER);
+    } else if (page == 6u) {
+        cc_text(surf_h, 20, 600, 1, "免责声明: 本页均为实验性功能，请谨慎启用，风险自负", COL_AMBER);
     } else {
-        cc_text(surf_h, px + 26, py + ph - 38, 1,
-                "上下:选行翻页  左右:切换  SET:+10/确认  回放:退出", COL_MUTED);
+        cc_text(surf_h, 20, 600, 1, "点按/按键: 选行与切换   左右<>: 调值   SET: 确认/透明度   回放: 退出", COL_MUTED);
+    }
+
+    /* Modal Confirmation Dialog (80% black scrim + centered confirmation box for Factory Reset touch) */
+    if (cc_confirm_reset) {
+        cc_rect(surf_h, 0, 0, surf_w, surf_h, COL_SCRIM);
+        int32_t dw = 500, dh = 210;
+        int32_t dx = (surf_w - dw) / 2, dy = (surf_h - dh) / 2;
+        cc_rect(surf_h, dx - 2, dy - 2, dw + 4, dh + 4, COL_BORDER);
+        cc_rect(surf_h, dx, dy, dw, dh, COL_BG);
+        cc_rect(surf_h, dx, dy, dw, 4, COL_RED);
+        cc_text(surf_h, dx + 26, dy + 22, 1, "恢复原厂确认", COL_RED);
+        cc_text(surf_h, dx + 26, dy + 66, 1, "确定要原子回滚所有补丁并恢复原厂吗?", COL_WHITE);
+        cc_rect(surf_h, dx + 44, dy + 132, 180, 52, COL_ROW_ALT);
+        cc_rect(surf_h, dx + 44, dy + 132, 180, 1, COL_BORDER);
+        cc_text(surf_h, dx + 106, dy + 146, 1, "取消", COL_WHITE);
+        cc_rect(surf_h, dx + 276, dy + 132, 180, 52, COL_RED);
+        cc_text(surf_h, dx + 322, dy + 146, 1, "确认恢复", COL_WHITE);
+#ifdef S5_MOD_BUILD
+        cc_touch_add(dx + 40, dy + 128, 188, 60, CC_TOUCH_DIALOG_CANCEL, 0u);
+        cc_touch_add(dx + 272, dy + 128, 188, 60, CC_TOUCH_DIALOG_OK, 0u);
+#endif
     }
 }
 
@@ -2420,29 +2777,27 @@ static void cc_render_hud_overlay(volatile CcState *st, int32_t surf_w, int32_t 
         mod_cinhud_sample(&rec, &mv, &main_c10, &body_c10, &rec_s);
 
         if (rec) {
-            /* 6px crimson recording perimeter */
-            cc_rect(surf_h, 0, 0, surf_w, 6, COL_RED);
-            cc_rect(surf_h, 0, surf_h - 6, surf_w, 6, COL_RED);
-            cc_rect(surf_h, 0, 0, 6, surf_h, COL_RED);
-            cc_rect(surf_h, surf_w - 6, 0, 6, surf_h, COL_RED);
+            cc_rect(surf_h, 0, 0, surf_w, 5, COL_RED);
+            cc_rect(surf_h, 0, surf_h - 5, surf_w, 5, COL_RED);
+            cc_rect(surf_h, 0, 0, 5, surf_h, COL_RED);
+            cc_rect(surf_h, surf_w - 5, 0, 5, surf_h, COL_RED);
         }
 
         if (st->cinhud_aspect == 1u || st->cinhud_aspect == 3u) {
-            /* 2.39:1 horizontal cinemascope guide bars (on 16:9 / 960x640 -> ~120px margins) */
-            cc_rect(surf_h, 30, 120, surf_w - 60, 2, COL_MUTED);
-            cc_rect(surf_h, 30, surf_h - 122, surf_w - 60, 2, COL_MUTED);
+            cc_rect(surf_h, 30, 118, surf_w - 60, 1, COL_MUTED);
+            cc_rect(surf_h, 30, surf_h - 119, surf_w - 60, 1, COL_MUTED);
         }
         if (st->cinhud_aspect == 2u || st->cinhud_aspect == 3u) {
-            /* 9:16 vertical guides */
             int32_t vw = (surf_h * 9) / 16;
             int32_t vx = (surf_w - vw) / 2;
-            cc_rect(surf_h, vx, 30, 2, surf_h - 60, COL_MUTED);
-            cc_rect(surf_h, vx + vw, 30, 2, surf_h - 60, COL_MUTED);
+            cc_rect(surf_h, vx, 30, 1, surf_h - 60, COL_MUTED);
+            cc_rect(surf_h, vx + vw, 30, 1, surf_h - 60, COL_MUTED);
         }
 
         if (st->cinhud_mode >= 2u) {
-            int32_t by = (st->cinhud_mode == 2u) ? 14 : (surf_h - 46);
-            cc_rect(surf_h, 28, by, 470, 32, COL_BG);
+            int32_t by = (st->cinhud_mode == 2u) ? 14 : (surf_h - 48);
+            cc_rect(surf_h, 24, by - 1, 476, 36, COL_BORDER);
+            cc_rect(surf_h, 25, by, 474, 34, COL_SCRIM);
             char hud[48];
             uint32_t p = 0u;
             cc_append_u(hud, &p, mv / 1000u);
@@ -2454,18 +2809,21 @@ static void cc_render_hud_overlay(volatile CcState *st, int32_t surf_w, int32_t 
             cc_append_u(hud, &p, (uint32_t)(body_c10 / 10));
             cc_append_ascii(hud, &p, rec ? "C  REC" : "C  STBY");
             hud[p] = '\0';
-            cc_text(surf_h, 40, by + 5, 1, hud, rec ? COL_RED : COL_WHITE);
+            cc_text(surf_h, 38, by + 5, 1, hud, rec ? COL_RED : COL_WHITE);
         }
     }
 
     if (st->wfm_mode > 0u) {
-        int32_t ww = (st->wfm_pos_sz == 4u) ? 320 : 240;
-        int32_t wh = (st->wfm_pos_sz == 4u) ? 180 : 136;
-        int32_t wx = (st->wfm_pos_sz == 1u || st->wfm_pos_sz == 3u) ? 20 : (surf_w - ww - 20);
-        int32_t wy = (st->wfm_pos_sz == 2u || st->wfm_pos_sz == 3u) ? 54 : (surf_h - wh - 54);
-        cc_rect(surf_h, wx, wy, ww, 2, COL_BORDER);
-        cc_rect(surf_h, wx, wy + wh, ww, 2, COL_BORDER);
-        cc_rect(surf_h, wx, wy + wh / 2, ww, 1, COL_AMBER); /* 50% IRE */
+        int32_t ww = (st->wfm_mode == 2u) ? ((st->wfm_pos_sz == 4u) ? 396 : 264) : ((st->wfm_pos_sz == 4u) ? 732 : 488);
+        int32_t wh = (st->wfm_mode == 2u) ? ((st->wfm_pos_sz == 4u) ? 264 : 198) : ((st->wfm_pos_sz == 4u) ? 264 : 198);
+        int32_t wx = (st->wfm_pos_sz == 1u || st->wfm_pos_sz == 3u) ? 24 : (surf_w - ww - 24);
+        int32_t wy = (st->wfm_pos_sz == 2u || st->wfm_pos_sz == 3u) ? 58 : (surf_h - wh - 58);
+        cc_rect(surf_h, wx - 1, wy - 1, ww + 2, 1, COL_BORDER);
+        cc_rect(surf_h, wx - 1, wy + wh, ww + 2, 1, COL_BORDER);
+        cc_rect(surf_h, wx - 1, wy, 1, wh, COL_BORDER);
+        cc_rect(surf_h, wx + ww, wy, 1, wh, COL_BORDER);
+        cc_rect(surf_h, wx, wy + wh / 2, 10, 1, COL_AMBER);
+        cc_rect(surf_h, wx + ww - 10, wy + wh / 2, 10, 1, COL_AMBER);
     }
 }
 
@@ -2493,21 +2851,37 @@ static void cc_format_lut_name(volatile CcState *st, int idx, char *out, uint32_
 
 static void cc_render_lut_bar(volatile CcState *st, int32_t surf_w, int32_t surf_h) {
     const uint32_t *accent = COL_ACCENT[st->theme < 3u ? st->theme : 0u];
-    int32_t bw = (surf_w >= 920) ? 900 : (surf_w - 24);
-    int32_t bh = 122;
+    int32_t bw = (surf_w >= 936) ? 920 : (surf_w - 16);
+    int32_t bh = 148;
     int32_t bx = (surf_w - bw) / 2;
-    int32_t by = surf_h - bh - 14;
+    int32_t by = surf_h - bh - 12;
 
-    cc_rect(surf_h, bx - 2, by - 2, bw + 4, bh + 4, COL_BORDER);
-    cc_rect(surf_h, bx, by, bw, bh, COL_BG);
+    /* Pure-black (#000000 @ 80% scrim) Panasonic-style LUT Bar + 1px #3C3C3C border */
+    cc_rect(surf_h, bx - 1, by - 1, bw + 2, bh + 2, COL_BORDER);
+    cc_rect(surf_h, bx, by, bw, bh, COL_SCRIM);
     cc_rect(surf_h, bx, by, bw, 3, accent);
 
-    cc_text(surf_h, bx + 18, by + 10, 1, "实时 LUT", accent);
+    cc_text(surf_h, bx + 18, by + 11, 1, "实时 LUT", accent);
+
+    /* Strength Touch Pill */
+    static const char *const STR_SHORT[5] = { "强度 100%", "强度 75%", "强度 50%", "强度 25%", "强度 0%" };
+    uint8_t sidx = (st->lut_strength_idx < 5u) ? st->lut_strength_idx : 0u;
+    cc_rect(surf_h, bx + 148, by + 8, 134, 30, COL_PILL_OFF);
+    cc_rect(surf_h, bx + 148, by + 8, 134, 1, COL_BORDER);
+    cc_text(surf_h, bx + 158, by + 11, 1, STR_SHORT[sidx], COL_WHITE);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(bx + 144, by + 4, 142, 38, CC_TOUCH_LUT_STR, 0u);
+#endif
+
     char num_buf[8];
     cc_fmt_uint(num_buf, st->sd_lut_count);
-    cc_text(surf_h, bx + bw - 196, by + 10, 1, "SD卡LUT:", COL_MUTED);
-    cc_text(surf_h, bx + bw - 90, by + 10, 1, num_buf, accent);
-    cc_text(surf_h, bx + bw - 50, by + 10, 1, "个", COL_MUTED);
+    cc_text(surf_h, bx + bw - 228, by + 11, 1, "SD LUT:", COL_MUTED);
+    cc_text(surf_h, bx + bw - 142, by + 11, 1, num_buf, accent);
+    cc_rect(surf_h, bx + bw - 82, by + 8, 66, 30, COL_ROW_ALT);
+    cc_text(surf_h, bx + bw - 68, by + 11, 1, "关闭", COL_WHITE);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(bx + bw - 88, by + 4, 78, 40, CC_TOUCH_LUT_CLOSE, 0u);
+#endif
 
     int cur = st->sd_lut_active ? (4 + (int)st->sd_lut_active) : (int)cc_get_builtin_slot();
     int prev_i = cc_next_valid_idx(st, cur, -1);
@@ -2517,28 +2891,38 @@ static void cc_render_lut_bar(volatile CcState *st, int32_t surf_w, int32_t surf
     cc_format_lut_name(st, cur,    cur_s,  24u);
     cc_format_lut_name(st, next_i, next_s, 18u);
 
-    int32_t cy = by + 40;
-    int32_t ch = 42;
-    int32_t side_w = 232;
+    int32_t cy = by + 48;
+    int32_t ch = 52;
+    int32_t side_w = 228;
     int32_t mid_w = bw - side_w * 2 - 48;
 
-    cc_rect(surf_h, bx + 16, cy + 3, side_w, ch - 6, COL_ROW_ALT);
-    cc_text(surf_h, bx + 26, cy + 10, 1, prev_s, COL_MUTED);
+    cc_rect(surf_h, bx + 16, cy + 4, side_w, ch - 8, COL_ROW_ALT);
+    cc_text(surf_h, bx + 26, cy + 14, 1, prev_s, COL_MUTED);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(bx + 16, cy, side_w, ch, CC_TOUCH_LUT_PREV, 0u);
+#endif
 
     int32_t mx = bx + 16 + side_w + 8;
-    const uint32_t *mid_bg = st->sd_lut_err ? COL_RED : ((cur != 0) ? COL_GREEN : COL_PILL_OFF);
+    const uint32_t *mid_bg = st->sd_lut_err ? COL_RED : ((cur != 0) ? accent : COL_ROW_ALT);
     const uint32_t *mid_fg = st->sd_lut_err ? COL_WHITE : ((cur != 0) ? COL_DARK_TXT : COL_WHITE);
-    cc_rect(surf_h, mx - 2, cy - 2, mid_w + 4, ch + 4, accent);
+    cc_rect(surf_h, mx - 1, cy - 1, mid_w + 2, ch + 2, COL_BORDER);
     cc_rect(surf_h, mx, cy, mid_w, ch, mid_bg);
-    cc_text(surf_h, mx + 12, cy + 10, 1, "<", mid_fg);
-    cc_text(surf_h, mx + 34, cy + 10, 1, st->sd_lut_err ? "SD加载失败" : cur_s, mid_fg);
-    cc_text(surf_h, mx + mid_w - 24, cy + 10, 1, ">", mid_fg);
+    cc_text(surf_h, mx + 14, cy + 14, 1, "<", mid_fg);
+    cc_text(surf_h, mx + 40, cy + 14, 1, st->sd_lut_err ? "SD加载失败" : cur_s, mid_fg);
+    cc_text(surf_h, mx + mid_w - 28, cy + 14, 1, ">", mid_fg);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(mx, cy, 56, ch, CC_TOUCH_LUT_PREV, 0u);
+    cc_touch_add(mx + mid_w - 56, cy, 56, ch, CC_TOUCH_LUT_NEXT, 0u);
+#endif
 
     int32_t rx = mx + mid_w + 8;
-    cc_rect(surf_h, rx, cy + 3, side_w, ch - 6, COL_ROW_ALT);
-    cc_text(surf_h, rx + 10, cy + 10, 1, next_s, COL_MUTED);
+    cc_rect(surf_h, rx, cy + 4, side_w, ch - 8, COL_ROW_ALT);
+    cc_text(surf_h, rx + 12, cy + 14, 1, next_s, COL_MUTED);
+#ifdef S5_MOD_BUILD
+    cc_touch_add(rx, cy, side_w, ch, CC_TOUCH_LUT_NEXT, 0u);
+#endif
 
-    cc_text(surf_h, bx + 18, by + bh - 30, 1, "左右:实时切换  上下:+-10  SET/回放:确认退出", COL_MUTED);
+    cc_text(surf_h, bx + 18, by + bh - 34, 1, "◀▶/点按: 切换LUT   ▲▼: ±10档   SET/回放/关闭: 退出", COL_MUTED);
 }
 
 void cc_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
@@ -2562,6 +2946,9 @@ void cc_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
 
     int32_t prev_scissor = p_geti(VG_SCISSORING);
     p_seti(VG_SCISSORING, 0);
+#ifdef S5_MOD_BUILD
+    cc_touch_begin_frame(w, h);
+#endif
     if (st->visible == CC_VIS_LUT_BAR)
         cc_render_lut_bar(st, w, h);
     else if (st->visible == CC_VIS_PANEL)

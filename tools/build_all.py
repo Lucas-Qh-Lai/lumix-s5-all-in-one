@@ -47,24 +47,26 @@ PHYS_KEY_GATE_LOW = 0x06642F5C
 PHYS_KEY_GATE_ORIG_LOW = 0x066BFD22
 UI_EVENT_ENTRY_LOW = 0x066BEEA6
 UI_EVENT_ORIG_PROLOGUE = bytes.fromhex("2de9f041")
-SETUP_PIXEL_REFRESH_LOW = 0x068596AE
-SETUP_PIXEL_REFRESH_ORIG_BL = 0x06825F18
+SETUP_ONLINE_MANUAL_LOW = 0x0685942A
+SETUP_ONLINE_MANUAL_ORIG_BL = 0x068A35A6
 FN_LUT_SELECT_LOW = 0x0686A074
 FN_LUT_SELECT_ORIG_BL = 0x06465A02
 LV_STYLE_GATE_LOW = 0x066AE7C4
 LV_STYLE_GATE_ORIG_BL = 0x066A07F4
 EGL_SWAP_ENTRY_LOW = 0x064C3CDA
 EGL_SWAP_ORIG_PROLOGUE = bytes.fromhex("2de9f041")
+REAR_TOUCH_MSG_LOW = 0x06475BCC
+REAR_TOUCH_ORIG_BL = 0x0686697C
 
 # Optional UI version gates (outside protected 0x06867D12 validation)
 UI_VER_BUTTON_GATE_LOW = 0x0681E9A2
 UI_SUBVER_GATE_LOW = 0x0681E9DE
 PERMANENT_ECDSA_LOW = 0x068C704E
 
-# 20_osdover.bin exact-length UTF-16LE labels
-OSDOVER_ZH_OFF = 0x876436
-OSDOVER_ZH_TW_OFF = 0x92DDE4
-OSDOVER_EN_OFF = 0x551654
+# 20_osdover.bin exact-length UTF-16LE labels ("Online Manual" / "在线使用手册" / "線上手冊" -> Control Center)
+OSDOVER_ZH_OFF = 0x880208
+OSDOVER_ZH_TW_OFF = 0x938072
+OSDOVER_EN_OFF = 0x56CEB0
 
 
 def sha256(b: bytes) -> str:
@@ -279,9 +281,9 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     assert prog[ui_off:ui_off + 4] == UI_EVENT_ORIG_PROLOGUE
     prog[ui_off:ui_off + 4] = make_bw(UI_EVENT_ENTRY_LOW, syms["ldr_ui_event_trampoline"] & ~1)
 
-    setup_off = SETUP_PIXEL_REFRESH_LOW - PROG_BASE_LOW
-    assert prog[setup_off:setup_off + 4] == make_bl(SETUP_PIXEL_REFRESH_LOW, SETUP_PIXEL_REFRESH_ORIG_BL)
-    prog[setup_off:setup_off + 4] = make_bw(SETUP_PIXEL_REFRESH_LOW, syms["ldr_setup_menu_trampoline"] & ~1)
+    setup_off = SETUP_ONLINE_MANUAL_LOW - PROG_BASE_LOW
+    assert prog[setup_off:setup_off + 4] == make_bl(SETUP_ONLINE_MANUAL_LOW, SETUP_ONLINE_MANUAL_ORIG_BL)
+    prog[setup_off:setup_off + 4] = make_bw(SETUP_ONLINE_MANUAL_LOW, syms["ldr_setup_menu_trampoline"] & ~1)
 
     fn_off = FN_LUT_SELECT_LOW - PROG_BASE_LOW
     assert prog[fn_off:fn_off + 4] == make_bl(FN_LUT_SELECT_LOW, FN_LUT_SELECT_ORIG_BL)
@@ -294,6 +296,10 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     egl_off = EGL_SWAP_ENTRY_LOW - PROG_BASE_LOW
     assert prog[egl_off:egl_off + 4] == EGL_SWAP_ORIG_PROLOGUE
     prog[egl_off:egl_off + 4] = make_bw(EGL_SWAP_ENTRY_LOW, syms["ldr_egl_swap_trampoline"] & ~1)
+
+    rt_off = REAR_TOUCH_MSG_LOW - PROG_BASE_LOW
+    assert prog[rt_off:rt_off + 4] == make_bl(REAR_TOUCH_MSG_LOW, REAR_TOUCH_ORIG_BL)
+    prog[rt_off:rt_off + 4] = make_bl(REAR_TOUCH_MSG_LOW, syms["ldr_rear_touch_hook"] & ~1)
 
     # UI update menu visibility gates (stock validation @ 0x06867D12 untouched)
     uv1 = UI_VER_BUTTON_GATE_LOW - PROG_BASE_LOW
@@ -338,9 +344,15 @@ def build_base_postboot3(dec_dir: Path, out_dir: Path) -> dict:
 
 def build_osdover(dec_dir: Path, out_dir: Path) -> dict:
     osd = bytearray((dec_dir / "20_osdover.bin").read_bytes())
-    zh_old, zh_new = "像素更新".encode("utf-16le"), "控制中心".encode("utf-16le")
-    zh_tw_old, zh_tw_new = "畫素更新".encode("utf-16le"), "控制中心".encode("utf-16le")
-    en_old, en_new = "Pixel Refresh".encode("utf-16le"), "ControlCenter".encode("utf-16le")
+    zh_old = "在线使用手册".encode("utf-16le")
+    zh_new = "控制中心".encode("utf-16le") + b"\x00\x00\x00\x00"
+    zh_tw_old = "線上手冊".encode("utf-16le")
+    zh_tw_new = "控制中心".encode("utf-16le")
+    en_old = "Online Manual".encode("utf-16le")
+    en_new = "ControlCenter".encode("utf-16le")
+    assert len(zh_new) == len(zh_old)
+    assert len(zh_tw_new) == len(zh_tw_old)
+    assert len(en_new) == len(en_old)
     assert osd[OSDOVER_ZH_OFF:OSDOVER_ZH_OFF + len(zh_old)] == zh_old
     assert osd[OSDOVER_ZH_TW_OFF:OSDOVER_ZH_TW_OFF + len(zh_tw_old)] == zh_tw_old
     assert osd[OSDOVER_EN_OFF:OSDOVER_EN_OFF + len(en_old)] == en_old

@@ -35,6 +35,7 @@ typedef int  (*s5_on_fn_lut_fn)(void);
 typedef int  (*s5_on_lv_style_gate_fn)(uint32_t style);
 typedef int  (*s5_on_jpeg_image_fn)(int status, uint32_t image_id, unsigned char *description);
 typedef int  (*s5_on_ui_event_fn)(uint32_t event, uint32_t param, uint32_t extra);
+typedef int  (*s5_on_rear_touch_fn)(uint16_t *packet);
 
 /* Resident dispatch table @ 0x070FC000 (shared by s5_loader, pb3_stub, and S5_MOD.BIN). */
 typedef struct {
@@ -55,10 +56,11 @@ typedef struct {
     s5_on_ui_event_fn      on_ui_event;      /* +0x2C: 1 consumes event, 0 passes through */
     uint8_t                safe_mode;        /* +0x30: 1 if boot-loop breaker tripped */
     uint8_t                reserved[3];      /* +0x31..+0x33 */
-    uint32_t               flags;            /* +0x34 */
+    s5_on_rear_touch_fn    on_rear_touch;    /* +0x34: 1 consumes & releases packet, 0 passes to stock */
 } S5ModTable;
 
 _Static_assert(sizeof(S5ModTable) <= 0x40, "Dispatch table overlaps loader lock");
+_Static_assert(__builtin_offsetof(S5ModTable, on_rear_touch) == 0x34, "on_rear_touch offset mismatch");
 
 /* Resident telemetry @ 0x070FC050 (right before 0x070FC400 DMA IO buf) */
 typedef struct {
@@ -72,6 +74,7 @@ typedef struct {
     uint8_t  safe_mode_active;
     uint8_t  last_load_err;
     uint16_t abi_ver;
+    uint32_t rear_touch_hits;
 } S5LoaderTelem;
 
 _Static_assert(sizeof(S5LoaderTelem) <= 0x40, "Loader telemetry overlaps IO buf");

@@ -2,204 +2,168 @@
 
 # Panasonic Lumix DC-S5 (FW V2.90) 全功能开源增强固件 · All-in-One V2
 
-> **6 大分类页面 · 42 项机内控制功能 · 跨平台桌面伴侣 APP（图形化向导 + 自由裁剪） · 极简常驻安全底座 + SD 卡热加载 `S5_MOD.BIN` · 10 套离线 QEMU/Unicorn 仿真全通过**
+> **纯黑松下原厂风格触控 UI · 7 大分类页面 42 项全可调控制（移除全部只读占位 · 第 7 页独立实验区） · 替换「在线使用手册」入口（保留原厂像素刷新） · LumiDeck「光匣」macOS `.dmg` / Windows `.exe` 安装包（含官方 V2.90 一键下载与 GitHub Release 更新检查） · 10 套离线 QEMU/Unicorn 仿真全通过**
+
+> [!WARNING]
+> **免责声明 / Legal & Safety Disclaimer**：本项目为独立开源社区技术研究与验证项目，与松下（Panasonic）无任何官方关联，软件按「现状（AS-IS）」提供。固件已通过 10 套离线 QEMU / Unicorn 仿真校验，但尚未经过实体真机全量上电实测（`hardware_tested: false`）。**任何刷机操作及启用第 7 页实验性功能之风险均由用户自行承担**；严禁跨机型刷入（仅限初代 DC-S5 `MC801` V2.90）。
 
 ---
 
-## 控制中心与桌面伴侣 APP 实机画面预览
+## 控制中心与 LumiDeck（「光匣」）实机界面预览
 
-> 以下机内界面均由编译产物 `S5_MOD.BIN` 在 **QEMU ARMv7-A（双别名 MMU）** 中运行官方 `03_program.bin` OpenVG 实时渲染捕获；桌面伴侣界面为 Chromium 实渲染截图。
+> 以下机内界面均由编译产物 `S5_MOD.BIN` 在 **QEMU ARMv7-A（双别名 MMU）** 中运行官方 `03_program.bin` OpenVG 实时渲染捕获；桌面应用界面为 LumiDeck 实渲染截图。
 
 <p align="center">
-  <img src="docs/screenshots/cc_overview_grid.png" alt="控制中心 6 页总览" width="100%"/>
+  <img src="docs/screenshots/cc_overview_grid.png" alt="控制中心 7 页与 LUT 栏总览" width="100%"/>
 </p>
 
 | 视频画质（第 1 页） | 拍照与计算摄影（第 2 页） | LUT 与胶片格式（第 3 页） |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/cc_page1.png" width="290"/> | <img src="docs/screenshots/cc_page2.png" width="290"/> | <img src="docs/screenshots/cc_page3.png" width="290"/> |
-| **闪光与预览（第 4 页）** | **监看与硬件（第 5 页）** | **系统与诊断（第 6 页）** |
+| **闪光与预览（第 4 页）** | **监看与 SD/相册修复（第 5 页）** | **系统与诊断（第 6 页）** |
 | <img src="docs/screenshots/cc_page4.png" width="290"/> | <img src="docs/screenshots/cc_page5.png" width="290"/> | <img src="docs/screenshots/cc_page6.png" width="290"/> |
+| **实验性功能独立页（第 7 页）** | **底部黑底 LUT 触控快捷栏** | **电影安全框 + NTC + WFM HUD** |
+| <img src="docs/screenshots/cc_page7.png" width="290"/> | <img src="docs/screenshots/cc_lut_bar.png" width="290"/> | <img src="docs/screenshots/cc_hud_overlay.png" width="290"/> |
 
-| S5II 同款底部实时 LUT 快捷栏（`Fn` 键呼出） | 跨平台桌面伴侣 APP（Windows / macOS 向导与裁剪） |
-| :---: | :---: |
-| <img src="docs/screenshots/cc_lut_bar.png" width="440"/> | <img src="docs/screenshots/desktop_app_overview.png" width="440"/> |
-
----
-
-## 一、核心功能亮点全景（42 项机内功能 + 桌面端伴侣）
-
-### 1. 视频画质全面进化（控制中心 第 1 页）
-- **电影分辨率与帧率全量解禁**：置顶 **6K Open Gate（3:2 全传感器）**、5.9K / 4K-A 150M / **True 24.00p**，解除 4K/FullHD 录制时长限制与 Live HDMI 断流限制。
-- **全宽 CinemaScope 变形宽银幕**：解锁 CS6K / CS4K / UHD Wide / CS3K（24p/25p 及可选高帧率模式），并与 Open Gate 隔离防止越界花屏。
-- **ALL-I 帧内高码率 & 10-bit S&Q**：开放 **13 档 ALL-I（最高 400Mbps 4K/C4K、200Mbps 1080p）**，以及 NTSC **10-bit 1080p S&Q 慢动作（`QID 0x0026`）**。
-- **5.9K HEVC 提速 265Mbps + 91 MiB 红线护栏**：突破原厂 200M 限制至 250M/265M，同时对 6K OG (`0x00ED`) 强制锁死原厂安全上限，防硬件溢帧。
-- **Cinema Mode 真零锐化零降噪**：12 半字原生寄存器清零机内涂抹与人工锐化，彻底释放 V-Log 原生质感。
-- **物理级安全屏蔽 `5.4K Open Gate`**：明确剔除实机必黑屏挂死的 `0x00EF/0x00F0`，绝不冒险。
-
-### 2. 计算摄影与全球 27 语种（控制中心 第 2 页）
-- **手持 9600 万高像素 (`0x501` 8 帧防抖)** + 扩展曝光至 `60s ~ 1/8000s`（严格避开卡死 13% 的危险 `0x502` 路径）。
-- **Live ND 实时电子减光 (`ND2 ~ ND16`)**：无需物理镜片，多帧平均值合成慢门流水直出 RAW+JPEG。
-- **延时摄影 AE 优先规则延长至 `30s`**、**双原生 ISO（AUTO / LCG / HCG）` `LDREX/STREX` 原子锁定**。
-- **全区域 27 国菜单语言解锁（纯 RAM）**：无需改写 NAND 分区，即刻自由切换简体中文 / 繁体中文 / 日文 / 英文等全语种。
-- **社区探索开关 `[实验]`**：SD 流式 AI 对焦增强（`af_boost`）与 DJI LiDAR 跟焦伪装（`lidareye`，显式标记默认关闭）。
-
-### 3. 机内色彩实验室、实时 LUT 与格式工厂（控制中心 第 3 页）
-- **100 个 SD 卡实时 3D LUT（`.cube` / `.vlt`）+ S5II 同款底部快捷条**：机内实时预览、Direct-YCbCr 直出烘焙、**0%–100% 混合强度控制**与按照片格调绑定。
-- **回放 LUT 防双叠修复（`0x866AE770`）**：修复回放时 View Assist 重复叠加导致的严重过曝与偏色。
-- **机内流式格式工厂 `FMTFAC`**：支持 **HLG `.HSP → 10-bit HEIC/HIF`**、**S5 `.RW2 → S5M2 .RW2`** 以及 **iOS / 小红书 / OPPO 通用 3 秒实况照片（Live Photo）**。
-- **SpektraFilm 物理胶片模拟 `[Beta]` & 日期画框水印**：内建防冲突互斥保护，开启 `SpektraFilm` 时自动安全挂起 3D LUT 烘焙并弹窗提示。
-
-### 4. TTL 闪光速度革命与连拍突破（控制中心 第 4 页）
-- **TTL 自适应降延迟 `v4.5`**：将原厂 110–130ms 冗余预闪等待压缩至 **19–35ms** 级瞬发（支持稳妥单闪、旧副厂兼容；开启 HSS 高速同步时务必切回原厂关闭）。
-- **M 档闪光连拍不降速（`MBURST v1.4`）**：专用 `0x86378700` 洞穴 8 Hook，消除原厂插灯连拍从 `6.66 fps` 跌至 `3.55 fps` 的人为瓶颈。
-- **插灯解锁 120fps 高帧率取景 + `Fn2` 闪光环境光实时预览**（含 ISO 到顶不退出修复与 DFD 保护）。
-
-### 5. 专业监看仪表盘 & 原厂底层缺陷修复（控制中心 第 5 & 6 页）
-- **OpenVG 硬件级波形图（WFM）/ 矢量示波器（VSC）** + 4 角停靠与 5 级尺寸控制。
-- **电影监看 HUD**：红框提示、多种宽银幕/竖屏安全框比例（`2.39:1` / `9:16` / 双框 / `4:5`）、顶/底部 **主板 NTC 实时摄氏温度与长录计时**。
-- **关机一键闭合快门帘防尘（`shutoff`）**：附带电池电压与物理开关双重安全校验。
-- **SD 卡槽 200mA 限流突破至 600/800mA + 槽 1 盲探提速**：严格通过安全点 `0x064BBE6A` / `0x063CA3AE` 实现（绝不碰禁区 `0x063C1982`，绝不超频危险的 `SDR104 200MHz`）。
-- **个性定制与一键退回原厂**：`MBG3` 自定义菜单壁纸、28 组自定义开关机/对焦 WAV 音效、3 套主题配色与第 6 页 **一键原子全撤回**。
-
-### 6. 跨平台桌面端伴侣 APP（`desktop-app/`，Windows + macOS）
-- **官方 V2.90 SHA-256 本地核验**（不内嵌任何版权固件，自动比对 `b2ec4aee...0827e1`）。
-- **SVG 相机机身交互式图文向导**：明确指引 `P` 档 + `Single` + `PLAY + AF ON` 服务模式及「**断开 USB → 拔线 → 绝不关机重启 → 直接进菜单更新**」。
-- **42 项功能自由勾选与物理裁剪**：取消勾选不想要的功能即可物理剔除多余资源包，自动生成 `128 B` 二进制匹配校验和的 `S5_CC.CFG` v5，macOS 自动清理 `._*` 边车文件并做**全文件 SHA-256 写后回读校验**。
-- **常驻四级「应急救砖工具箱」**：一键验证制备 `MC801.upd` 通道 4 盲刷恢复卡。
+| LumiDeck 光匣 · 官网 V2.90 一键下载 | LumiDeck · 真机实拍按键引导 | LumiDeck · 关于、查更与致谢 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/desktop_app_overview.png" width="290"/> | <img src="docs/screenshots/desktop_app_usb_guide.png" width="290"/> | <img src="docs/screenshots/desktop_app_about.png" width="290"/> |
 
 ---
 
-## 二、快速部署与安装教程
+## 一、完整功能与整合清单（7 页 42 项全可调开关 + LumiDeck 光匣）
 
-> **适用机型与现状诚实声明**：仅限初代 **Panasonic Lumix DC-S5（`MC801` / 官方固件 `V2.90`）**，严禁刷入 S5M2 / S5M2X / S1。V2 全套代码与配置编码器已通过 **10 套离线 QEMU / Unicorn / Boot 完整性校验**（`all_passed: true`，`hardware_tested: false`——尚未完成实体真机上电实测）。首次上机请使用电量 `>= 70%` 原厂电池。
+> 我们坚持**诚实透明工程原则**：以下明确区分稳健功能（第 1–6 页）、独立隔离的实验功能（第 7 页，默认全关）以及因架构/硬件安全红线未并入的项目。
 
-### 路径 A：使用桌面端伴侣 APP 一键向导（推荐给摄影用户）
+### 1. 原厂级触控 UI 与交互入口
+- **安全入口绑定**：替换 **`设置（扳手）→ 其他 → 控制中心`**（原「在线使用手册 / `Online Manual`」入口 `0x0685942A`），**100% 完整保留原厂「像素刷新」(`0x068596AE`)**。
+- **纯黑 `#000000` 松下原厂美学 + 机背液晶屏全触控**：左侧 7 页分类导航栏 + 斑马底纹行 + 原厂琥珀/青蓝/翠绿主题切换 + 大面积 `>= 48px` 触控热区 + EVF/HDMI 防误触护栏（`0x0B14BFC0`），支持指触直接选页、调值与弹窗确认全撤回；内置 `318` 枚汉字点阵。
 
+### 2. 第 1 页：视频与电影画质（稳定）
+- **电影分辨率与帧率全量解禁**：置顶 **6K Open Gate（3:2 全传感器）**、5.9K / 4K-A 150M / **True 24.00p**，解除 4K/FHD 录制时长限制与 Live HDMI 断流限制。
+- **全宽 CinemaScope 变形宽银幕**：解锁 CS6K / CS4K / UHD Wide / CS3K（24p/25p 及高帧率模式），与 Open Gate 物理隔离防越界花屏。
+- **ALL-I 帧内高码率（13 档）& 10-bit S&Q**：开放 **4K/C4K 400Mbps、1080p 200Mbps ALL-I** 与 **NTSC 10-bit 1080p S&Q（`0x0026`）**（保护 PAL 原厂 S&Q）。
+- **5.9K HEVC 提速 265Mbps + 91 MiB 红线护栏**：`0x00ED` 6K OG 强制锁定原厂安全上限防溢帧。
+- **Cinema Mode 真零锐化零降噪**：12 半字原生寄存器清空 V-Log 机内涂抹感与人工过锐。
+- **安全物理屏蔽**：永久剔除实机必黑屏挂死的 **`5.4K Open Gate`（`0x00EF/0x00F0`）**。
+
+### 3. 第 2 页：计算摄影与 27 国菜单语言（稳定 + 实验标记）
+- **手持 9600 万高像素 (`0x501` 8 帧防抖 + MODE2 融合 4 Hook)** + `60s` 扩展曝光（严格屏蔽卡死 13% 的危险 `0x502`）。
+- **Live ND 电子减光 (`ND2 ~ ND16`)**：机内多帧合成为 RAW+JPEG 慢门丝滑流水效果。
+- **延时摄影 AE 优先扩展至 `30s`**：完整移植整数 Shutter-First / ISO-First Planner，打破原厂 `1s` 快门上限。
+- **双原生 ISO 原子锁定 (`AUTO / LCG / HCG`)**：通过 `LDREX/STREX` 原子写 `0x063029D0`，杜绝多核竞态。
+- **全区域 27 国菜单语言解锁（纯 RAM + PB1 自愈 BL）**：无需修改 NAND 字库，开机即切全部 27 国语言并支持持久生效。
+- *注*：所有只读状态占位行已彻底移除，第 2 页共 5 项全部为真实可调/可选开关；实验性功能已全部独立移至 **第 7 页**。
+
+### 4. 第 3 页：纯黑底 LUT 系统与格式工厂（稳定 + 互斥护栏）
+- **100 个 SD 卡实时 3D LUT（`.cube/.vlt`）+ 黑底原厂触控快捷栏**：`Fn` 键 / `Q.Menu` 呼出，`Direct-YCbCr` JPEG 直出烘焙、**0%–100% 强度融合**、**按照片格调绑定**、扩展至全原生照片格调与 **`0x866AE770` 回放防双叠过曝修复**。
+- **机内流式格式工厂 `FMTFAC`**：支持 **HLG `.HSP → 10-bit HEIC/HIF`**、**S5 `.RW2 → S5M2 .RW2`** 与 **iOS/小红书/OPPO 通用 3 秒实况照片**（带运行时 FS 保活监控）。
+- **`PDeco` 纯整数 RTC 日期画框水印 & 互斥保护**：按实时时钟在图片角落直印 `YYYY.MM.DD`；激活互斥模式时自动安全关闭实时 LUT 烘焙并弹底部黄条提示。
+
+### 5. 第 4 页：TTL 闪光与高帧率取景（稳定）
+- **TTL 自适应降延迟 `v4.5`**：将原厂 `110~130ms` 冗余预闪压缩至 **`19~35ms`** 级瞬发（支持稳妥单闪与旧副厂兼容；**使用 HSS 高速同步前请切回原厂关闭以防过曝**）。
+- **M 档闪光连拍不降速（`MBURST v1.4`）**：专用 `0x86378700` 洞穴 8 Hook 恢复 `6.66 fps` 机械连拍。
+- **插灯解锁 EVF `120fps / AF120` + `DFD 退出保护 (0x06664348)` + `Fn2` 环境光实时预览**（含 ISO 到顶不退出修复）。
+
+### 6. 第 5 & 6 页：专业监看 HUD、SD 提速、定制与原子撤回（稳定）
+- **硬件 WFM 波形图 / VSC 矢量图**：遵循原厂离散尺寸（`488x198 / 732x264` 等）、OSD 互斥门控、`50% / 75% / 100%` 三档透明度调节。
+- **电影监看 HUD**：顶部/底部 **主板 NTC 实时摄氏温度 + 电池电压 + 计时**、`2.39:1 / 9:16 / 双框 / 4:5` 安全框引导。
+- **两段式关机合幕保护（`MSHUT`）**：拔电源且电量 `>= 6.8V` 自动闭合机械快门帘防尘。
+- **SD/相册回放卡顿修复 & 功耗热升级（`mod/mod_sd_fix.c`）**：
+  - **已挂载槽 1 / 槽 2 开机热升级**：针对初代 S5 启动时 `S5_MOD.BIN` 尚未接管前 SD 卡已在 `200mA` 限流状态下完成挂载的问题，开启后自动读取 `SddHandleForDriver (0x08AF6018)` 并通过原厂 `SDD_Ioctl (0x063BFE16)` `ioctl=0x33` 阶梯协商 `800/600/400mA`（无需拔卡重启），缓解高速 V30/V60 卡相册浏览与缓冲区回读卡顿。
+  - **盲探缓存 `0x41 -> 0x21` + SDR50 快速回落**：修正 `[0x08AB0774 + 0x2C]` 遗留 `0x41` UHS-II 盲探标志避免每次重挂载空等 `85+ ms`，并在 SDR50 重试失败时快速回落至 SDR25。
+  - **硬安全红线**：**严禁修改 `0x063C1982`、严禁开启危险 `SDR104 200MHz`**（S5 无 CMD19 动态采样相位代码）。
+- **个性定制 & 一键原子撤回**：`MBG3` 自定义壁纸、28 组自定义开关机/对焦 WAV 音效、3 套主题配色，及第 6 页弹窗确认 **一键原子全撤回**。
+
+### 7. 第 7 页：独立实验性功能菜单（默认全关 · 请谨慎启用）
+- 在控制中心左侧栏高亮琥珀色 **「7 实验」** 与顶部/底部 **红琥珀免责声明条**，集中隔离以下尚未完成全量实机标定的功能：
+  1. **`AI 对焦追焦增强`**（`af_boost`，双调用点 Hook `0x067E077A/A6`）
+  2. **`LiDAR 跟焦开关`**（`lidareye`，`0x03010031/32 -> 0x065D2710` + PB5 伪装槽）
+  3. **`Wi-Fi 保持 UHS-II`**（`wifi_uhs2_keep`，在 `0x063E5EF4` 拦截 `a1 == 1` 降速，保持无线传输期间 UHS-II 速率）
+- 内置 **`一键关闭全部实验项`**（安全撤回全部 3 个实验 Hook 同时保留稳健模块与 SD 修复）以及 **实时激活计数（默认 `0/3`）**。
+
+### 8. LumiDeck（「光匣」，`desktop-app/`）原生跨平台桌面端与一键安装包
+- **Apple 设计语言与官方 V2.90 一键直达**：采用 **macOS Sequoia（半透磨砂侧栏 + 原生深浅色 vibrancy）** 与 **Windows 10/11（`titleBarOverlay` 暗浅自适应）** 视觉规范；内置 **松下官方 V2.90 固件下载直达按钮**（`s5_dl.html`），并采用 **Lumix Tool 同款实拍机背真机照 + 动画按键环指引**（`回放 ▶ + AF-ON` 一目了然）。
+- **面向普通用户去黑话 + 独立分页**：日常步骤隐藏晦涩十六进制地址黑话，将硬核技术边界集中收纳在独立 **「技术说明与边界」** 分页；第 7 页 **「实验性功能」** 受独立风险锁门控并内置免责声明。
+- **「关于与检查更新」页面（GitHub Release）**：内置作者 **`@Lucas-Qh-Lai`** 与项目仓库链接、完整 9 个参考上游仓库与独立贡献者致谢卡片，支持一键 **刷新查询 GitHub Release** 并在发现新版时自动匹配 `.dmg` / `.exe` 一键跳转下载。
+- **一键安装包产物（`desktop-app/release/`）**：支持原生 **`LumiDeck-1.0.0-mac-arm64.dmg`**（`hdiutil verify` 有效）与 **`LumiDeck-1.0.0-win-x64-Setup.exe`**（NSIS 一键安装包），安装包内仅携带开源 `S5_MOD.BIN`/`MENU_BG.BIN`，零版权固件残留。
+
+### 9. 未纳入本版固件的功能与原因总表（含 S9 / 社区调研对照）
+
+| 调研/社区功能 | 结论分类 | 未纳入或屏蔽的具体原因 |
+| :--- | :--- | :--- |
+| **松下 S9 同款 `3K 120fps` / `6K XPAN 48p`** | **硬件不支持** | S9 搭载新一代 **64 位 L² Venus Engine**（高带宽 ISP / MIPI / HEVC 管线）；初代 S5（2020）为 **32 位 Cortex-A7** 且受制于 **91 MiB 双核 HEVC 编码池** 上限，硬件上无法实现 `3K 120fps` |
+| **社区 `s5-unlocker v2.3` `3K OG 48/50/59.94p` & 多分辨率 `6K OG`** | **深度改写启动分区 · 暂未纳入** | 上游已在 S5 实证 2×2 像素合并（`2880×1920`，`12.4ms`），但需对 `07_postboot3`（`0x077C1824..`）与传感表做 15+ 处内联跳板；为坚守零 Boot 越界与全离线 QEMU 回归红线暂未合入 |
+| **`5.4K Open Gate`（`0x00EF/0x00F0`）** | **存在死机危险（永久封禁）** | 社区实机已反复验证选中即黑屏挂死，代码中物理屏蔽 |
+| **16 帧手持高像素 `0x502`** | **存在卡死危险（永久封禁）** | 实机合成必卡死在 13%；本版改用稳健 `0x501` 8 帧防抖方案 |
+| **SD 卡 `SDR104 (200 MHz)` 超频** | **存在写坏危险（永久封禁）** | 初代 S5 缺乏 CMD19 动态采样相位校准，存在静默写损坏风险，代码物理拦截 |
+| **完整 81 波长 `SpektraFilm` 胶片光谱仿真** | **违反零浮点架构冲突** | 上游依赖 `<arm_neon.h>` float32/NEON 运算，违反 `S5_MOD.BIN` 全模块 **零 VFP/NEON** 安全铁律 |
+| **相册 `>2×` 放大高锐度重解码** | **上游尚无成熟方案** | 原厂机内放大仅读取 `1920×1280` MPF 预览图（`Luminol#70`），目前尚无稳定 1:1 重解码插件；本版已修复快卡浏览/清缓存卡顿 |
+| **扩展远摄 `ExTele / Crop Zoom (hzoom)` 强解锁** | **协议缺失 · 暂未纳入** | 本地参考库缺完整寄存器协议源码，且传感器裁切实用性有限 |
+| **`DEVKIT_NET` 无线调试 / LUMIX Lab Wi-Fi 强改** | **存在死机/变砖危险** | 需改写 `rootfs1/rootfs2` 或 `05_postboot1` 且上游存在已知死机风险（`Luminol#76`），默认包禁止纳入 |
+
+---
+
+## 二、快速部署与逐项真机实测
+
+> **适用机型与现状诚实声明**：仅限初代 **Panasonic Lumix DC-S5（`MC801` / FW `V2.90`）**，严禁刷入 S5M2 / S5M2X / S1。全套固件、触控入口与 LumiDeck 配置编码器已通过 **10 套离线 QEMU / Unicorn / Boot 完整性套件校验**（`all_passed: true`，`hardware_tested: false`——尚未经过实体真机上电实测）。
+>
+> 📖 **逐项打卡清单**：点击查看完整真机测试指南 → **[docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md)**（含 T1–T21 逐项操作、预期现象与失败回滚方法）。
+>
+> 🔗 **松下官方 V2.90 原厂固件一键直达下载**（LumiDeck 软件内也已内置一键跳转按钮）：
+> - 下载页面：**[Panasonic 官方 DC-S5 V2.90 固件下载页 (`s5_dl.html`)](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5_dl.html)**（更新日志与说明：[`s5.html`](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5.html)）
+> - 下载 `S5___V29.zip`（约 84 MB）并解压出 `S5___V29.bin`（`90,238,464 B`，SHA-256 `b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1`）即可在 LumiDeck 中一键校验或制作救砖盘。
+
+### 路径 A：使用 LumiDeck（「光匣」）桌面应用向导（推荐）
+
+- 直接安装 **`desktop-app/release/LumiDeck-1.0.0-mac-arm64.dmg`**（macOS）或 **`desktop-app/release/LumiDeck-1.0.0-win-x64-Setup.exe`**（Windows），也可源码启动：
 ```bash
 cd desktop-app
 npm install --no-audit --no-fund
-npm run dev          # 或 npm run build && npm run pack 本地打包
+npm run dev          # 或 npm run typecheck && npm test && npm run build
 ```
 
-1. **校验官方固件并选底座**：拖入您自备的官方 `S5___V29.bin`，核验 SHA-256 通过后选择最稳妥的 **`S5___V30_stock_ecdsa.bin`**（零永久签名改动）。
-2. **自定义裁剪并一键写入 SD 卡**：在面板自由勾选功能（默认已全选稳健项），选择相机槽 1 格式化后的 SD 卡写入，等待全部文件通过写后 SHA-256 回读核验。
-3. **USB 服务模式安全跳签**：按 APP 机身示意图操作相机进入 `04DA:2370` 服务模式（Windows 需先用 Zadig 给该设备绑定 `WinUSB`），执行绕过并严格按红框提示操作：**断开工具 → 拔掉 USB → 切勿关机重启 → 直接进相机「设置 → 版本显示 → 固件更新」完成升级**。
+1. **下载并核验官方 V2.90**：在 LumiDeck 第 1 页直接点击「前往松下官网一键下载 V2.90」，解压得到 `S5___V29.bin` 后拖入核对 SHA-256，底座选择推荐的 **`S5___V30_stock_ecdsa.bin`**（零永久签名修改）。
+2. **裁剪写卡**：按需勾选第 1–6 页稳健功能并写入相机槽 1 SD 卡（`S5_MOD.BIN` + `S5_CC.CFG v5`），自动清 `._*` 并做逐字节回读校验。
+3. **按实机图进 USB 跳签刷入（绝不关机重启！）**：参照第 2 页 Lumix Tool 同款机背动画指引，右肩 `P` 档 + 左肩 `Single` + 按住 `PLAY + AF ON` 开机插 USB（`04DA:2370`）→ 写入跳签并安全断连 → 拔掉 USB → **切勿重启或拔电池 → 直接进相机「设置 → 版本显示 → 固件更新」**。
 
-### 路径 B：手动准备 SD 卡文件与目录结构
-
-```text
-SD 卡根目录 (A:\，相机卡槽 1)
-├── S5___V30_stock_ecdsa.bin  # 主固件底座（推荐零签名修改版，刷完可删）
-├── S5_MOD.BIN                # 核心热加载模块（必须长期保留，V2 约 94.7 KB）
-├── S5_CC.CFG                 # [自动或伴侣生成] 128 B 控制中心 v5 配置（兼容 v3/v4）
-├── MENU_BG.BIN               # [可选] MBG3 自定义菜单背景（10.5 KB）
-├── SOUNDS\00.wav ~ 27.wav    # [可选] 自定义提示音
-└── LUT\LIST.TXT & *.cube     # [可选] 最多 100 个机内实时 LUT
-```
-
-- **控制中心入口**：开机后按一下任意物理按键触发 10ms 无感加载，随后进入 **`设置 (扳手) -> 控制中心`**（原「像素更新」处）；取景时按 **`Fn`** 可直接呼出 S5II 风格底部实时 LUT 快捷栏。
-- **操作按键**：`上下` 切行自动翻页，`左右` 切换开关/档位，`SET` 快速步进 LUT `+10` 或保存/触发动作，`PLAY` 退出。
-
-### 应急恢复与四级救砖策略
-
-| 级别 | 触发方式 | 适用场景与动作 |
-| :---: | :--- | :--- |
-| **1 级** | 控制中心 第 6 页 → **`恢复原厂全撤回`** | 纯 RAM 级将全部动态钩子与参数按快照逐字节回滚至原厂 |
-| **2 级** | 关机拔卡删掉 **`A:\S5_MOD.BIN`** | 常驻底座找不到模块直接以 100% 原厂逻辑开机（连续 2 次失败亦会触发 **Safe Mode** 自动熔断） |
-| **3 级** | USB 服务模式运行 **`tools/recover.py --apply`** | 写 RAM `ver=0x0200` + `bypass=1` 后热更官方 `S5___V29.bin`（跳过重启直接进菜单更新） |
-| **4 级** | **通道 4 冷插电池盲刷 (`MC801.upd`)** | 将验证过的官方 `S5___V29.bin` 重命名为 `MC801.upd` 放卡根目录 → **拔出电池 → 拨盘至自拍计时 → 电源先拨 ON → 按住 `AF-ON + PLAY` → 插入电池自动盲刷官方 V2.90** |
+### 四级应急救砖与冲突架构图
+- 详情见 **[docs/CONFLICT_MATRIX.md](docs/CONFLICT_MATRIX.md)** 与 **[docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md)**：支持 1 级控制中心一键全撤回、2 级拔卡/2 次崩坏自动 `Safe Mode`、3 级 USB 热更恢复、4 级 `MC801.upd` 冷插电池盲刷。
 
 ---
 
-## 三、技术细节、内存版图与离线验证体系
-
-### 1. Mode-A V2 内存版图与双别名架构
-
-```text
-  0x06280000 .. 0x064759BE   [NAND 100% 原厂保留] 异常向量、早启动、驱动与通道 4 门禁
-  0x06642F5C                 [常驻 Hook] 非叶子实体按键入口 (bl 0x066BFD22 -> ldr_phys_key_hook)
-  0x064759BE / 0x064759C6    [常驻 Hook] Raw Input / Soft Key
-  0x066BEEA6 / 0x068596AE    [常驻 Hook] UI Event / 设置菜单 (0x01B5 控制中心)
-  0x0686A074 / 0x066AE7C4    [常驻 Hook] Fn->LUT / LiveView LUT Gate / eglSwapBuffers
-  -----------------------------------------------------------------------------------------
-  0x070F8000 .. 0x070FBFFF   [16 KB] 常驻 s5_loader.c (ABI v3, DCCIMVAC + ICIALLUIS, 零 VFP)
-  0x070FC000 .. 0x070FCFFF   [ 4 KB] S5ModTable + S5LoaderTelem (@ +0x50) + DMA 缓冲
-  0x07100000 .. 0x071FFFFF   [ 1 MB] SD 热加载 S5_MOD.BIN (V2 实占 94,752 B + 43,328 B BSS)
-  0x07200000 .. 0x07203FFF   [16 KB] CcState + LUT 表 + S5BootGuard (@ 0x07203000 两次熔断)
-  -----------------------------------------------------------------------------------------
-  0x86370000 .. 0x86377FFF   Fn2 闪光实时预览专用洞
-  0x86378000 .. 0x863786FF   TTL ADAPTIVE v4.5 + FLASH120 专用洞
-  0x86378700 .. 0x863788FF   MBURST v1.4 (512B 专用洞，8 Hook，零冲突)
-  0x879F7900 (07_postboot3)  pb3_stub (Direct-YCbCr JPEG 烘焙入口)
-```
-
-### 2. 核心工程安全改进（V2）
-- **缓存一致性彻底对齐**：`loader/s5_loader.c` 与 `mod/mod_mem.h` 全线改为 **`DCCIMVAC (c7,c14,1)` + `ICIALLUIS` + `ICIALLU` + `BPIALL` + `dsb sy` + `isb`**，杜绝多核 L1/L2 陈旧指令卡死。
-- **`S5BootGuard` 连续重启熔断（`0x07203000`）**：对同一 `CRC32` 的 `S5_MOD.BIN` 连续 2 次入口未安全返回自动进入 `Safe Mode`（`load_err = 5`）。
-- **Safe-Updater v2.1 全保护校对（`tools/boot_integrity_policy.json`）**：强制校对 `loader1~3`、`03_program.bin` **54 个无重叠安全保护区间**（涵盖官方/Luminol 48 个核心区）、**23 个硬锁分区**与 **9 个分区头魔数**，同时阻断 `0x0681E9DE == 0xE009` 异常。
-- **编译器零 VFP 约束**：全程使用 `clang --target=armv7-none-eabi -mthumb -mno-movt -mfpu=none -mfloat-abi=soft -fno-vectorize -fno-slp-vectorize`，并通过 Capstone 二进制扫描核实零浮点指令。
-
-### 3. 本地一键构建与 10 套离线验证复现
+## 三、全量构建与 10 套离线验证结果
 
 ```bash
-# 1. 创建独立 Python 虚拟环境
-python3 -m venv .venv
-.venv/bin/python -m pip install capstone unicorn pillow pycryptodome
-
-# 2. 解包官方 V2.90 固件并一键构建双底座与 S5_MOD.BIN (需自备 official/S5___V29.bin 与 tools/panasonic-aes5)
-.venv/bin/python tools/unpack_official.py
+# 1. 重建字库、模式 A 底座、S5_MOD.BIN 与双镜像打包校验
+.venv/bin/python tools/gen_zh_font.py
 .venv/bin/python tools/build_all.py
 
-# 3. 运行静态守卫 + Safe-Updater Boot 完整性 + Unicorn 指令测试
+# 2. 运行静态守卫 + Safe-Updater 完整性 + Unicorn + 5 套 Docker QEMU + LumiDeck 单测
 .venv/bin/python tests/test_static_guards.py
 .venv/bin/python tools/test_boot_integrity.py -v
 .venv/bin/python tests/test_ttl_unicorn.py
 .venv/bin/python tests/test_fn2_unicorn.py
-
-# 4. 运行 5 套 Docker QEMU ARMv7-A 全链仿真与截图生成
 docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine sh -c \
   "python3 tests/test_video_qemu.py && python3 tests/test_control_center_qemu.py && \
    python3 tests/test_menu_bg_qemu.py && python3 tests/test_v2_modules_qemu.py && \
-   python3 tests/test_full_coexistence_qemu.py && python3 tools/capture_emulator_ui.py --capture"
-.venv/bin/python tools/capture_emulator_ui.py --render
+   python3 tests/test_full_coexistence_qemu.py"
 .venv/bin/python tools/gen_verification_summary.py
-
-# 5. 运行桌面端伴侣单元测试与编译
-(cd desktop-app && npm install --no-audit --no-fund && npm run typecheck && npm test && npm run build)
+(cd desktop-app && npm run typecheck && npm test && npm run build)
 ```
 
 | 验证套件 | 覆盖范围 | 实测结果 |
 | :--- | :--- | :--- |
-| `static_guards` | 原厂字节指纹、调用点签名、Cave 边界与 V2 扩展桩校验 | **86/86 + 9/9 PASS** |
-| `test_boot_integrity` & `verify_boot_integrity` | 篡改注入拦截 + 双底座 3 Loader + 54 程序保护区 + 23 硬锁区 + 9 魔数 | **7/7 + PASS** |
-| `video_qemu` / `control_center_qemu` / `menu_bg_qemu` | 视频解锁回滚、100 SD LUT、v5 配置冷启、`MBG3` 自定义背景 | **5/5 + 9/9 + 4/4 PASS** |
-| `v2_modules_qemu` & `full_coexistence_qemu` | `0x06642F5C`、2 次熔断 Safe Mode、V2 全模块开启共存与逐比特全撤回 | **8/8 + 10/10 PASS** |
-| `ttl_flash120_unicorn` & `fn2_preview_unicorn` | `ADAPTIVE v4.5`、`FLASH120`、`MBURST` 基础 + Fn2 状态机与 ISO 护栏 | **20/20 + 21/21 PASS** |
-| `desktop-app` (`npm test`) | `CcDiskCfg` 128B 编解码与 C 校验和一致、互斥裁剪、Mock USB、SD 回读、`MC801.upd` | **5/5 PASS** |
+| `static_guards` | 原厂指纹、`0x0685942A`、`0x06475BCC`、`0x06664348` 与 9 处 Cave 边界 | **104/104 + 9/9 PASS** |
+| `test_boot_integrity` & `verify_boot_integrity` | 篡改拦截 + 双底座 3 Loader + 54 程序保护区 + 23 硬锁区 + 9 魔数 | **7/7 + PASS** |
+| `video_qemu` / `control_center_qemu` / `menu_bg_qemu` | 视频解锁回滚、100 SD LUT、机背触控与 EVF 防误触、`MBG3` | **5/5 + 9/9 + 4/4 PASS** |
+| `v2_modules_qemu` & `full_coexistence_qemu` | `0x06642F5C`、2 次熔断、第 7 页实验隔离一键关闭、V2 全共存与回滚 | **9/9 + 10/10 PASS** |
+| `ttl_flash120_unicorn` & `fn2_preview_unicorn` | `ADAPTIVE v4.5`、`FLASH120`、`MBURST` 与 Fn2 状态机及 ISO 护栏 | **20/20 + 21/21 PASS** |
+| **LumiDeck (`desktop-app`)** | `CcDiskCfg v5` 128B、互斥裁剪、Mock USB、SD 回读、`MC801.upd`、`GitHub Release 更新检查` | **6/6 PASS** |
 
 ---
 
-## 四、欢迎社区继续开发 & 站在巨人的肩膀上
+## 四、欢迎共建 & 致谢上游社区
 
-### 🤝 欢迎人类开发者 & AI Coding Agent 共建
-
-本项目**高度欢迎社区继续二次开发与提交 PR**：
-- 我们专门编写了 **[AGENTS.md](AGENTS.md)**（面向 Codex / Antigravity / Claude Code / Cursor 等 AI 编程代理），详细列出了仓库内存地图、禁止触碰的硬件红线、`gen_zh_font.py` 自动补字库流程以及全部 10 套离线验证命令，欢迎您直接使用 AI 辅助扩展新模块、新机型调研或实机日志校准。
-- 如您有初代 S5 实机测试环境，欢迎在 Issue 提交兼容性记录、LUT 实拍色彩对比或实机 UART/遥测诊断日志。
-
-### 🏆 站在巨人的肩膀上 · 上游开源先驱致谢
-
-本项目（`lumix-s5-all-in-one`）建立在松下相机逆向开源社区多年积累、无私分享文档与实机试错之上，在此向以下所有上游项目及贡献者致以最诚挚的敬意：
-
-| 上游项目 / 作者 | 核心贡献与本项目借鉴点 |
-| :--- | :--- |
-| [**LumiMod/Luminol**](https://github.com/LumiMod/Luminol) | 新一代插件与 SDK 架构、`v_patch.c` 6-Hook 视频扩容与 91 MiB 码率护栏、`Safe-Updater v2.1`、`wfm` / `cinhud` / `dualiso` / `shutoff` / `lut17` / `spktr` / `lidareye`、`s5_heap` 及 SD 提速分支 (`fix/sd-speed-analysis`) |
-| [**LumiMod/Lumix_Tool**](https://github.com/LumiMod/Lumix_Tool) & [**LumiMod/s5-emulator**](https://github.com/LumiMod/s5-emulator) | `postboot2` 真机物理按键 RCA（揭示 `0x06642F5C` 与 `DCCIMVAC + ICIALLUIS` 根因）、通道 4 冷插电池救砖流程、`0x06E35100` 声音表与 QEMU 双别名仿真器 |
-| [**CeciliaSong/Luminol-S5D**](https://github.com/CeciliaSong/Luminol-S5D) | 纯 RAM 27 国语言解锁 (`cn_lang`)、电子减光 **Live ND (`lvcnd`)**、**手持 96MP `0x501` (`hhrs`)** 实证与延时摄影 AE 30s (`timelaps`) |
-| [**shejicat/Luminol-FormatFactory**](https://github.com/shejicat/Luminol-FormatFactory) | 机内流式格式工厂 **`fmtfac`**（`.HSP->.HIF`、`S5->S5M2 .RW2`、3s 实况照片） |
-| [**zhy-666-6/luminol-lut-binding**](https://github.com/zhy-666-6/luminol-lut-binding) | 按照片格调独立绑定 LUT 与 0%–100% 混合强度控制思路 |
-| [**huaimin233/DC-S5-Flash-Delay-Fix**](https://github.com/huaimin233/DC-S5-Flash-Delay-Fix) & **Fn2 / MBG3** | **TTL 闪光降延迟 (`ADAPTIVE v4.5`)**、**`FLASH120`**、**`MBURST v1.4`**（M 档连拍提速）、**Fn2 闪光实时预览**与 **`MBG3`** 自定义菜单背景 |
-| [**rileydeacon/s5-unlocker**](https://github.com/rileydeacon/s5-unlocker) | V2.2.1 `ALL-I 13 档`、`CinemaScope`、`True24p`、`10-bit S&Q` 参数表与风险格式隔离 |
-| [**John Druzbik**](https://github.com/williamwu1234/S5-reverse-engineering-core) · **williamwu1234** | V-Log **Cinema Mode** 12 半字零锐化/零降噪研究与 MC801 V2.90 逆向基线文档 |
-| [**yis2014/Lumix_Tool**](https://github.com/yis2014/Lumix_Tool) & [**LumiMod/s5-update-bypass**](https://github.com/LumiMod/s5-update-bypass) (`Siegfried82`) | AI 追焦流式增强实验、`Mode-A` 引导架构、Direct-YCbCr 烘焙与 USB 跳签解锁工具 |
-| [**qh7574**](https://github.com/qh7574/lumix-gen1-fw-key-guide) · [**ybh8341**](https://github.com/ybh8341/lumix-s5-v29-firmware) · [**a2972693369-cloud**](https://github.com/a2972693369-cloud/lumix-sync-modded) · [**lhsheung**](https://github.com/lhsheung/LUMIX-LUT-Manager) | 松下一代机 AES-5 密钥/容器文档、历史开源快照与移动端/桌面 LUT 生态探索 |
+- 欢迎人类与 AI Agent 参考 **[AGENTS.md](AGENTS.md)** 共同完善与提交实机兼容性测试报告。
+- 诚挚致谢松下开源相机社区全部先驱：[**LumiMod/Luminol**](https://github.com/LumiMod/Luminol)、[**Lumix_Tool / s5-emulator**](https://github.com/LumiMod/Lumix_Tool)、[**CeciliaSong/Luminol-S5D**](https://github.com/CeciliaSong/Luminol-S5D)、[**shejicat/Luminol-FormatFactory**](https://github.com/shejicat/Luminol-FormatFactory)、[**zhy-666-6/luminol-lut-binding**](https://github.com/zhy-666-6/luminol-lut-binding)、[**huaimin233/DC-S5-Flash-Delay-Fix**](https://github.com/huaimin233/DC-S5-Flash-Delay-Fix)、[**rileydeacon/s5-unlocker**](https://github.com/rileydeacon/s5-unlocker)、[**williamwu1234**](https://github.com/williamwu1234/S5-reverse-engineering-core)、[**yis2014**](https://github.com/yis2014/Lumix_Tool)、**Siegfried82**、**qh7574**、**ybh8341**、**a2972693369-cloud** 与 **lhsheung**。

@@ -14,11 +14,14 @@ import {
 } from "../src/core/ccConfigV5";
 import { OFFICIAL_S5_V29_SHA256, verifyOfficialV29Firmware } from "../src/core/firmwareVerifier";
 import {
+  FEATURE_CATALOG,
   createDefaultSelection,
+  disableAllExperimental,
   evaluateSelection,
   toggleFeatureWithMutex,
 } from "../src/core/moduleCatalog";
 import { prepareChannel4RescueSd } from "../src/core/rescueKit";
+import { checkGithubReleaseUpdate, compareSemver, parseGithubRelease } from "../src/core/releaseChecker";
 import { deployToSdCard } from "../src/core/sdDeployer";
 import { MockCameraBridge } from "../src/core/usbBridge";
 
@@ -28,6 +31,7 @@ test("CcDiskCfg v5 binary layout & checksum roundtrip (128B)", () => {
   cfg.sdFname = "Kodak_2383_Print.cube";
   cfg.lutStrengthIdx = 1;
   cfg.styleLutMap = [1, 2, 0, 4, 0, 0, 0, 9];
+  cfg.wfmOpacityIdx = 2;
 
   const encoded = encodeCcDiskCfgV5(cfg);
   assert.equal(encoded.length, CC_CFG_SIZE);
@@ -40,6 +44,7 @@ test("CcDiskCfg v5 binary layout & checksum roundtrip (128B)", () => {
   assert.equal(decoded.sdLutActive, 12);
   assert.equal(decoded.sdFname, "Kodak_2383_Print.cube");
   assert.deepEqual(decoded.styleLutMap, [1, 2, 0, 4, 0, 0, 0, 9]);
+  assert.equal(decoded.wfmOpacityIdx, 2);
 
   // Corrupt 1 bit and verify rejection
   const tampered = new Uint8Array(encoded);
@@ -64,6 +69,17 @@ test("Module pruning & SpektraFilm vs Live LUT mutual exclusion", () => {
   assert.ok(evalRes.savedBytes > 10000);
   assert.equal(evalRes.configV5.filmDecoMode, 1);
   assert.equal(evalRes.deployLutDir, false);
+
+  const expItems = FEATURE_CATALOG.filter((f) => f.category === "experimental");
+  assert.equal(expItems.length, 3);
+  assert.ok(expItems.every((f) => f.page === 7 && !f.defaultEnabled));
+  const withExp = { ...def, af_boost: true, lidareye: true, wifi_uhs2: true };
+  assert.ok(evaluateSelection(withExp, "en").warnings.some((w) => w.includes("Experimental")));
+  const clearedExp = disableAllExperimental(withExp);
+  assert.equal(clearedExp.af_boost, false);
+  assert.equal(clearedExp.lidareye, false);
+  assert.equal(clearedExp.wifi_uhs2, false);
+  assert.equal(clearedExp.video_unlock_v2, true);
 });
 
 test("Mock USB 04DA:2370 identify + bypass flow", async () => {
@@ -133,4 +149,61 @@ test("Firmware verifier & MC801.upd Channel-4 rescue builder", async () => {
   assert.equal(rescue.bytes, payload.byteLength);
 
   await fs.rm(tmpRoot, { recursive: true, force: true });
+});
+
+test("GitHub Release semver compare, asset picking (.dmg/.exe), and 404 handling", async () => {
+  assert.equal(compareSemver("1.0.0", "v1.0.1"), -1);
+  assert.equal(compareSemver("1.0.0", "1.0.0"), 0);
+  assert.equal(compareSemver("1.1.0", "v1.0.9"), 1);
+
+  const mockRelease = {
+    tag_name: "v1.1.0",
+    name: "LumiDeck v1.1.0",
+    html_url: "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases/tag/v1.1.0",
+    published_at: "2026-12-06T00:00:00Z",
+    body: "- Fixed playback stutter & updated Control Center",
+    assets: [
+      {
+        name: "LumiDeck-1.1.0-mac-arm64.dmg",
+        browser_download_url: "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases/download/v1.1.0/LumiDeck-1.1.0-mac-arm64.dmg",
+        size: 98_000_000,
+      },
+      {
+        name: "LumiDeck-1.1.0-win-x64-Setup.exe",
+        browser_download_url: "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases/download/v1.1.0/LumiDeck-1.1.0-win-x64-Setup.exe",
+        size: 86_000_000,
+      },
+    ],
+  };
+
+  const macUpdate = parseGithubRelease(
+    mockRelease,
+    "1.0.0",
+    "darwin",
+    "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases",
+  );
+  assert.equal(macUpdate.status, "update_available");
+  assert.equal(macUpdate.hasUpdate, true);
+  assert.equal(macUpdate.latestVersion, "1.1.0");
+  assert.equal(macUpdate.downloadAssetName, "LumiDeck-1.1.0-mac-arm64.dmg");
+
+  const winSame = parseGithubRelease(
+    mockRelease,
+    "1.1.0",
+    "win32",
+    "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases",
+  );
+  assert.equal(winSame.status, "up_to_date");
+  assert.equal(winSame.hasUpdate, false);
+  assert.equal(winSame.downloadAssetName, "LumiDeck-1.1.0-win-x64-Setup.exe");
+
+  const fakeFetch404 = (async () =>
+    ({
+      status: 404,
+      ok: false,
+    }) as Response) as typeof fetch;
+
+  const noRel = await checkGithubReleaseUpdate("Lucas-Qh-Lai/lumix-s5-all-in-one", "1.0.0", "darwin", fakeFetch404);
+  assert.equal(noRel.status, "no_release");
+  assert.equal(noRel.hasUpdate, false);
 });

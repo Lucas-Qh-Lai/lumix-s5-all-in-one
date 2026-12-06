@@ -1,7 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
 import * as path from "node:path";
+import { APP_VERSION, PROJECT_REPO_SLUG } from "../src/core/constants";
 import { verifyOfficialV29Firmware } from "../src/core/firmwareVerifier";
 import type { SelectionMap } from "../src/core/moduleCatalog";
+import { checkGithubReleaseUpdate } from "../src/core/releaseChecker";
 import { prepareChannel4RescueSd } from "../src/core/rescueKit";
 import { deployToSdCard } from "../src/core/sdDeployer";
 import { getPlatformUsbGuidance, MockCameraBridge } from "../src/core/usbBridge";
@@ -16,14 +18,40 @@ function resolveRepoRoot(): string {
   return path.resolve(__dirname, "..", "..", "..");
 }
 
+function getTitleBarOverlayColors(isDark: boolean): { color: string; symbolColor: string } {
+  return isDark
+    ? { color: "#0B0D12", symbolColor: "#E2E8F0" }
+    : { color: "#F5F5F7", symbolColor: "#1D1D1F" };
+}
+
 function createWindow(): BrowserWindow {
+  const isMac = process.platform === "darwin";
+  const isWin = process.platform === "win32";
+  const isDark = nativeTheme.shouldUseDarkColors;
+
   const win = new BrowserWindow({
-    width: 1360,
-    height: 880,
+    width: 1400,
+    height: 900,
     minWidth: 1120,
     minHeight: 740,
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#090C12" : "#F5F7FA",
+    title: "LumiDeck · 光匣",
+    titleBarStyle: isMac ? "hiddenInset" : isWin ? "hidden" : "default",
+    ...(isMac
+      ? {
+          trafficLightPosition: { x: 16, y: 16 },
+          vibrancy: "under-window" as const,
+          visualEffectState: "followWindow" as const,
+        }
+      : {}),
+    ...(isWin
+      ? {
+          titleBarOverlay: {
+            ...getTitleBarOverlayColors(isDark),
+            height: 38,
+          },
+        }
+      : {}),
+    backgroundColor: isDark ? "#0B0D12" : "#F5F5F7",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -39,6 +67,8 @@ function createWindow(): BrowserWindow {
   }
   return win;
 }
+
+app.setName("LumiDeck");
 
 app.whenReady().then(() => {
   ipcMain.handle("s5:pick-file", async (_ev, filters?: { name: string; extensions: string[] }[]) => {
@@ -104,9 +134,35 @@ app.whenReady().then(() => {
     },
   );
 
+  ipcMain.handle("s5:check-update", async () => {
+    const ver = app.getVersion() || APP_VERSION;
+    return checkGithubReleaseUpdate(PROJECT_REPO_SLUG, ver, process.platform);
+  });
+
+  ipcMain.handle("s5:open-external", async (_ev, url: string) => {
+    const allowedPrefixes = [
+      "https://av.jpn.support.panasonic.com/",
+      "https://github.com/",
+      "https://objects.githubusercontent.com/",
+      "https://release-assets.githubusercontent.com/",
+    ];
+    if (typeof url === "string" && allowedPrefixes.some((prefix) => url.startsWith(prefix))) {
+      await shell.openExternal(url);
+      return true;
+    }
+    return false;
+  });
+
   ipcMain.handle("s5:set-theme", (_ev, mode: "system" | "dark" | "light") => {
     nativeTheme.themeSource = mode;
-    return nativeTheme.shouldUseDarkColors;
+    const isDark = nativeTheme.shouldUseDarkColors;
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.setBackgroundColor(isDark ? "#0B0D12" : "#F5F5F7");
+      if (process.platform === "win32" && typeof win.setTitleBarOverlay === "function") {
+        win.setTitleBarOverlay(getTitleBarOverlayColors(isDark));
+      }
+    }
+    return isDark;
   });
 
   createWindow();

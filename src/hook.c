@@ -221,18 +221,21 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
     int all_styles = cc_valid && (cc_bytes[6] != 0u);
     uint8_t style_bind = cc_valid ? cc_bytes[89] : 0u; /* 0=follow all_styles, 1=VLog/HLG only, 2=per-style */
     uint8_t photo_style = *(const volatile uint8_t *)(uintptr_t)0x08cc1864u;
-    /* Verified S5 V2.9 Photo Style IDs: 0x0A/0x0B = V-Log, 0x0C = HLG, 0x1E..0x27 = My Photo Style 1..10 */
-    int is_rtl_style = (all_styles && style_bind != 1u) ||
-                       (photo_style == 0x0au) || (photo_style == 0x0bu) || (photo_style == 0x0cu) ||
-                       (photo_style >= 0x1eu && photo_style <= 0x27u);
-    if (cc_valid && style_bind == 2u)
-        is_rtl_style = 1;
+    /* Verified S5 V2.9 Photo Style IDs: 0x0A/0x0B=V-Log, 0x0C=HLG, 0x1E..0x27=My Photo Style 1..10,
+     * plus 0x00..0x09/0x0D..0x0F (Std/Vivid/Nat/Flat/Monochrome/Cinelike D2/V2/L.Mono/S) */
+    int is_vlog_hlg = (photo_style == 0x0au) || (photo_style == 0x0bu) || (photo_style == 0x0cu) ||
+                      (photo_style >= 0x1eu && photo_style <= 0x27u);
+    int is_rtl_style = (all_styles && style_bind != 1u) || is_vlog_hlg ||
+                       (cc_valid && style_bind == 2u);
+    uint8_t film_deco = cc_valid ? cc_bytes[79] : 0u; /* 0=off, 1=Spektr[Beta], 2=PhotoFrame */
     unsigned width  = get16(description + 0x1c);
     unsigned height = get16(description + 0x1e);
 
-    if (status || !is_rtl_style || get32(description + 0x20) != 2u ||
+    if (status || get32(description + 0x20) != 2u ||
         width < 1600u || width > 6000u || (width & 1u) ||
         height < 720u || height > 4000u || (height & 1u))
+        return status;
+    if (!is_rtl_style && film_deco != 2u)
         return status;
 
     const uint16_t *raw_slot = NULL;
@@ -264,36 +267,85 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
         !(y_address + y_bytes <= c_address || c_address + c_bytes <= y_address))
         return status;
 
-    unpack_beef9_to_ycbcr(raw_slot, dynamic_ycbcr_lut9);
+    if (is_rtl_style && raw_slot) {
+        unpack_beef9_to_ycbcr(raw_slot, dynamic_ycbcr_lut9);
 
-    cache_range(y_address, y_stride * height, 0);
-    cache_range(c_address, c_stride * height, 0);
+        cache_range(y_address, y_stride * height, 0);
+        cache_range(c_address, c_stride * height, 0);
 
-    for (unsigned row = 0; row < height; ++row) {
-        unsigned char *y = (void *)(uintptr_t)(y_address + row * y_stride);
-        int8_t *c = (int8_t *)(uintptr_t)(c_address + row * c_stride);
-        for (unsigned x = 0; x < width; x += 2u) {
-            unsigned cb_u = (unsigned)((int)c[x] + 128);
-            unsigned cr_u = (unsigned)((int)c[x + 1u] + 128);
-            const uint32_t *p_uv = dynamic_ycbcr_lut9 + (cr_u >> 5) * 81u + (cb_u >> 5) * 9u;
-            int cb_w = (int)(cb_u & 31u), cr_w = (int)(cr_u & 31u);
-            if (strength_idx == 0u) {
-                process_pair_ycbcr9(p_uv, y[x], y[x + 1u], cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
-            } else {
-                uint8_t y0_in = y[x], y1_in = y[x + 1u];
-                int8_t cb_in = c[x], cr_in = c[x + 1u];
-                process_pair_ycbcr9(p_uv, y0_in, y1_in, cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
-                int w = (int)(4u - strength_idx); /* 3=75%, 2=50%, 1=25% */
-                y[x]      = (uint8_t)(((int)y0_in * (4 - w) + (int)y[x] * w + 2) >> 2);
-                y[x + 1u] = (uint8_t)(((int)y1_in * (4 - w) + (int)y[x + 1u] * w + 2) >> 2);
-                c[x]      = (int8_t)(((int)cb_in * (4 - w) + (int)c[x] * w + 2) >> 2);
-                c[x + 1u] = (int8_t)(((int)cr_in * (4 - w) + (int)c[x + 1u] * w + 2) >> 2);
+        for (unsigned row = 0; row < height; ++row) {
+            unsigned char *y = (void *)(uintptr_t)(y_address + row * y_stride);
+            int8_t *c = (int8_t *)(uintptr_t)(c_address + row * c_stride);
+            for (unsigned x = 0; x < width; x += 2u) {
+                unsigned cb_u = (unsigned)((int)c[x] + 128);
+                unsigned cr_u = (unsigned)((int)c[x + 1u] + 128);
+                const uint32_t *p_uv = dynamic_ycbcr_lut9 + (cr_u >> 5) * 81u + (cb_u >> 5) * 9u;
+                int cb_w = (int)(cb_u & 31u), cr_w = (int)(cr_u & 31u);
+                if (strength_idx == 0u) {
+                    process_pair_ycbcr9(p_uv, y[x], y[x + 1u], cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
+                } else {
+                    uint8_t y0_in = y[x], y1_in = y[x + 1u];
+                    int8_t cb_in = c[x], cr_in = c[x + 1u];
+                    process_pair_ycbcr9(p_uv, y0_in, y1_in, cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
+                    int w = (int)(4u - strength_idx); /* 3=75%, 2=50%, 1=25% */
+                    y[x]      = (uint8_t)(((int)y0_in * (4 - w) + (int)y[x] * w + 2) >> 2);
+                    y[x + 1u] = (uint8_t)(((int)y1_in * (4 - w) + (int)y[x + 1u] * w + 2) >> 2);
+                    c[x]      = (int8_t)(((int)cb_in * (4 - w) + (int)c[x] * w + 2) >> 2);
+                    c[x + 1u] = (int8_t)(((int)cr_in * (4 - w) + (int)c[x + 1u] * w + 2) >> 2);
+                }
             }
         }
+        cache_range(y_address, y_stride * height, 1);
+        cache_range(c_address, c_stride * height, 1);
     }
 
-    cache_range(y_address, y_stride * height, 1);
-    cache_range(c_address, c_stride * height, 1);
+    /* PDeco integer PhotoFrame RTC 'YYYY.MM.DD' corner date stamp (zero VFP) */
+    if (film_deco == 2u) {
+        const volatile uint8_t *rtc = (const volatile uint8_t *)(uintptr_t)0x08aa047au;
+        uint16_t yr = (uint16_t)rtc[0] | ((uint16_t)rtc[1] << 8);
+        uint8_t mon = rtc[2], day = rtc[3];
+        if (yr >= 2000u && yr <= 2099u && mon >= 1u && mon <= 12u && day >= 1u && day <= 31u) {
+            static const uint8_t k_5x7_num[11][7] = {
+                {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e}, {0x04,0x0c,0x04,0x04,0x04,0x04,0x0e},
+                {0x0e,0x11,0x01,0x06,0x08,0x10,0x1f}, {0x1f,0x02,0x04,0x02,0x01,0x11,0x0e},
+                {0x02,0x06,0x0a,0x12,0x1f,0x02,0x02}, {0x1f,0x10,0x1e,0x01,0x01,0x11,0x0e},
+                {0x06,0x08,0x10,0x1e,0x11,0x11,0x0e}, {0x1f,0x01,0x02,0x04,0x08,0x08,0x08},
+                {0x0e,0x11,0x11,0x0e,0x11,0x11,0x0e}, {0x0e,0x11,0x11,0x0f,0x01,0x02,0x0c},
+                {0x00,0x00,0x00,0x00,0x00,0x0c,0x0c}
+            };
+            uint8_t seq[10] = {
+                (uint8_t)((yr / 1000u) % 10u), (uint8_t)((yr / 100u) % 10u),
+                (uint8_t)((yr / 10u) % 10u), (uint8_t)(yr % 10u), 10u,
+                (uint8_t)(mon / 10u), (uint8_t)(mon % 10u), 10u,
+                (uint8_t)(day / 10u), (uint8_t)(day % 10u)
+            };
+            unsigned scale = (width >= 3000u) ? 4u : 2u;
+            unsigned ox = (width > 12u * 6u * scale + 32u) ? (width - 12u * 6u * scale - 24u) : 16u;
+            unsigned oy = (height > 10u * scale + 24u) ? (height - 10u * scale - 24u) : 16u;
+            ox &= ~1u;
+            for (unsigned ch = 0u; ch < 10u; ++ch) {
+                for (unsigned r = 0u; r < 7u; ++r) {
+                    uint8_t bits = k_5x7_num[seq[ch]][r];
+                    for (unsigned col = 0u; col < 5u; ++col) {
+                        if (!(bits & (1u << (4u - col)))) continue;
+                        for (unsigned sy = 0u; sy < scale; ++sy) {
+                            unsigned py = oy + r * scale + sy;
+                            unsigned char *yp = (void *)(uintptr_t)(y_address + py * y_stride);
+                            int8_t *cp = (int8_t *)(uintptr_t)(c_address + py * c_stride);
+                            for (unsigned sx = 0u; sx < scale; ++sx) {
+                                unsigned px = ox + (ch * 6u + col) * scale + sx;
+                                yp[px] = 186u;
+                                cp[px & ~1u] = (int8_t)-72;
+                                cp[(px & ~1u) + 1u] = (int8_t)90;
+                            }
+                        }
+                    }
+                }
+            }
+            cache_range(y_address + oy * y_stride, 8u * scale * y_stride, 1);
+            cache_range(c_address + oy * c_stride, 8u * scale * c_stride, 1);
+        }
+    }
     return status;
 }
 

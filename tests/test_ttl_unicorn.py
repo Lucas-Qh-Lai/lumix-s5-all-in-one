@@ -63,10 +63,12 @@ TTL_PATCH_SITES = [
 ]
 
 
-def new_dual_uc(prog_bytes: bytes, mod_bytes: bytes) -> tuple[Uc, ctypes.Array]:
+def new_dual_uc(prog_bytes: bytes, mod_bytes: bytes, bss_size: int = 0) -> tuple[Uc, ctypes.Array]:
     buf = (ctypes.c_uint8 * MAP_SIZE)()
     ctypes.memmove(ctypes.addressof(buf) + (PROG_BASE_LOW - MAP_BASE_LO), prog_bytes, len(prog_bytes))
     ctypes.memmove(ctypes.addressof(buf) + (MOD_LOAD_ADDR - MAP_BASE_LO), mod_bytes, len(mod_bytes))
+    if bss_size > 0:
+        ctypes.memset(ctypes.addressof(buf) + (MOD_LOAD_ADDR - MAP_BASE_LO) + len(mod_bytes), 0, bss_size)
 
     mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
     mu.mem_map_ptr(MAP_BASE_LO, MAP_SIZE, UC_PROT_ALL, ctypes.addressof(buf))
@@ -100,10 +102,11 @@ def test_ttl_and_flash120() -> dict:
 
     prog_bytes = prog_path.read_bytes()
     mod_raw = mod_path.read_bytes()
+    bss_size = struct.unpack_from("<I", mod_raw, 20)[0]
     mod_payload = mod_raw[32:]
     syms = parse_elf32_syms(obj_path.read_bytes(), MOD_LOAD_ADDR)
 
-    mu, _ = new_dual_uc(prog_bytes, mod_payload)
+    mu, _ = new_dual_uc(prog_bytes, mod_payload, bss_size)
     orig_ttl_sites = snapshot_sites(mu, TTL_PATCH_SITES)
     orig_f120_hook = bytes(mu.mem_read(tb.FLASH120_HOOK_ADDR, 4))
     orig_tbl0 = bytes(mu.mem_read(tb.TBL0_ADDR, 20))

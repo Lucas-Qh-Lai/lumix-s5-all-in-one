@@ -91,6 +91,7 @@ def main() -> None:
         stock_leaf_key = h.e.read_mem(0x066BFD22, 16)
         stock_sd_200 = read_u32(h, 0x064BBE6A)
         stock_sd_probe = read_u32(h, 0x063CA3AE)
+        stock_sd_wifi = read_u32(h, 0x063E5EF4)
         stock_hhrs_ibis = read_u32(h, 0x066866F8)
         stock_lvcnd = read_u32(h, 0x06794B3E)
         stock_fmtfac = read_u32(h, 0x068263CE)
@@ -189,12 +190,40 @@ def main() -> None:
         assert h.e.read_mem(0x066BFD22, 16) == stock_leaf_key, "CRITICAL REDLINE BREACH: 0x066BFD22 modified!"
         report["checks"].append("Page 4 Monitor & SD Fix V2: WFM, CinHUD, Shutoff, SD Fix active; 0x063C1982/0x066BFD22 untouched")
 
+        # Page 6 (7 实验性功能): Verify items 42..45 (AF Boost, LiDAR, Wi-Fi UHS-II, Disable-All Experimental)
+        goto_item(h, 42)
+        assert h.state_byte(50) == 6
+        h.gui_key(4, 0)  # AF Boost -> 1
+        assert h.state_byte(74) == 1
+        goto_item(h, 43)
+        h.gui_key(4, 0)  # LiDAR -> 1
+        assert h.state_byte(75) == 1
+        goto_item(h, 44)
+        h.gui_key(4, 0)  # Wi-Fi Keep UHS-II -> 1
+        assert h.state_byte(87) == 1
+        assert read_u32(h, 0x063E5EF4) != stock_sd_wifi
+        assert h.e.read_mem(0x063C1982, 16) == stock_sd_phy
+        goto_item(h, 45)
+        h.gui_key(7, 0)  # SET -> 一键关闭全部实验项
+        assert h.state_byte(74) == 0 and h.state_byte(75) == 0 and h.state_byte(87) == 0
+        assert h.state_byte(98) == 3  # toast_code=3
+        assert read_u32(h, 0x063E5EF4) == stock_sd_wifi
+        assert read_u32(h, 0x064BBE6A) != stock_sd_200, "Stable SD Fix must stay active after disabling experimental items"
+        # Also verify empty slots are skipped cleanly (45 -> wraps cleanly to 0; 11 -> jumps to 14)
+        h.gui_key(6, 0)
+        assert h.state_byte(5) == 0 and h.state_byte(50) == 0
+        goto_item(h, 11)
+        h.gui_key(6, 0)
+        assert h.state_byte(5) == 14 and h.state_byte(50) == 2
+        report["checks"].append("Page 6 Dedicated Experimental Menu (4 items) & empty-slot cursor skipping verified")
+
         # Page 5: Reset All (item 40) -> atomic rollback of ALL V2 patches to exact stock bytes!
         goto_item(h, 40)
         h.gui_key(7, 0)  # SET -> Reset All
         assert h.state_byte(98) == 2
         assert read_u32(h, 0x064BBE6A) == stock_sd_200
         assert read_u32(h, 0x063CA3AE) == stock_sd_probe
+        assert read_u32(h, 0x063E5EF4) == stock_sd_wifi
         assert read_u32(h, 0x066866F8) == stock_hhrs_ibis
         assert read_u32(h, 0x06794B3E) == stock_lvcnd
         assert read_u32(h, 0x068263CE) == stock_fmtfac

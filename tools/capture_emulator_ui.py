@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Capture real QEMU ARMv7-A OpenVG Control Center screenshots across all 6 pages + S5II LUT Bar.
+"""Capture real QEMU ARMv7-A OpenVG Control Center screenshots across all 7 pages + S5II LUT Bar.
 
 Two-phase workflow (no extra packages needed in s5-qemu:alpine):
   1. `--capture` (runs inside s5-qemu:alpine): executes real S5_MOD.BIN cc_egl_swap_overlay
      inside QEMU, intercepts eglQuerySurface / vgGeti / vgSeti / vgSetfv / vgClear, and
      writes draw-primitive streams to work/qemu_ui_capture/frames.json.
   2. `--render` (runs on host .venv with Pillow): composites captured OpenVG rectangles onto
-     a clean 960x640 S5 viewfinder canvas and writes docs/screenshots/cc_page1..6.png,
+     a clean 960x640 S5 viewfinder canvas and writes docs/screenshots/cc_page1..7.png,
      cc_lut_bar.png, and cc_overview_grid.png.
 """
 
@@ -131,11 +131,12 @@ def capture_in_qemu() -> None:
             captured["views"].append({"tag": tag, "rects": rects})
             print(f"Captured {tag}: {len(rects)} vgClear primitives")
 
-        for p in range(6):
+        for p in range(7):
             # Pick a representative row on each page so selection highlight shines clearly
-            sel_row = [0, 1, 0, 2, 0, 6][p]
+            sel_row = [0, 1, 0, 2, 0, 4, 0][p]
             render_one(f"cc_page{p + 1}", 1, p * 7 + sel_row)
         render_one("cc_lut_bar", 2, 0)
+        render_one("cc_hud_overlay", 0, 0)
 
     FRAMES_JSON.parent.mkdir(parents=True, exist_ok=True)
     FRAMES_JSON.write_text(json.dumps(captured), encoding="utf-8")
@@ -165,6 +166,7 @@ def render_pngs() -> None:
         bdraw.line([(24, ry), (sw - 24, ry)], fill=(255, 255, 255, 18), width=1)
 
     page_imgs: list[Image.Image] = []
+    lut_bar_img: Image.Image | None = None
     for view in data["views"]:
         tag = view["tag"]
         overlay = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
@@ -180,16 +182,19 @@ def render_pngs() -> None:
         print(f"Rendered {out_path} ({sw}x{sh})")
         if tag.startswith("cc_page"):
             page_imgs.append(out)
+        elif tag == "cc_lut_bar":
+            lut_bar_img = out
 
-    if len(page_imgs) == 6:
-        # 3 cols x 2 rows overview grid (thumbnail 640x426 each -> 1960x884)
-        tw, th, pad = 620, 413, 18
-        gw = tw * 3 + pad * 4
+    if len(page_imgs) >= 7:
+        # 4 cols x 2 rows overview grid (Pages 1..7 + Live LUT Bar -> 1960x688)
+        grid_tiles = page_imgs[:7] + ([lut_bar_img] if lut_bar_img is not None else [])
+        tw, th, pad = 468, 312, 16
+        gw = tw * 4 + pad * 5
         gh = th * 2 + pad * 3
         grid = Image.new("RGB", (gw, gh), (8, 10, 14))
-        for idx, im in enumerate(page_imgs):
-            col = idx % 3
-            row = idx // 3
+        for idx, im in enumerate(grid_tiles):
+            col = idx % 4
+            row = idx // 4
             resized = im.resize((tw, th), Image.Resampling.LANCZOS)
             grid.paste(resized, (pad + col * (tw + pad), pad + row * (th + pad)))
         grid_path = OUT_DIR / "cc_overview_grid.png"

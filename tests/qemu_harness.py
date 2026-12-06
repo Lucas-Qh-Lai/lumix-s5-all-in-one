@@ -43,6 +43,7 @@ PARSE, OPEN, READ, WRITE, CLOSE, SEEK = (
     0x06426DA6, 0x067DC0D4, 0x06432F00, 0x067302D4, 0x067DA160, 0x067ADAC8
 )
 COMMIT, ISP, GET_DESC = 0x0683291C, 0x066AE6BC, 0x87864ACC
+ORIG_REAR_TOUCH, UI_RELEASE_MSG = 0x0686697C, 0x067F0DD0
 QUERIES = [
     0x06844CCA, 0x06844F22, 0x066A7100, 0x066A3714, 0x0663BDDC,
     0x066AB3CA, 0x066C1958, 0x066ADCFC, 0x066ADCBC,
@@ -356,6 +357,8 @@ class S5QemuHarness:
         self.forwarded: list[dict] = []
         self.fs_calls = 0
         self.commits = 0
+        self.stock_rear_touch: list[list[int]] = []
+        self.released_touch_msgs: list[int] = []
         self.calls: list[dict] = []
         self.syms = parse_elf32_syms((self.build_dir / "s5_loader.o").read_bytes(), LOADER_CAVE_LOW)
 
@@ -374,7 +377,7 @@ class S5QemuHarness:
     def __enter__(self) -> "S5QemuHarness":
         self.e = self.emu.__enter__()
         for addr in [RET, UI_ENTRY + 4, RAW_DISPATCH, PARSE, OPEN, READ, WRITE, CLOSE, SEEK,
-                     COMMIT, ISP, GET_DESC] + QUERIES:
+                     COMMIT, ISP, GET_DESC, ORIG_REAR_TOUCH, UI_RELEASE_MSG] + QUERIES:
             self.e.breakpoint_add(addr)
         for addr in (4, 12, 16):
             self.e.breakpoint_add(addr, kind=4)
@@ -448,6 +451,15 @@ class S5QemuHarness:
             self.ret()
         elif pc == GET_DESC:
             self.ret(0)
+        elif pc == ORIG_REAR_TOUCH:
+            pkt = e.read_reg(0)
+            xy = struct.unpack("<HH", e.read_mem(pkt, 4))
+            ev = struct.unpack("<H", e.read_mem(pkt + 8, 2))[0]
+            self.stock_rear_touch.append([xy[0], xy[1], ev])
+            self.ret()
+        elif pc == UI_RELEASE_MSG:
+            self.released_touch_msgs.append(e.read_reg(0))
+            self.ret()
         elif pc in (PARSE, OPEN, READ, WRITE, CLOSE, SEEK):
             self.fs_calls += 1
             r0, r1, r2, r3 = [e.read_reg(i) for i in range(4)]
@@ -550,3 +562,11 @@ class S5QemuHarness:
         struct.pack_into("<I", raw, bank + (4, 8, 12)[action], mask)
         self.e.write_mem(BUFFER, raw)
         self.call(RAW_TRANSLATOR, BUFFER)
+
+    def rear_touch(self, x: int, y: int, event: int = 1) -> None:
+        pkt = bytearray(22)
+        struct.pack_into("<HH", pkt, 0, x, y)
+        struct.pack_into("<H", pkt, 8, event)
+        self.e.write_mem(BUFFER + 0x200, pkt)
+        self.e.write_mem(BUFFER + 0x100, struct.pack("<4I", 0, 0, 0x11F410, BUFFER + 0x200))
+        assert self.call(RECEIVER, BUFFER + 0x100) == 1

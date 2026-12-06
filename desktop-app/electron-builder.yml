@@ -1,5 +1,5 @@
-appId: com.lumixs5.allinone.companion
-productName: LUMIX S5 Companion V2
+appId: com.lumixs5.lumideck
+productName: LumiDeck
 copyright: MIT License - LUMIX S5 Open Firmware Community
 directories:
   output: release
@@ -7,16 +7,34 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
+extraResources:
+  - from: ../dist
+    to: dist
+    filter:
+      - "S5_MOD.BIN"
+      - "MENU_BG.BIN"
+      - "SHA256SUMS.txt"
 mac:
+  icon: build/icon.icns
   category: public.app-category.photography
   target:
-    - dmg
-    - zip
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  artifactName: "LumiDeck-${version}-mac-${arch}.${ext}"
   darkModeSupport: true
 win:
+  icon: build/icon.ico
+  signAndEditExecutable: false
   target:
-    - nsis
-    - zip
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "LumiDeck-${version}-win-${arch}-Setup.${ext}"
 nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

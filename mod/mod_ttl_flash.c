@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "mod_mem.h"
+#include "mod_hook.h"
 #include "payloads_embed.h"
 
 /* TTL Flash Shutter-Lag Optimizer & Auto-120fps (FLASH120)
@@ -25,8 +26,11 @@
 #define TTL_ADAPTIVE_STATE      (TTL_ADAPTIVE_VA + 0x1E0u)
 
 #define TTL_FLASH120_HOOK_VA    0x86805A5Eu
+#define TTL_DFD_EXIT_GUARD_VA   0x06664348u /* bl 0x066642CC (DFD exit cleanup) */
+#define TTL_DFD_EXIT_TARGET     0x066642CCu
 #define TTL_TBL0_VA             0x86FAF7F8u
 #define TTL_TBL18_VA            0x86FAF8E8u
+#define MOD_ID_FLASH_DFD        60u
 
 #define TTL_MODE_OFF         0u
 #define TTL_MODE_ADAPTIVE    1u
@@ -36,6 +40,19 @@
 #define F120_MODE_OFF        0u
 #define F120_MODE_EVF120     1u
 #define F120_MODE_DFD120     2u
+#define F120_MODE_AF120      3u
+
+static uint8_t g_f120_active_mode = 0u;
+
+static uint32_t flash120_dfd_exit_guard_hook(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
+    typedef uint32_t (*dfd_exit_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
+    uint32_t ret = ((dfd_exit_fn)(uintptr_t)(TTL_DFD_EXIT_TARGET | 1u))(a0, a1, a2, a3);
+    /* Re-ensure 60fps stock fallback pointer safety if DFD leaves transient arbiter slot */
+    if (g_f120_active_mode != F120_MODE_DFD120 && *(const volatile uint32_t *)(uintptr_t)0x08B44240u > 60u) {
+        mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, 60u);
+    }
+    return ret;
+}
 
 static uint32_t ttl_movw_r0(uint16_t imm) {
     uint32_t imm4 = (imm >> 12) & 0xFu;
@@ -167,7 +184,7 @@ int mod_ttl_set(uint8_t mode, uint8_t compat_no_bounce) {
 }
 
 int mod_flash120_set(uint8_t mode) {
-    if (mode > F120_MODE_DFD120)
+    if (mode > F120_MODE_AF120)
         return 0;
 
     uint32_t bl_patch = mod_thumb_branch_u32(TTL_FLASH120_HOOK_VA, TTL_FLASH120_VA, 1);
@@ -176,19 +193,24 @@ int mod_flash120_set(uint8_t mode) {
     /* orig bytes 84 f8 a2 01 => hw1=0xF884, hw2=0x01A2; stage 00 e0 => 0xE000 */
     uint16_t o_hw1 = 0xF884u, o_hw2 = 0x01A2u;
 
-    if (mode == F120_MODE_OFF) {
+    /* Always roll back DFD exit guard cleanly unless switching INTO DFD120 */
+    mod_hook_rollback_module(MOD_ID_FLASH_DFD);
+    g_f120_active_mode = mode;
+
+    if (mode == F120_MODE_OFF || mode == F120_MODE_AF120) {
         if (!mod_patch_staged_u32(TTL_FLASH120_HOOK_VA, 0xE000u, o_hw1, o_hw2, p_hw1, p_hw2, o_hw1, o_hw2))
             return 0;
-        /* Restore TBL0 & TBL18 to stock 60fps */
+        /* Restore TBL0 to stock 60fps; TBL18 gets 120fps only for AF-only 120fps mode */
         mod_write_u32_dual(TTL_TBL0_VA + 0x04u, 0u);
         mod_write_u32_dual(TTL_TBL0_VA + 0x08u, 0u);
         mod_write_u32_dual(TTL_TBL0_VA + 0x0Cu, 60u);
         mod_write_u32_dual(TTL_TBL0_VA + 0x10u, 0x08AAC02Bu);
         mod_write_u32_dual(TTL_TBL18_VA + 0x04u, 0u);
         mod_write_u32_dual(TTL_TBL18_VA + 0x08u, 0u);
-        mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, 60u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, (mode == F120_MODE_AF120) ? 120u : 60u);
         mod_write_u32_dual(TTL_TBL18_VA + 0x10u, 0x08AAC1D8u);
-        mod_zero_bytes_dual(TTL_FLASH120_VA, sizeof(PAY_TTL_FLASH120_EVF));
+        if (mode == F120_MODE_OFF)
+            mod_zero_bytes_dual(TTL_FLASH120_VA, sizeof(PAY_TTL_FLASH120_EVF));
         return 1;
     }
 
@@ -196,6 +218,13 @@ int mod_flash120_set(uint8_t mode) {
     mod_write_bytes_dual(TTL_FLASH120_VA, cave_src, sizeof(PAY_TTL_FLASH120_EVF));
     if (!mod_patch_staged_u32(TTL_FLASH120_HOOK_VA, 0xE000u, o_hw1, o_hw2, p_hw1, p_hw2, p_hw1, p_hw2))
         return 0;
+    if (mode == F120_MODE_DFD120) {
+        uint32_t stk_dfd = mod_thumb_branch_u32(TTL_DFD_EXIT_GUARD_VA, TTL_DFD_EXIT_TARGET, 1);
+        uint32_t cur_dfd = mod_read_u32(TTL_DFD_EXIT_GUARD_VA);
+        uint32_t h_dfd   = mod_thumb_branch_u32(TTL_DFD_EXIT_GUARD_VA, (uint32_t)(uintptr_t)&flash120_dfd_exit_guard_hook, 1);
+        if (cur_dfd == stk_dfd || cur_dfd == h_dfd)
+            (void)mod_hook_patch_bl(MOD_ID_FLASH_DFD, TTL_DFD_EXIT_GUARD_VA, (uint32_t)(uintptr_t)&flash120_dfd_exit_guard_hook);
+    }
     return 1;
 }
 

@@ -1,116 +1,207 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { ArrowRight, Pause, Play } from "lucide-react";
 
-export const CameraTopDiagram: React.FC<{ readonly lang: "zh" | "en" }> = ({ lang }) => {
-  return (
-    <svg viewBox="0 0 460 220" className="diagram-svg" role="img" aria-label="LUMIX S5 Top Dials">
-      <defs>
-        <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#1E2532" />
-          <stop offset="100%" stopColor="#0E131B" />
-        </linearGradient>
-      </defs>
-      {/* Camera Top Silhouette */}
-      <rect x="28" y="46" width="404" height="128" rx="22" fill="url(#bodyGrad)" stroke="rgba(255,255,255,0.22)" strokeWidth="2" />
-      {/* EVF Prism hump */}
-      <rect x="172" y="28" width="116" height="96" rx="14" fill="#151B25" stroke="rgba(255,255,255,0.25)" strokeWidth="2" />
-      <text x="230" y="76" textAnchor="middle" fill="#94A3B8" fontSize="13" fontWeight="700">HOT SHOE / EVF</text>
+const BUTTON_RINGS = [
+  { keyZh: "回放 ▶", keyEn: "PLAY ▶", left: "11.94%", top: "35.86%" },
+  { keyZh: "AF-ON", keyEn: "AF-ON", left: "77.04%", top: "31.82%" },
+];
 
-      {/* Left Drive Dial (SINGLE) */}
-      <circle cx="98" cy="108" r="34" fill="#0B0F17" stroke="#38BDF8" strokeWidth="3" />
-      <circle cx="98" cy="108" r="39" fill="none" stroke="#38BDF8" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="4 4" />
-      <text x="98" y="104" textAnchor="middle" fill="#38BDF8" fontSize="13" fontWeight="800">SINGLE</text>
-      <text x="98" y="121" textAnchor="middle" fill="#E2E8F0" fontSize="10">
-        {lang === "zh" ? "左肩单拍档" : "Drive Dial"}
-      </text>
+export const LumixButtonGuide: React.FC<{
+  readonly lang: "zh" | "en";
+  readonly active?: boolean;
+  readonly children?: React.ReactNode;
+}> = ({ lang, active = true, children }) => {
+  const [stage, setStage] = useState<number>(1);
+  const [playing, setPlaying] = useState<boolean>(true);
 
-      {/* Right Mode Dial (P) */}
-      <circle cx="348" cy="106" r="35" fill="#0B0F17" stroke="#FBBF24" strokeWidth="3" />
-      <circle cx="348" cy="106" r="41" fill="none" stroke="#FBBF24" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="4 4" />
-      <text x="348" y="104" textAnchor="middle" fill="#FBBF24" fontSize="22" fontWeight="900">P</text>
-      <text x="348" y="122" textAnchor="middle" fill="#E2E8F0" fontSize="10">
-        {lang === "zh" ? "右肩 P 档" : "Mode = P"}
-      </text>
+  useEffect(() => {
+    if (!active || !playing) return;
+    const timer = window.setTimeout(() => {
+      setStage((s) => (s >= 2 ? 0 : s + 1));
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [active, playing, stage]);
 
-      {/* Red REC Button & Shutter */}
-      <circle cx="394" cy="142" r="14" fill="#18202C" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5" />
-      <circle cx="364" cy="154" r="8" fill="#EF4444" />
-      <text x="230" y="202" textAnchor="middle" fill="#CBD5E1" fontSize="13" fontWeight="600">
-        {lang === "zh"
-          ? "步骤 1：左肩拨盘切至「单拍」，右肩拨盘切至「P 档（非 iA）」"
-          : "Step 1: Left Drive Dial = SINGLE, Right Mode Dial = P"}
-      </text>
-    </svg>
-  );
-};
-
-export const CameraRearDiagram: React.FC<{ readonly lang: "zh" | "en" }> = ({ lang }) => {
-  return (
-    <svg viewBox="0 0 460 220" className="diagram-svg" role="img" aria-label="LUMIX S5 Rear Combo">
-      <rect x="28" y="34" width="404" height="148" rx="20" fill="#111722" stroke="rgba(255,255,255,0.22)" strokeWidth="2" />
-      {/* Vari-Angle LCD */}
-      <rect x="46" y="54" width="236" height="114" rx="10" fill="#070A0F" stroke="rgba(56,189,248,0.35)" strokeWidth="1.5" />
-      <text x="164" y="106" textAnchor="middle" fill="#38BDF8" fontSize="15" fontWeight="800">USB-C → PC(Tether)</text>
-      <text x="164" y="128" textAnchor="middle" fill="#94A3B8" fontSize="12">VID:PID = 04DA:2370</text>
-
-      {/* PLAY button (top-left highlighted) */}
-      <rect x="304" y="50" width="48" height="28" rx="8" fill="rgba(16,185,129,0.22)" stroke="#10B981" strokeWidth="2.5" />
-      <text x="328" y="68" textAnchor="middle" fill="#6EE7B7" fontSize="12" fontWeight="800">PLAY ▶</text>
-
-      {/* AF ON button (right highlighted) */}
-      <circle cx="386" cy="70" r="20" fill="rgba(251,191,36,0.22)" stroke="#FBBF24" strokeWidth="2.5" />
-      <text x="386" y="74" textAnchor="middle" fill="#FDE68A" fontSize="12" fontWeight="900">AF ON</text>
-
-      {/* Power Switch */}
-      <rect x="366" y="114" width="44" height="24" rx="12" fill="#1E293B" stroke="rgba(255,255,255,0.3)" />
-      <text x="388" y="130" textAnchor="middle" fill="#F8FAFC" fontSize="11" fontWeight="700">ON</text>
-
-      {/* Control Wheel */}
-      <circle cx="332" cy="128" r="24" fill="#0B0F17" stroke="rgba(255,255,255,0.22)" strokeWidth="2" />
-      <text x="332" y="132" textAnchor="middle" fill="#94A3B8" fontSize="10" fontWeight="700">SET</text>
-
-      <text x="230" y="204" textAnchor="middle" fill="#CBD5E1" fontSize="13" fontWeight="600">
-        {lang === "zh"
-          ? "步骤 2：关机状态下同时按住 [PLAY] + [AF ON] 并拨动电源开机，随后插 USB"
-          : "Step 2: Power OFF -> Hold [PLAY] + [AF ON] -> Power ON -> Plug USB"}
-      </text>
-    </svg>
-  );
-};
-
-export const RescueChannel4Diagram: React.FC<{ readonly lang: "zh" | "en" }> = ({ lang }) => {
   const steps =
     lang === "zh"
-      ? ["1. 拔出电池", "2. 拨至自拍", "3. 电源先 ON", "4. 按AF-ON+PLAY", "5. 冷插电池盲刷"]
-      : ["1. Pull Battery", "2. Self-Timer", "3. Switch ON", "4. Hold Combo", "5. Cold Insert"];
+      ? [
+          {
+            title: "先将相机关机，拨盘切至「单拍 + P 档」",
+            desc: "左肩驱动拨盘放在单拍（S），右肩模式拨盘放在 P 档，避免停在 iA 或录像档。",
+          },
+          {
+            title: "同时按住机背「回放 ▶」与「AF-ON」不松手",
+            desc: "参考右侧实拍机背图，双指分别稳稳按住左上角回放键与右上角 AF-ON 键。",
+          },
+          {
+            title: "保持按住并拨动电源至 ON，随后插入 USB-C 线",
+            desc: "机身进入服务模式后再松手，插好支持数据传输的 USB-C 线连接电脑即可识别。",
+          },
+        ]
+      : [
+          {
+            title: "Power OFF, set top dials to SINGLE + P",
+            desc: "Set the left Drive dial to Single and the right Mode dial to P.",
+          },
+          {
+            title: "Hold rear [PLAY ▶] + [AF-ON] together",
+            desc: "Press and hold both buttons marked on the real DC-S5 back photo.",
+          },
+          {
+            title: "Switch Power ON while holding, then plug USB-C",
+            desc: "Release both buttons once powered on, then connect a data-capable USB-C cable.",
+          },
+        ];
 
   return (
-    <svg viewBox="0 0 680 96" className="diagram-svg" role="img" aria-label="Channel 4 Cold Battery Sequence">
-      {steps.map((label, idx) => {
-        const x = 10 + idx * 134;
-        const accent = idx === 4 ? "#EF4444" : "#38BDF8";
-        return (
-          <g key={label}>
-            <rect
-              x={x}
-              y="14"
-              width="120"
-              height="64"
-              rx="14"
-              fill={idx === 4 ? "rgba(239,68,68,0.16)" : "rgba(56,189,248,0.10)"}
-              stroke={accent}
-              strokeWidth="1.8"
+    <section className="camera-guide" aria-label="LUMIX S5 Service Mode Button Guide">
+      <div>
+        <ol className="camera-guide__list">
+          {steps.map((s, idx) => (
+            <li key={s.title} aria-current={stage === idx ? "step" : undefined}>
+              <strong>{s.title}</strong>
+              <p>{s.desc}</p>
+            </li>
+          ))}
+        </ol>
+        {children}
+      </div>
+
+      <figure className="camera-guide__figure" data-stage={stage} data-playing={playing && active}>
+        <div className="camera-guide__surface">
+          <div className="camera-guide__photo">
+            <img
+              src="./images/dc-s5-back.webp"
+              alt={lang === "zh" ? "松下 DC-S5 机背按键实拍图" : "Panasonic DC-S5 rear buttons"}
+              width="1080"
+              height="792"
             />
-            <text x={x + 60} y="51" textAnchor="middle" fill="#F8FAFC" fontSize="13.5" fontWeight="800">
-              {label}
-            </text>
-            {idx < 4 && (
-              <text x={x + 127} y="52" textAnchor="middle" fill="#64748B" fontSize="16" fontWeight="900">
-                →
-              </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
+            {BUTTON_RINGS.map((b) => (
+              <span
+                key={b.keyEn}
+                className="camera-guide__ring"
+                style={{ left: b.left, top: b.top }}
+                aria-hidden="true"
+              >
+                <span>{lang === "zh" ? b.keyZh : b.keyEn}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+        <figcaption>
+          <span className="camera-guide__power">
+            <span className={`camera-guide__power-dot ${stage === 2 ? "on" : ""}`} />
+            {stage === 2 ? "POWER ON" : "POWER OFF"}
+          </span>
+          <button
+            type="button"
+            className="camera-guide__play"
+            onClick={() => setPlaying((p) => !p)}
+          >
+            {playing ? <Pause size={13} /> : <Play size={13} />}
+            {playing
+              ? lang === "zh"
+                ? "暂停演示"
+                : "Pause Demo"
+              : lang === "zh"
+                ? "演示按键"
+                : "Play Demo"}
+          </button>
+        </figcaption>
+      </figure>
+    </section>
+  );
+};
+
+export const CameraFrontStudioCard: React.FC<{
+  readonly lang: "zh" | "en";
+  readonly onGoUsb: () => void;
+}> = ({ lang, onGoUsb }) => {
+  return (
+    <div className="front-studio-grid">
+      <div className="studio-photo-card">
+        <img
+          src="./images/dc-s5-front.webp"
+          alt="Panasonic Lumix DC-S5"
+          width="961"
+          height="801"
+        />
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: "#475569", marginTop: 4 }}>
+          Panasonic LUMIX DC-S5 · {lang === "zh" ? "仅限初代 S5 机身 (FW V2.90)" : "Original DC-S5 Only (FW V2.90)"}
+        </div>
+      </div>
+
+      <div className="inset-group">
+        <div className="inset-row">
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+              {lang === "zh" ? "1. 下载并核对松下官方 V2.90 固件" : "1. Download & verify official V2.90 firmware"}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+              {lang === "zh" ? "支持点击下方按钮一键直达松下官网下载页" : "Use the 1-click official Panasonic download button below"}
+            </div>
+          </div>
+          <span className="badge stable">STEP 1</span>
+        </div>
+        <div className="inset-row">
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+              {lang === "zh" ? "2. 通过 USB 进入服务模式并安全更新" : "2. Connect via USB service mode & update"}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+              {lang === "zh" ? "配备实拍机背按键演示，拔线不关机直刷即可" : "Clear rear camera photo demo — never reboot after bypass"}
+            </div>
+          </div>
+          <span className="badge warning">STEP 2</span>
+        </div>
+        <div className="inset-row">
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+              {lang === "zh" ? "3. 机内 7 页触控控制中心随心开关" : "3. 7-page touch Control Center inside camera"}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+              {lang === "zh" ? "稳健功能与第 7 页实验功能独立分区，随时一键复原" : "Experimental toggles isolated cleanly on Page 7 with 1-click reset"}
+            </div>
+          </div>
+          <button type="button" className="pill-btn" onClick={onGoUsb}>
+            {lang === "zh" ? "查看按键演示" : "Button Guide"}
+            <ArrowRight size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const RescueStepsStrip: React.FC<{ readonly lang: "zh" | "en" }> = ({ lang }) => {
+  const steps =
+    lang === "zh"
+      ? [
+          { n: "1", t: "拔出电池", s: "确保机身完全断电" },
+          { n: "2", t: "拨到自拍档", s: "左肩拨盘切至自拍" },
+          { n: "3", t: "电源先拨 ON", s: "无电池状态下开启" },
+          { n: "4", t: "按住 PLAY+AF-ON", s: "双键按紧不要松手" },
+          { n: "5", t: "插入电池盲刷", s: "自动刷回官方 V2.90", final: true },
+        ]
+      : [
+          { n: "1", t: "Pull Battery", s: "Power down completely" },
+          { n: "2", t: "Self-Timer Dial", s: "Left dial to self-timer" },
+          { n: "3", t: "Switch Power ON", s: "Before inserting battery" },
+          { n: "4", t: "Hold PLAY+AF-ON", s: "Keep both keys pressed" },
+          { n: "5", t: "Insert Battery", s: "Auto-flashes stock V2.90", final: true },
+        ];
+
+  return (
+    <div className="rescue-steps-strip">
+      {steps.map((st) => (
+        <div key={st.n} className={`rescue-step-pill ${st.final ? "final" : ""}`}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: st.final ? "var(--red)" : "var(--cyan)" }}>
+            STEP {st.n}
+          </div>
+          <div style={{ fontSize: 13.5, fontWeight: 800 }}>{st.t}</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{st.s}</div>
+        </div>
+      ))}
+    </div>
   );
 };

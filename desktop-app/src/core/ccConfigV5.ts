@@ -51,6 +51,7 @@ export interface CcConfigV5 {
   hiresCh1Lock: number; // +91
   lutStyleBind: number; // +92
   styleLutMap: [number, number, number, number, number, number, number, number]; // +93..+100
+  wfmOpacityIdx?: number; // +101: 0=75%, 1=100%, 2=50%
 }
 
 export function createDefaultCcConfigV5(): CcConfigV5 {
@@ -98,6 +99,7 @@ export function createDefaultCcConfigV5(): CcConfigV5 {
     hiresCh1Lock: 1,
     lutStyleBind: 0,
     styleLutMap: [0, 0, 0, 0, 0, 0, 0, 0],
+    wfmOpacityIdx: 0,
   };
 }
 
@@ -175,7 +177,8 @@ export function encodeCcDiskCfgV5(cfg: CcConfigV5): Uint8Array {
   for (let k = 0; k < 8; k++) {
     buf[93 + k] = (cfg.styleLutMap[k] ?? 0) & 0xff;
   }
-  // +101..+123 remain zero (`v5_pad[22]`, aligned checksum at +124)
+  buf[101] = (cfg.wfmOpacityIdx ?? 0) & 0xff;
+  // +102..+123 remain zero (`v5_pad[21]`, aligned checksum at +124)
   const checksum = computeCcCfgChecksum(buf);
   view.setUint32(124, checksum, true);
   return buf;
@@ -256,5 +259,6 @@ export function decodeCcDiskCfgV5(buf: Uint8Array): CcConfigV5 {
     hiresCh1Lock: buf[91],
     lutStyleBind: buf[92],
     styleLutMap,
+    wfmOpacityIdx: buf[101],
   };
 }

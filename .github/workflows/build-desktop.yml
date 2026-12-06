@@ -1,4 +1,4 @@
-name: Desktop Companion App CI
+name: LumiDeck Native App CI (macOS & Windows)
 
 on:
   push:
@@ -18,10 +18,10 @@ jobs:
         include:
           - os: macos-latest
             platform: mac
-            artifact_cmd: npm run build
+            artifact_cmd: npx electron-builder --mac dmg --arm64 --x64
           - os: windows-latest
             platform: win
-            artifact_cmd: npm run build
+            artifact_cmd: npx electron-builder --win nsis --x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -40,4 +40,13 @@ jobs:
           npm run typecheck
           npm test
       - name: Build Renderer & Main Process
+        run: npm run build
+      - name: Package Native Installers (.dmg / .exe)
         run: ${{ matrix.artifact_cmd }}
+      - name: Upload Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumideck-${{ matrix.platform }}-installer
+          path: |
+            desktop-app/release/*.dmg
+            desktop-app/release/*.exe

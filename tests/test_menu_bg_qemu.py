@@ -75,7 +75,9 @@ def main() -> None:
         assert h.open_control_center() == 1
 
         # 1. Missing MENU_BG.BIN reports menu_bg_err == 1 without modifying hooks
-        for _ in range(27):
+        for _ in range(56):
+            if h.state_byte(5) == 27:
+                break
             h.gui_key(6, 0)  # Down to item 27 ("自定义菜单背景")
         assert h.state_byte(5) == 27
         h.gui_key(4, 0)  # Right

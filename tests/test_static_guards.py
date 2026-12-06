@@ -73,7 +73,9 @@ def main() -> None:
     checks.append(check_bytes(prog, PROG_BASE, 0x064759BE, bytes.fromhex("cdf1b0f9"), "ldr_raw_input_callsite"))
     checks.append(check_bytes(prog, PROG_BASE, 0x064759C6, bytes.fromhex("cdf15bfe"), "ldr_key_callsite"))
     checks.append(check_bytes(prog, PROG_BASE, 0x066BEEA6, bytes.fromhex("2de9f041"), "ui_event_prologue"))
-    checks.append(check_bytes(prog, PROG_BASE, 0x068596AE, bytes.fromhex("ccf733fc"), "setup_menu_01b5"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0685942A, bytes.fromhex("4af0bcf8"), "setup_menu_01ca_online_manual"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x068596AE, bytes.fromhex("ccf733fc"), "setup_menu_01b5_pixel_refresh_untouched"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06475BCC, bytes.fromhex("f0f3d6fe"), "rear_touch_msg_call"))
     checks.append(check_bytes(prog, PROG_BASE, 0x0686A074, bytes.fromhex("fbf7c5f4"), "fn_lut_select"))
     checks.append(check_bytes(prog, PROG_BASE, 0x066AE7C4, bytes.fromhex("f2f716f8"), "lv_style_gate"))
     checks.append(check_bytes(prog, PROG_BASE, 0x064C3CDA, bytes.fromhex("2de9f041"), "egl_swap_prologue"))
@@ -184,11 +186,28 @@ def main() -> None:
         (0x066A29B4, "a1f14ffc", "v2_mburst_burst_start_callsite"),
         (0x067207F4, "f3f508fc", "v2_mburst_burst_lv_callsite"),
         (0x06710F66, "5ff0aefc", "v2_mburst_arm_hook_callsite"),
+        # Newly verified V2.1 real hardware hooks
+        (0x06664348, "fff7c0ff", "v2_flash120_dfd_exit_guard"),
+        (0x0678DA14, "fef520fa", "v2_wfm_setconfig_bl"),
+        (0x0678D9AC, "fef54dfb", "v2_vsc_setconfig_bl"),
+        (0x0657A54E, "70b5a44c", "v2_mshut_stage1_prologue"),
+        (0x0657A618, "10b50446", "v2_mshut_stage2_prologue"),
+        (0x067B0A18, "10b53c4c", "v2_mshut_emerg_prologue"),
+        (0x065DBF18, "8af6e5fb", "v2_hhrs_motion_get"),
+        (0x068AB4FE, "bbf7f6f0", "v2_hhrs_motion_set"),
+        (0x067C37EA, "01f02afb", "v2_hhrs_frame_cmd"),
+        (0x0679E712, "c6f6b7ff", "v2_hhrs_fusion_queue"),
+        (0x0671051A, "fff75bf9", "v2_timelaps_record_ae"),
+        (0x066ABF9A, "12f099f8", "v2_timelaps_release_callsite"),
+        (0x067E077A, "29f01cf9", "v2_af_boost_multi_callsite"),
+        (0x067E07A6, "29f006f9", "v2_af_boost_sng_callsite"),
     ]
     for va, hx, name in v2_prog_checks:
         checks.append(check_bytes(prog, PROG_BASE, va, bytes.fromhex(hx), name))
     checks.append(check_bytes(pb1, PB1_BASE, 0x8727BEC2, bytes.fromhex("c2f081fb"), "v2_wfm_pb1_callsite"))
     checks.append(check_bytes(pb1, PB1_BASE, 0x8736368A, bytes.fromhex("10b50446"), "v2_cn_lang_osd_set_lang"))
+    checks.append(check_bytes(pb1, PB1_BASE, 0x8727B8F4, bytes.fromhex("e7f0c9fe"), "v2_cn_lang_pb1_set_call"))
+    checks.append(check_bytes(pb1, PB1_BASE, 0x873635D8, bytes.fromhex("bdf427dd"), "v2_cn_lang_pb1_get_call"))
 
     # Disassembly probes for VG_SCISSORING, WFM, and UI table usage
     disasms = {
