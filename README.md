@@ -2,7 +2,7 @@
 
 # Panasonic Lumix DC-S5 (FW V2.90) 全功能开源增强固件 · All-in-One V2
 
-> **纯黑松下原厂风格触控 UI · 7 大分类页面 42 项全可调控制（移除全部只读占位 · 第 7 页独立实验区） · 替换「在线使用手册」入口（保留原厂像素刷新） · LumiDeck「光匣」macOS `.dmg` / Windows `.exe` 安装包（含官方 V2.90 一键下载与 GitHub Release 更新检查） · 10 套离线 QEMU/Unicorn 仿真全通过**
+> **纯黑松下原厂风格触控 UI · 7 大分类页面 42 项全可调控制（移除全部只读占位 · 第 7 页独立实验区） · 替换「在线使用手册」入口（保留原厂像素刷新） · LumiDeck「光匣」v1.0.1（强制先底座后 Mod 流程 · 直接内置两版底座固件无需官网下原厂验证 · 写卡自动弹出 SD · 修复控制中心空菜单与 USB 绕过逻辑） · 全套离线 QEMU/Unicorn 仿真通过**
 
 > [!WARNING]
 > **免责声明 / Legal & Safety Disclaimer**：本项目为独立开源社区技术研究与验证项目，与松下（Panasonic）无任何官方关联，软件按「现状（AS-IS）」提供。固件已通过 10 套离线 QEMU / Unicorn 仿真校验，但尚未经过实体真机全量上电实测（`hardware_tested: false`）。**任何刷机操作及启用第 7 页实验性功能之风险均由用户自行承担**；严禁跨机型刷入（仅限初代 DC-S5 `MC801` V2.90）。
@@ -82,11 +82,10 @@
   3. **`Wi-Fi 保持 UHS-II`**（`wifi_uhs2_keep`，在 `0x063E5EF4` 拦截 `a1 == 1` 降速，保持无线传输期间 UHS-II 速率）
 - 内置 **`一键关闭全部实验项`**（安全撤回全部 3 个实验 Hook 同时保留稳健模块与 SD 修复）以及 **实时激活计数（默认 `0/3`）**。
 
-### 8. LumiDeck（「光匣」，`desktop-app/`）原生跨平台桌面端与一键安装包
-- **Apple 设计语言与官方 V2.90 一键直达**：采用 **macOS Sequoia（半透磨砂侧栏 + 原生深浅色 vibrancy）** 与 **Windows 10/11（`titleBarOverlay` 暗浅自适应）** 视觉规范；内置 **松下官方 V2.90 固件下载直达按钮**（`s5_dl.html`），并采用 **Lumix Tool 同款实拍机背真机照 + 动画按键环指引**（`回放 ▶ + AF-ON` 一目了然）。
-- **面向普通用户去黑话 + 独立分页**：日常步骤隐藏晦涩十六进制地址黑话，将硬核技术边界集中收纳在独立 **「技术说明与边界」** 分页；第 7 页 **「实验性功能」** 受独立风险锁门控并内置免责声明。
-- **「关于与检查更新」页面（GitHub Release）**：内置作者 **`@Lucas-Qh-Lai`** 与项目仓库链接、完整 9 个参考上游仓库与独立贡献者致谢卡片，支持一键 **刷新查询 GitHub Release** 并在发现新版时自动匹配 `.dmg` / `.exe` 一键跳转下载。
-- **一键安装包产物（`desktop-app/release/`）**：支持原生 **`LumiDeck-1.0.0-mac-arm64.dmg`**（`hdiutil verify` 有效）与 **`LumiDeck-1.0.0-win-x64-Setup.exe`**（NSIS 一键安装包），安装包内仅携带开源 `S5_MOD.BIN`/`MENU_BG.BIN`，零版权固件残留。
+### 8. LumiDeck（「光匣」，`desktop-app/`）v1.0.1 原生跨平台桌面端与一键安装包
+- **严格分步向导 + 免下载直接内置双底座**：强制引导顺序 **① 先刷底座（内置 `S5___V30_stock_ecdsa.bin` 安全版 与 `S5___V30.bin` 永久免绕过版，无需用户自己去松下官网下载官方 V2.90 核验） → ② 再写入 `S5_MOD.BIN` 与配置**，彻底杜绝步骤误导；官方 V2.90 下载仅保留在「四级应急救砖箱」中。
+- **跨平台真机 USB 服务模式 + 写卡自动弹出 SD**：集成内置 **WebUSB (`04DA:2370`)** + Python WinUSB/libusb 双通道，完整执行锚点校验、无线安全门检查与 5 项 USB 阻断门清除（移除默认假连 Mock）；底座与 Mod 写入校验完成后自动安全弹出 SD 卡（macOS `diskutil eject` / Windows Shell 弹出 / Linux `udisksctl`）。
+- **「关于与检查更新」与安装包**：采用 macOS vibrancy 与 Windows 暗浅自适应视觉规范，支持 GitHub Release 更新检查与打包产物（`LumiDeck-1.0.1-mac-arm64.dmg`、`LumiDeck-1.0.1-mac-x64.dmg`、`LumiDeck-1.0.1-win-x64-Setup.exe`）。
 
 ### 9. 未纳入本版固件的功能与原因总表（含 S9 / 社区调研对照）
 
@@ -114,25 +113,40 @@
 > - 下载页面：**[Panasonic 官方 DC-S5 V2.90 固件下载页 (`s5_dl.html`)](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5_dl.html)**（更新日志与说明：[`s5.html`](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5.html)）
 > - 下载 `S5___V29.zip`（约 84 MB）并解压出 `S5___V29.bin`（`90,238,464 B`，SHA-256 `b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1`）即可在 LumiDeck 中一键校验或制作救砖盘。
 
-### 路径 A：使用 LumiDeck（「光匣」）桌面应用向导（推荐）
+### 路径 A：使用 LumiDeck（「光匣」）v1.0.1 桌面向导（强制严格两步顺序）
 
-- 直接安装 **`desktop-app/release/LumiDeck-1.0.0-mac-arm64.dmg`**（macOS）或 **`desktop-app/release/LumiDeck-1.0.0-win-x64-Setup.exe`**（Windows），也可源码启动：
+- 直接安装 GitHub Release 发布的 **`LumiDeck-1.0.1-mac-arm64.dmg`** / **`mac-x64.dmg`**（macOS）或 **`LumiDeck-1.0.1-win-x64-Setup.exe`**（Windows），也可源码启动：
 ```bash
 cd desktop-app
 npm install --no-audit --no-fund
 npm run dev          # 或 npm run typecheck && npm test && npm run build
 ```
 
-1. **下载并核验官方 V2.90**：在 LumiDeck 第 1 页直接点击「前往松下官网一键下载 V2.90」，解压得到 `S5___V29.bin` 后拖入核对 SHA-256，底座选择推荐的 **`S5___V30_stock_ecdsa.bin`**（零永久签名修改）。
-2. **裁剪写卡**：按需勾选第 1–6 页稳健功能并写入相机槽 1 SD 卡（`S5_MOD.BIN` + `S5_CC.CFG v5`），自动清 `._*` 并做逐字节回读校验。
-3. **按实机图进 USB 跳签刷入（绝不关机重启！）**：参照第 2 页 Lumix Tool 同款机背动画指引，右肩 `P` 档 + 左肩 `Single` + 按住 `PLAY + AF ON` 开机插 USB（`04DA:2370`）→ 写入跳签并安全断连 → 拔掉 USB → **切勿重启或拔电池 → 直接进相机「设置 → 版本显示 → 固件更新」**。
+1. **第一步 · 刷入内置底座固件（1A → 1B → 1C）**：
+   - **1A 选底座写 SD（免官网下载）**：在 LumiDeck 第 1 页直接二选一内置底座——推荐 **`S5___V30_stock_ecdsa.bin`**（不改签章），或选 **`S5___V30.bin`**（永久免绕过）——选定卡槽 1 SD 卡后一键写入并校验，软件完成后**自动弹出 SD 卡**。
+   - **1B 相机进 USB 服务模式并绕过验证**：SD 卡插回相机**卡槽 1**；**先在相机菜单关闭 Wi-Fi 与蓝牙**；关机后右肩 `P` 档 + 左肩 `Single` + 按住 **`PLAY + AF-ON`** 开机并连接 USB-C（`04DA:2370`），点击检测与绕过（写入 `0x0200` + `0x8631801A=1` + `0x8631801C=1` + 清除 5 项阻断门 + 解锁更新按钮）后干净断开 USB。
+   - **1C 保持开机机内升级**：**⚠️ 切勿开关机或拔电池！** 拔掉 USB 线 → 进相机菜单 **`设置 → 版本显示 → 固件更新`** 完成刷写；重启后在「设置」中确认看到「**控制中心**」入口再点击确认解锁第二步。
+2. **第二步 · 放置并配置 `S5_MOD.BIN`（写完自动弹出）**：
+   - 切到 LumiDeck 第二步自由选配功能 → 写入 `S5_MOD.BIN`、`S5_CC.CFG` (v5) 等至卡槽 1 SD 卡 → 校验 SHA-256 并自动清 `._*` 后**自动安全弹出 SD 卡** → 插回相机开机即可使用。
 
 ### 四级应急救砖与冲突架构图
-- 详情见 **[docs/CONFLICT_MATRIX.md](docs/CONFLICT_MATRIX.md)** 与 **[docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md)**：支持 1 级控制中心一键全撤回、2 级拔卡/2 次崩坏自动 `Safe Mode`、3 级 USB 热更恢复、4 级 `MC801.upd` 冷插电池盲刷。
+- 详情见 **[docs/CONFLICT_MATRIX.md](docs/CONFLICT_MATRIX.md)** 与 **[docs/REAL_CAMERA_TEST_GUIDE.md](docs/REAL_CAMERA_TEST_GUIDE.md)**：支持 1 级控制中心一键全撤回、2 级拔卡/2 次崩坏自动 `Safe Mode`、3 级 USB 热更恢复、4 级 `MC801.upd` 冷插电池盲刷（官网 `S5___V29.bin` 下载校验入口在 LumiDeck「四级应急救砖箱」内）。
 
 ---
 
-## 三、全量构建与 10 套离线验证结果
+## 三、故障排查指南（Troubleshooting）
+
+| 常见故障现象 | 根本原因排查 | 解决操作步骤 |
+| :--- | :--- | :--- |
+| **1. 设置里已出现「控制中心」，但点进去没有菜单 / 闪退** | **v1.0.0 已知严重缺陷（已在 v1.0.1 修复）**：`FS_MODE_READ` 误为 `0x0401` 被真机 `0x067DBE96` 以 `0xA403` 拒读导致 `S5_MOD.BIN` 未加载；以及 `mod_heap` 句柄/OpenVG 视口状态差异。另外若卡内无 `S5_MOD.BIN` 或残留 macOS `._*` 也会不加载。 | 1. 升级并重刷 **`v1.0.1`** 底座；<br>2. 用 LumiDeck v1.0.1 第二步重新写入新版 **`S5_MOD.BIN`** 到**卡槽 1** 根目录；<br>3. 开机后轻按任意物理按键唤醒 Loader 10ms 热加载，再进 `设置 → 控制中心`。 |
+| **2. USB 绕过后相机菜单「固件更新」仍灰色点不动 / 报无效文件** | ① 绕过后误关机重启导致内存 `0x8631801A` 清零；<br>② 旧版 `recover.py`/软件未清除 `0x88AA0DE4 / 0x88CC0DCC / 0x88CC0DCB / 0x88CA96AC / 0x88CC1DA0` 5 项 USB 阻断门及未置 `0x88A749BE=4`；<br>③ 相机仍开着 Wi-Fi/蓝牙触发安全锁；<br>④ 卡根目录存在多个 `.bin` 或 `._S5___V30*.bin`。 | 1. 相机菜单先关掉 **Wi-Fi 与蓝牙**；<br>2. 重新进 `PLAY + AF-ON` 服务模式并用 LumiDeck v1.0.1 或 `tools/recover.py --apply` 执行绕过；<br>3. **绝不关机或拔电池**，直接拔掉 USB 线 → `设置 → 版本显示 → 固件更新`；<br>4. 确认卡槽 1 只留 1 个目标底座 `.bin`。 |
+| **3. 连接 USB 服务模式识别不到相机 (`04DA:2370`)** | 拨盘不在 `P + Single`、使用了仅充电线、或 Windows 未对 `04DA:2370` 安装 WinUSB。 | ① 确认用支持数据传输的 USB-C 线；② 拨盘调至 **单拍 `S` + `P` 档** 按住 `PLAY + AF-ON` 开机再插线；③ **Windows** 用 **Zadig**（`Options → List All Devices`）把 `04DA:2370` 设为 **`WinUSB`**；④ **macOS / Linux** 直接使用 LumiDeck 内置 WebUSB（CLI `s5svc.py` 需 `pyusb + libusb`）。 |
+| **4. 自动弹出 SD 卡提示未能弹出 / 触发开机 Safe Mode** | Finder / 资源管理器 / 杀毒软件正在占用 SD 卡卷；或 SD 卡根目录残留损坏的 `S5_CC.CFG`。 | ① 先关闭预览图窗口再手动在 Finder/资源管理器「安全推出」；<br>② 若连续两次加载失败熔断进原厂 `Safe Mode`，拔卡删掉 `S5_CC.CFG` 并重新用 LumiDeck 写卡。 |
+| **5. 需要彻底恢复出厂原厂官方固件** | 正常使用直接删卡上 `S5_MOD.BIN` 即可回原厂接口；如需彻底退回官方未改底座或极端救砖。 | 打开 LumiDeck **「四级应急救砖箱」**，按指引从松下官网下载并核验 `S5___V29.bin`（SHA-256 `b2ec4aee...0827e1`）：可通过 USB 绕过在线刷回，或改名 `MC801.upd` 走通道 4 冷插电池盲刷恢复。 |
+
+---
+
+## 四、全量构建与 10 套离线验证结果
 
 ```bash
 # 1. 重建字库、模式 A 底座、S5_MOD.BIN 与双镜像打包校验
@@ -159,11 +173,11 @@ docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine sh -c \
 | `video_qemu` / `control_center_qemu` / `menu_bg_qemu` | 视频解锁回滚、100 SD LUT、机背触控与 EVF 防误触、`MBG3` | **5/5 + 9/9 + 4/4 PASS** |
 | `v2_modules_qemu` & `full_coexistence_qemu` | `0x06642F5C`、2 次熔断、第 7 页实验隔离一键关闭、V2 全共存与回滚 | **9/9 + 10/10 PASS** |
 | `ttl_flash120_unicorn` & `fn2_preview_unicorn` | `ADAPTIVE v4.5`、`FLASH120`、`MBURST` 与 Fn2 状态机及 ISO 护栏 | **20/20 + 21/21 PASS** |
-| **LumiDeck (`desktop-app`)** | `CcDiskCfg v5` 128B、互斥裁剪、Mock USB、SD 回读、`MC801.upd`、`GitHub Release 更新检查` | **6/6 PASS** |
+| **LumiDeck (`desktop-app`)** | `CcDiskCfg v5` 128B、内置双底座、SD 自动弹出、WebUSB `04DA:2370` 5 门 RMW、`MC801.upd` | **8/8 PASS** |
 
 ---
 
-## 四、欢迎共建 & 致谢上游社区
+## 五、欢迎共建 & 致谢上游社区
 
 - 欢迎人类与 AI Agent 参考 **[AGENTS.md](AGENTS.md)** 共同完善与提交实机兼容性测试报告。
 - 诚挚致谢松下开源相机社区全部先驱：[**LumiMod/Luminol**](https://github.com/LumiMod/Luminol)、[**Lumix_Tool / s5-emulator**](https://github.com/LumiMod/Lumix_Tool)、[**CeciliaSong/Luminol-S5D**](https://github.com/CeciliaSong/Luminol-S5D)、[**shejicat/Luminol-FormatFactory**](https://github.com/shejicat/Luminol-FormatFactory)、[**zhy-666-6/luminol-lut-binding**](https://github.com/zhy-666-6/luminol-lut-binding)、[**huaimin233/DC-S5-Flash-Delay-Fix**](https://github.com/huaimin233/DC-S5-Flash-Delay-Fix)、[**rileydeacon/s5-unlocker**](https://github.com/rileydeacon/s5-unlocker)、[**williamwu1234**](https://github.com/williamwu1234/S5-reverse-engineering-core)、[**yis2014**](https://github.com/yis2014/Lumix_Tool)、**Siegfried82**、**qh7574**、**ybh8341**、**a2972693369-cloud** 与 **lhsheung**。

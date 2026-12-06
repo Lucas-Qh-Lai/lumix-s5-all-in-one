@@ -21,10 +21,14 @@ Usage:
 """
 import ctypes
 import ctypes.wintypes as wt
+import json
 import struct
 import sys
 import time
-import winreg
+try:
+    import winreg
+except ImportError:  # macOS / Linux
+    winreg = None
 
 VID = 0x04DA
 PID = 0x2370
@@ -63,99 +67,128 @@ class WINUSB_SETUP_PACKET(ctypes.Structure):
     ]
 
 
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-winusb = ctypes.WinDLL("winusb", use_last_error=True)
+if sys.platform == "win32":
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    winusb = ctypes.WinDLL("winusb", use_last_error=True)
 
-CreateFileW = kernel32.CreateFileW
-CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p,
-                        wt.DWORD, wt.DWORD, wt.HANDLE]
-CreateFileW.restype = wt.HANDLE
+    CreateFileW = kernel32.CreateFileW
+    CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p,
+                            wt.DWORD, wt.DWORD, wt.HANDLE]
+    CreateFileW.restype = wt.HANDLE
 
-CloseHandle = kernel32.CloseHandle
-CloseHandle.argtypes = [wt.HANDLE]
-CloseHandle.restype = wt.BOOL
+    CloseHandle = kernel32.CloseHandle
+    CloseHandle.argtypes = [wt.HANDLE]
+    CloseHandle.restype = wt.BOOL
 
-WinUsb_Initialize = winusb.WinUsb_Initialize
-WinUsb_Initialize.argtypes = [wt.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
-WinUsb_Initialize.restype = wt.BOOL
+    WinUsb_Initialize = winusb.WinUsb_Initialize
+    WinUsb_Initialize.argtypes = [wt.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+    WinUsb_Initialize.restype = wt.BOOL
 
-WinUsb_Free = winusb.WinUsb_Free
-WinUsb_Free.argtypes = [ctypes.c_void_p]
-WinUsb_Free.restype = wt.BOOL
+    WinUsb_Free = winusb.WinUsb_Free
+    WinUsb_Free.argtypes = [ctypes.c_void_p]
+    WinUsb_Free.restype = wt.BOOL
 
-WinUsb_ControlTransfer = winusb.WinUsb_ControlTransfer
-WinUsb_ControlTransfer.argtypes = [ctypes.c_void_p, WINUSB_SETUP_PACKET,
-                                   ctypes.c_void_p, wt.ULONG,
-                                   ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
-WinUsb_ControlTransfer.restype = wt.BOOL
+    WinUsb_ControlTransfer = winusb.WinUsb_ControlTransfer
+    WinUsb_ControlTransfer.argtypes = [ctypes.c_void_p, WINUSB_SETUP_PACKET,
+                                       ctypes.c_void_p, wt.ULONG,
+                                       ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
+    WinUsb_ControlTransfer.restype = wt.BOOL
 
-WinUsb_WritePipe = winusb.WinUsb_WritePipe
-WinUsb_WritePipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_void_p,
-                             wt.ULONG, ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
-WinUsb_WritePipe.restype = wt.BOOL
+    WinUsb_WritePipe = winusb.WinUsb_WritePipe
+    WinUsb_WritePipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_void_p,
+                                 wt.ULONG, ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
+    WinUsb_WritePipe.restype = wt.BOOL
 
-WinUsb_ReadPipe = winusb.WinUsb_ReadPipe
-WinUsb_ReadPipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_void_p,
-                            wt.ULONG, ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
-WinUsb_ReadPipe.restype = wt.BOOL
+    WinUsb_ReadPipe = winusb.WinUsb_ReadPipe
+    WinUsb_ReadPipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, ctypes.c_void_p,
+                                wt.ULONG, ctypes.POINTER(wt.ULONG), ctypes.c_void_p]
+    WinUsb_ReadPipe.restype = wt.BOOL
 
-WinUsb_SetPipePolicy = winusb.WinUsb_SetPipePolicy
-WinUsb_SetPipePolicy.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, wt.ULONG,
-                                 wt.ULONG, ctypes.c_void_p]
-WinUsb_SetPipePolicy.restype = wt.BOOL
+    WinUsb_SetPipePolicy = winusb.WinUsb_SetPipePolicy
+    WinUsb_SetPipePolicy.argtypes = [ctypes.c_void_p, ctypes.c_ubyte, wt.ULONG,
+                                     wt.ULONG, ctypes.c_void_p]
+    WinUsb_SetPipePolicy.restype = wt.BOOL
 
-PIPE_TRANSFER_TIMEOUT = 0x03
+    PIPE_TRANSFER_TIMEOUT = 0x03
+else:
+    kernel32 = winusb = None
+    WINUSB_PLACEHOLDER = True
 
 
 def err(msg):
     return "%s (GetLastError=%d)" % (msg, ctypes.get_last_error())
 
 
-def find_device_path():
-    """Build the WinUSB device interface path from the USB enum registry key."""
+def find_device_paths():
+    """Build all candidate WinUSB device interface paths from USB enum registry."""
+    if winreg is None:
+        raise SystemExit("winreg unavailable on non-Windows host")
     root = r"SYSTEM\CurrentControlSet\Enum\USB\VID_%04X&PID_%04X" % (VID, PID)
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root) as k:
-        n = 0
-        instances = []
-        while True:
-            try:
-                instances.append(winreg.EnumKey(k, n))
-            except OSError:
-                break
-            n += 1
-    if not instances:
-        raise SystemExit("no %04X:%04X instance in registry" % (VID, PID))
-    inst = instances[0]
-    guid = GUID_USB_DEVICE
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                            root + "\\" + inst + r"\Device Parameters") as k:
-            v, _ = winreg.QueryValueEx(k, "DeviceInterfaceGUIDs")
-            if v:
-                guid = v[0]
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root) as k:
+            n = 0
+            instances = []
+            while True:
+                try:
+                    instances.append(winreg.EnumKey(k, n))
+                except OSError:
+                    break
+                n += 1
     except OSError:
-        pass
-    return r"\\?\USB#VID_%04X&PID_%04X#%s#%s" % (VID, PID, inst, guid)
+        instances = []
+    if not instances:
+        raise SystemExit("未在注册表找到 %04X:%04X 设备：请确认相机已进入 USB 服务模式并连接数据线" % (VID, PID))
+    paths = []
+    for inst in instances:
+        guid = GUID_USB_DEVICE
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                root + "\\" + inst + r"\Device Parameters") as k:
+                v, _ = winreg.QueryValueEx(k, "DeviceInterfaceGUIDs")
+                if v:
+                    guid = v[0]
+        except OSError:
+            pass
+        paths.append(r"\\?\USB#VID_%04X&PID_%04X#%s#%s" % (VID, PID, inst, guid))
+    return paths
 
 
-class Service:
-    def __init__(self, settle=SETTLE_S):
-        path = find_device_path()
-        print("device path:", path)
+def find_device_path():
+    return find_device_paths()[0]
+
+
+class WinService:
+    def __init__(self, settle=SETTLE_S, quiet=False):
+        paths = find_device_paths()
         self.settle = settle
-        self.file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE, None,
-                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None)
-        if self.file == INVALID_HANDLE_VALUE or not self.file:
-            raise SystemExit(err("CreateFile failed - is WinUSB bound to 04DA:2370?"))
-        self.usb = ctypes.c_void_p()
-        if not WinUsb_Initialize(self.file, ctypes.byref(self.usb)):
-            raise SystemExit(err("WinUsb_Initialize failed - wrong driver on the interface?"))
-        for ep in (EP_OUT, EP_IN):
-            t = wt.ULONG(TIMEOUT_MS)
-            WinUsb_SetPipePolicy(self.usb, ep, PIPE_TRANSFER_TIMEOUT,
-                                 ctypes.sizeof(t), ctypes.byref(t))
-        print("interface opened")
+        self.quiet = quiet
+        self.file = None
+        self.usb = None
+        last_err = ""
+        for path in paths:
+            if not quiet:
+                print("device path:", path)
+            fh = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, None,
+                             OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None)
+            if fh == INVALID_HANDLE_VALUE or not fh:
+                last_err = err("CreateFile failed on %s - 请确认已用 Zadig 将 04DA:2370 绑定 WinUSB 驱动" % path)
+                continue
+            usb = ctypes.c_void_p()
+            if not WinUsb_Initialize(fh, ctypes.byref(usb)):
+                CloseHandle(fh)
+                last_err = err("WinUsb_Initialize failed on %s - 驱动类型不是 WinUSB" % path)
+                continue
+            self.file = fh
+            self.usb = usb
+            for ep in (EP_OUT, EP_IN):
+                t = wt.ULONG(TIMEOUT_MS)
+                WinUsb_SetPipePolicy(self.usb, ep, PIPE_TRANSFER_TIMEOUT,
+                                     ctypes.sizeof(t), ctypes.byref(t))
+            if not quiet:
+                print("interface opened")
+            return
+        raise SystemExit(last_err or "CreateFile failed - is WinUSB bound to 04DA:2370?")
 
     def close(self):
         try:
@@ -212,6 +245,55 @@ class Service:
 
     def exchange_write(self, frame):
         return self.exchange(frame, allow_write=True)
+
+
+class LibUsbService(WinService):
+    """macOS / Linux transport via pyusb + libusb (pip install pyusb; brew install libusb)."""
+
+    def __init__(self, settle=SETTLE_S, quiet=False):
+        try:
+            import usb.core
+            import usb.util
+        except ImportError:
+            raise SystemExit("缺少 pyusb: 请先执行 pip install pyusb 并安装 libusb (macOS: brew install libusb)")
+        self.settle = settle
+        self.quiet = quiet
+        self._usb = usb
+        self.dev = usb.core.find(idVendor=VID, idProduct=PID)
+        if self.dev is None:
+            raise SystemExit("未找到 04DA:2370 设备：请确认相机已进入 USB 服务模式 (PLAY + AF-ON 开机) 并用数据线连接")
+        try:
+            if self.dev.is_kernel_driver_active(0):
+                self.dev.detach_kernel_driver(0)
+        except (NotImplementedError, usb.core.USBError):
+            pass
+        try:
+            self.dev.set_configuration()
+        except usb.core.USBError:
+            pass
+        usb.util.claim_interface(self.dev, 0)
+        if not quiet:
+            print("interface opened (libusb)")
+
+    def close(self):
+        try:
+            self._usb.util.dispose_resources(self.dev)
+        except Exception:
+            pass
+
+    def ctrl(self, index):
+        self.dev.ctrl_transfer(0x40, 0x00, 0, index, None, TIMEOUT_MS)
+
+    def write(self, data):
+        n = self.dev.write(EP_OUT, bytes(data), TIMEOUT_MS)
+        if n != len(data):
+            raise RuntimeError("short bulk OUT %d/%d" % (n, len(data)))
+
+    def read(self, size):
+        return bytes(self.dev.read(EP_IN, size, TIMEOUT_MS))
+
+
+Service = WinService if sys.platform == "win32" else LibUsbService
 
 
 def frame_checksum(frame):
@@ -379,6 +461,8 @@ def cmd_dump(svc, start, end, out):
 
 def build_0x9c(addr, value):
     """Absolute 2-byte RAM write (GX9-measured opcode 0x9C)."""
+    if (addr & 1) != 0:
+        raise ValueError("0x9C requires 2-byte aligned address, got 0x%08X" % addr)
     f = bytearray(16)
     f[0] = REQUEST_KIND
     f[1] = 0x00
@@ -390,6 +474,194 @@ def build_0x9c(addr, value):
     f[14] = frame_checksum(f)
     f[15] = 0
     return bytes(f)
+
+
+VER_FIELDS = (0x863B0000, 0x863B0002, 0x863181E2, 0x863181E4)
+ADDR_SIG_BYPASS = 0x8631801A
+ADDR_VER_SKIP = 0x8631801C
+ADDR_MENU_STATE = 0x88A749BE
+ADDR_MENU_INSN = 0x866924F4
+
+V29_ANCHORS = (
+    (0x868C704A, 0x8B40, "ldrh r0, [r0, #0x1A]"),
+    (0x866924F2, 0x4A4D, "menu update insn prologue"),
+)
+
+USB_LOCK_GATES = (
+    ("gate1_usb_service", 0x88AA0DE4, 0x00FF, 0x0000, "USB/服务模式更新拦截标志 (0x88AA0DE4)"),
+    ("gate2_flag_2c",     0x88CC0DCC, 0x00FF, 0x0000, "USB/外设状态标志 2C (0x88CC0DCC)"),
+    ("gate3_flag_2b",     0x88CC0DCA, 0xFF00, 0x0000, "USB/外设状态标志 2B (0x88CC0DCB)"),
+    ("gate6_status_bits", 0x88CA96AC, 0x0300, 0x0000, "系统状态门控位 (0x88CA96AC & 0x0300)"),
+    ("gate7_flag_da0",    0x88CC1DA0, 0x00FF, 0x0000, "全局更新锁定标志 (0x88CC1DA0)"),
+)
+
+SAFETY_WIRELESS_GATES = (
+    (0x88CC1C80, "Wi-Fi 活动状态 (0x88CC1C80)"),
+    (0x88CC1C82, "Wi-Fi 活动高位 (0x88CC1C82)"),
+    (0x88CC1C7C, "蓝牙 活动状态 (0x88CC1C7C)"),
+    (0x88CC1C7E, "蓝牙 活动高位 (0x88CC1C7E)"),
+)
+
+
+def read_u16(svc, addr):
+    if (addr & 1) != 0:
+        raise ValueError("read_u16 requires 2-byte aligned address, got 0x%08X" % addr)
+    rb = svc.exchange(build_0x9b(addr))
+    if len(rb) < 6 or rb[3] != 0x36:
+        raise RuntimeError("read_u16 failed at 0x%08X: %s" % (addr, rb.hex()))
+    return struct.unpack_from("<H", rb, 4)[0]
+
+
+def write_u16_rmw(svc, addr, mask, target_bits):
+    old_val = read_u16(svc, addr)
+    new_val = (old_val & (~mask & 0xFFFF)) | (target_bits & mask)
+    if old_val != new_val:
+        svc.exchange_write(build_0x9c(addr, new_val))
+    rb = read_u16(svc, addr)
+    if (rb & mask) != (target_bits & mask):
+        raise RuntimeError(
+            "readback verify mismatch @ 0x%08X: wrote 0x%04X got 0x%04X (mask=0x%04X)"
+            % (addr, new_val, rb, mask)
+        )
+    return old_val, rb
+
+
+def read_identify_bytes(svc):
+    data = bytearray()
+    for idx in range(IDENTIFY_FIRST, IDENTIFY_LAST + 1):
+        reply = svc.exchange(build_0x38(idx))
+        ok = (len(reply) == 16 and reply[0] == 0x08 and reply[1:3] == b"\x00\xff"
+              and reply[3] == 0x36 and reply[6:14] == b"\x00" * 8
+              and reply[14] == (sum(reply[1:-2]) & 0xFF) and reply[15] == 0)
+        if ok:
+            data += reply[4:6]
+    return bytes(data)
+
+
+def inspect_camera_state(svc):
+    id_bytes = read_identify_bytes(svc)
+    id_ascii = "".join(chr(b) if 32 <= b < 127 else "." for b in id_bytes)
+    anchors_ok = True
+    anchor_msgs = []
+    for addr, expected, desc in V29_ANCHORS:
+        got = read_u16(svc, addr)
+        if got != expected:
+            anchors_ok = False
+        anchor_msgs.append("0x%08X=0x%04X(exp 0x%04X:%s)" % (addr, got, expected, desc))
+    menu_insn = read_u16(svc, ADDR_MENU_INSN)
+    if menu_insn not in (0x2102, 0x2104):
+        anchors_ok = False
+    anchor_msgs.append("0x%08X=0x%04X" % (ADDR_MENU_INSN, menu_insn))
+
+    ver0 = read_u16(svc, VER_FIELDS[0])
+    bypass_flag = read_u16(svc, ADDR_SIG_BYPASS)
+    ver_skip = read_u16(svc, ADDR_VER_SKIP)
+    menu_state = read_u16(svc, ADDR_MENU_STATE) & 0xFF
+
+    blocking_gates = []
+    for name, addr, mask, target, desc in USB_LOCK_GATES:
+        val = read_u16(svc, addr)
+        if (val & mask) != (target & mask):
+            blocking_gates.append("%s=0x%04X" % (desc, val & mask))
+
+    safety_gates = []
+    for addr, desc in SAFETY_WIRELESS_GATES:
+        val = read_u16(svc, addr)
+        if val != 0:
+            safety_gates.append("%s=0x%04X" % (desc, val))
+
+    return {
+        "connected": True,
+        "mode": "live",
+        "model": "Panasonic DC-S5 (MC801)",
+        "identifyAscii": id_ascii,
+        "layout": "V2.9",
+        "fwVersionHex": "0x%04X" % ver0,
+        "bypassFlag": bypass_flag,
+        "verSkipFlag": ver_skip,
+        "menuBtnState": menu_state,
+        "menuInsnHex": "0x%04X" % menu_insn,
+        "anchorsOk": anchors_ok,
+        "safeFingerprint0xD021": anchors_ok,
+        "blockingGates": blocking_gates,
+        "safetyGates": safety_gates,
+        "winusbStatus": "ready" if sys.platform == "win32" else "macos_native",
+        "log": [
+            "[USB 04DA:2370] 已连接实时 USB 服务模式接口 (%s)" % ("WinUSB" if sys.platform == "win32" else "libusb"),
+            "[0x38] 机型识别: %s" % (id_ascii or "MC801"),
+            "[0x9B] RAM VER=0x%04X, BYPASS(0x8631801A)=%d, VER_SKIP(0x8631801C)=%d, 菜单状态(0x88A749BE)=%d" % (
+                ver0, bypass_flag, ver_skip, menu_state
+            ),
+            "[ANCHOR] %s -> %s" % ("OK" if anchors_ok else "MISMATCH", ", ".join(anchor_msgs)),
+            "[GATES] USB阻断=%s | 无线安全门=%s" % (
+                ", ".join(blocking_gates) if blocking_gates else "已清除",
+                ", ".join(safety_gates) if safety_gates else "安全(已关闭)",
+            ),
+        ],
+    }
+
+
+def apply_bypass_all(svc, target_version=0x0200):
+    state = inspect_camera_state(svc)
+    if not state["anchorsOk"]:
+        raise RuntimeError(
+            "安全拒写：固件版本锚点不匹配（仅支持 MC801 V2.90）。检测到: %s" % "; ".join(state["log"])
+        )
+    if state["safetyGates"]:
+        raise RuntimeError(
+            "安全拒写：检测到相机无线功能正在运行 (%s)。请先在相机菜单关闭 Wi-Fi 与蓝牙后重试！"
+            % ", ".join(state["safetyGates"])
+        )
+
+    logs = list(state["log"])
+    for addr in VER_FIELDS:
+        old_v, rb_v = write_u16_rmw(svc, addr, 0xFFFF, target_version)
+        logs.append("[WRITE16] 0x%08X: 0x%04X -> 0x%04X (已回读确认)" % (addr, old_v, rb_v))
+
+    _, rb_sig = write_u16_rmw(svc, ADDR_SIG_BYPASS, 0xFFFF, 1)
+    _, rb_ver = write_u16_rmw(svc, ADDR_VER_SKIP, 0xFFFF, 1)
+    logs.append("[WRITE16] 0x8631801A (ECDSA绕过)=%d, 0x8631801C (版本门控绕过)=%d" % (rb_sig, rb_ver))
+
+    cleared = []
+    for name, addr, mask, target, _desc in USB_LOCK_GATES:
+        old_g, rb_g = write_u16_rmw(svc, addr, mask, target)
+        cleared.append("%s:0x%04X->0x%04X" % (name, old_g & mask, rb_g & mask))
+    logs.append("[UNLOCK] 已清除 5 项 USB/服务模式更新阻断门: %s" % ", ".join(cleared))
+
+    old_btn, rb_btn = write_u16_rmw(svc, ADDR_MENU_STATE, 0x00FF, 0x0004)
+    old_insn, rb_insn = write_u16_rmw(svc, ADDR_MENU_INSN, 0xFFFF, 0x2104)
+    logs.append(
+        "[MENU] 固件更新菜单已解锁: 0x88A749BE 0x%02X->0x%02X, 0x866924F4 0x%04X->0x%04X"
+        % (old_btn & 0xFF, rb_btn & 0xFF, old_insn, rb_insn)
+    )
+    logs.append("[IMPORTANT] USB 句柄将干净断开。切勿开关机或重启！请直接拔掉 USB 线，进相机「设置 → 版本显示 → 固件更新」开始刷写底座！")
+
+    return {
+        "ok": True,
+        "mode": "live",
+        "ramVersionAfterHex": "0x%04X" % target_version,
+        "bypassFlagAfter": rb_sig,
+        "verSkipAfter": rb_ver,
+        "menuBtnStateAfter": rb_btn & 0xFF,
+        "disconnectedCleanly": True,
+        "log": logs,
+    }
+
+
+def restore_bypass_all(svc):
+    state = inspect_camera_state(svc)
+    if not state["anchorsOk"]:
+        raise RuntimeError("安全拒写：固件版本锚点不匹配，已拒绝修改 RAM。")
+    write_u16_rmw(svc, ADDR_SIG_BYPASS, 0xFFFF, 0)
+    write_u16_rmw(svc, ADDR_VER_SKIP, 0xFFFF, 0)
+    write_u16_rmw(svc, ADDR_MENU_STATE, 0x00FF, 0x0002)
+    write_u16_rmw(svc, ADDR_MENU_INSN, 0xFFFF, 0x2102)
+    return {
+        "ok": True,
+        "mode": "live",
+        "bypassFlagAfter": 0,
+        "log": ["[RESTORE] 已将 0x8631801A=0, 0x8631801C=0, 0x88A749BE=2, 0x866924F4=0x2102 还原为原厂默认状态"],
+    }
 
 
 def cmd_write16(svc, addr, value):
@@ -480,9 +752,74 @@ def selftest():
     assert struct.unpack("<I", b[4:8])[0] == 0x80000000
     assert struct.unpack("<I", b[8:12])[0] == 0x80000400
     assert b[1028] == frame_checksum(b) and b[1029] == 0
+    w = build_0x9c(0x8631801A, 1)
+    assert w[3] == 0x9C and w[8] == 1 and w[14] == frame_checksum(w)
+    try:
+        build_0x9c(0x88CC0DCB, 0)
+        raise AssertionError("odd address must be rejected")
+    except ValueError:
+        pass
+
+    # Offline mock service test of full bypass RMW sequence (verifies sibling byte preservation)
+    class _MockSvc:
+        def __init__(self):
+            self.mem = {
+                0x868C704A: 0x8B40,
+                0x866924F2: 0x4A4D,
+                0x866924F4: 0x2102,
+                0x863B0000: 0x0290,
+                0x863B0002: 0x0290,
+                0x863181E2: 0x0290,
+                0x863181E4: 0x0290,
+                0x8631801A: 0x0000,
+                0x8631801C: 0x0000,
+                0x88AA0DE4: 0x5A01,  # high byte 0x5A must survive
+                0x88CC0DCC: 0x7704,  # high byte 0x77 must survive
+                0x88CC0DCA: 0x0399,  # low byte 0x99 must survive while high 0x03 -> 0x00
+                0x88CA96AC: 0xA7B2,  # bits 0x0300 cleared -> 0xA4B2
+                0x88CC1DA0: 0xC301,  # high byte 0xC3 must survive
+                0x88A749BE: 0x9902,  # low byte 0x02 -> 0x04, high byte 0x99 survives
+                0x88CC1C80: 0, 0x88CC1C82: 0, 0x88CC1C7C: 0, 0x88CC1C7E: 0,
+            }
+
+        def _ok(self, val):
+            rep = bytearray(16)
+            rep[0] = 0x08; rep[2] = 0xFF; rep[3] = 0x36
+            struct.pack_into("<H", rep, 4, val & 0xFFFF)
+            rep[14] = frame_checksum(rep)
+            return bytes(rep)
+
+        def exchange(self, frame):
+            op = frame[3]
+            if op == 0x38:
+                return self._ok(0x434D)
+            if op == 0x9B:
+                addr = struct.unpack_from("<I", frame, 4)[0]
+                return self._ok(self.mem.get(addr, 0))
+            raise AssertionError("unexpected read op 0x%02X" % op)
+
+        def exchange_write(self, frame):
+            assert frame[3] == 0x9C
+            addr, val = struct.unpack_from("<IH", frame, 4)
+            self.mem[addr] = val
+            return b"\x08\x00\xff\x00"
+
+    ms = _MockSvc()
+    res = apply_bypass_all(ms, 0x0200)
+    assert res["ok"] and res["bypassFlagAfter"] == 1 and res["verSkipAfter"] == 1
+    assert res["menuBtnStateAfter"] == 4
+    assert ms.mem[0x88AA0DE4] == 0x5A00
+    assert ms.mem[0x88CC0DCC] == 0x7700
+    assert ms.mem[0x88CC0DCA] == 0x0099
+    assert ms.mem[0x88CA96AC] == 0xA4B2
+    assert ms.mem[0x88CC1DA0] == 0xC300
+    assert ms.mem[0x88A749BE] == 0x9904
+    assert ms.mem[0x866924F4] == 0x2104
+
     print("selftest ok")
     print("0x38 frame:", f.hex())
     print("0x5C head :", b[:16].hex())
+    print("bypass RMW offline verification: PASS (all 5 gates + sibling bytes + menu button preserved)")
 
 
 def main(argv):
@@ -493,15 +830,24 @@ def main(argv):
     if cmd == "selftest":
         selftest()
         return
-    settle = SETTLE_S
+    is_json = cmd in ("identify-json", "bypass-json", "restore-json")
+    settle = 0.005 if is_json else SETTLE_S
     if "--settle" in argv:
         i = argv.index("--settle")
         settle = float(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
-    svc = Service(settle)
+    svc = None
     try:
+        svc = Service(settle, quiet=is_json)
         if cmd == "identify":
             cmd_identify(svc)
+        elif cmd == "identify-json":
+            print(json.dumps(inspect_camera_state(svc), ensure_ascii=False))
+        elif cmd == "bypass-json":
+            ver = int(argv[2], 0) if len(argv) > 2 else 0x0200
+            print(json.dumps(apply_bypass_all(svc, target_version=ver), ensure_ascii=False))
+        elif cmd == "restore-json":
+            print(json.dumps(restore_bypass_all(svc), ensure_ascii=False))
         elif cmd == "block":
             addr = int(argv[2], 0)
             out = argv[4] if len(argv) > 4 and argv[3] == "--out" else None
@@ -525,8 +871,20 @@ def main(argv):
             cmd_dump(svc, int(argv[2], 0), int(argv[3], 0), argv[4])
         else:
             print(__doc__)
+    except (SystemExit, Exception) as exc:
+        if is_json:
+            print(json.dumps({
+                "ok": False,
+                "connected": False,
+                "mode": "live",
+                "error": str(exc),
+                "log": ["[USB ERROR] %s" % str(exc)],
+            }, ensure_ascii=False))
+            sys.exit(1)
+        raise
     finally:
-        svc.close()
+        if svc is not None:
+            svc.close()
 
 
 if __name__ == "__main__":

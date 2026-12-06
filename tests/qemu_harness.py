@@ -472,16 +472,22 @@ class S5QemuHarness:
                 self.ret(0)
             elif pc == OPEN:
                 path = self.read_cstr(r2)
-                if r3 == 0x401 and path not in self.files:
+                # Real 03_program.bin @ 0x067DBF0A..0x067DBF12:
+                # if bit0 (READ) is set and any of bits 0x0D00 is set -> 0xA403
+                if (r3 & 1) and (r3 & 0x0D00):
+                    self.ret(0xA403)
+                    return
+                is_read = (r3 & 0x000F) == 0x0001
+                if is_read and path not in self.files:
                     self.ret(0xA406)
                     return
-                if r3 != 0x401 and self.readonly:
+                if not is_read and self.readonly:
                     self.ret(0xA406)
                     return
                 if r3 == 0x800 and path in self.files:
                     self.ret(0xA405)
                     return
-                if r3 != 0x401:
+                if not is_read:
                     self.files[path] = b""
                 self.fd += 1
                 self.fds[self.fd] = [path, 0]

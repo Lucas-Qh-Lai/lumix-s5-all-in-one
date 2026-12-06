@@ -22,8 +22,9 @@ import {
 } from "../src/core/moduleCatalog";
 import { prepareChannel4RescueSd } from "../src/core/rescueKit";
 import { checkGithubReleaseUpdate, compareSemver, parseGithubRelease } from "../src/core/releaseChecker";
-import { deployToSdCard } from "../src/core/sdDeployer";
+import { deployToSdCard, ejectSdCard, listBundledBases, writeBaseToSdCard } from "../src/core/sdDeployer";
 import { MockCameraBridge } from "../src/core/usbBridge";
+import { WebUsbS5Session, type WebUsbDeviceLike } from "../src/core/webUsbS5";
 
 test("CcDiskCfg v5 binary layout & checksum roundtrip (128B)", () => {
   const cfg = createDefaultCcConfigV5();
@@ -206,4 +207,151 @@ test("GitHub Release semver compare, asset picking (.dmg/.exe), and 404 handling
   const noRel = await checkGithubReleaseUpdate("Lucas-Qh-Lai/lumix-s5-all-in-one", "1.0.0", "darwin", fakeFetch404);
   assert.equal(noRel.status, "no_release");
   assert.equal(noRel.hasUpdate, false);
+});
+
+test("Bundled dual base listing, Step 1 base write & cross-platform SD auto-eject", async () => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "s5-base-test-"));
+  const distMock = path.join(tmpRoot, "dist");
+  const sdRoot = path.join(tmpRoot, "sd_card");
+  await fs.mkdir(distMock, { recursive: true });
+  await fs.mkdir(sdRoot, { recursive: true });
+
+  const big = Buffer.alloc(1_050_000, 0x5a);
+  await fs.writeFile(path.join(distMock, "S5___V30_stock_ecdsa.bin"), big);
+  await fs.writeFile(path.join(distMock, "S5___V30.bin"), Buffer.alloc(1_050_000, 0x3c));
+  await fs.writeFile(path.join(sdRoot, "._S5___V30.bin"), Buffer.from("JUNK"));
+
+  const list = await listBundledBases(distMock);
+  assert.equal(list.length, 2);
+  assert.ok(list.every((b) => b.available && b.sha256.length === 64));
+
+  const res = await writeBaseToSdCard({
+    sdRootDir: sdRoot,
+    baseId: "stock_ecdsa",
+    distDir: distMock,
+    cleanAppleDouble: true,
+    autoEject: true,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.files[0].relativePath, "S5___V30_stock_ecdsa.bin");
+  assert.deepEqual(res.removedAppleDoubleFiles, ["._S5___V30.bin"]);
+  assert.equal(res.eject.attempted, false);
+
+  const macCalls: string[][] = [];
+  const ejMac = await ejectSdCard("/Volumes/LUMIX_SD", "darwin", async (cmd, args) => {
+    macCalls.push([cmd, ...args]);
+    return { stdout: "Disk /Volumes/LUMIX_SD ejected", stderr: "" };
+  });
+  assert.equal(ejMac.ejected, true);
+  assert.deepEqual(macCalls[0], ["diskutil", "eject", "/Volumes/LUMIX_SD"]);
+
+  const winCalls: string[][] = [];
+  const ejWin = await ejectSdCard("E:\\", "win32", async (cmd, args) => {
+    winCalls.push([cmd, ...args]);
+    return { stdout: "", stderr: "" };
+  });
+  assert.equal(ejWin.ejected, true);
+  assert.equal(winCalls[0][0], "powershell");
+
+  const ejSysC = await ejectSdCard("C:\\", "win32", async () => ({ stdout: "", stderr: "" }));
+  assert.equal(ejSysC.attempted, false);
+
+  await fs.rm(tmpRoot, { recursive: true, force: true });
+});
+
+test("WebUsbS5Session live protocol inspect & 5-gate RMW bypass", async () => {
+  const mem = new Map<number, number>([
+    [0x868c704a, 0x8b40],
+    [0x866924f2, 0x4a4d],
+    [0x866924f4, 0x2102],
+    [0x863b0000, 0x0290],
+    [0x863b0002, 0x0290],
+    [0x863181e2, 0x0290],
+    [0x863181e4, 0x0290],
+    [0x8631801a, 0x0000],
+    [0x8631801c, 0x0000],
+    [0x88aa0de4, 0x5a01],
+    [0x88cc0dcc, 0x7704],
+    [0x88cc0dca, 0x0399],
+    [0x88ca96ac, 0xa7b2],
+    [0x88cc1da0, 0xc301],
+    [0x88a749be, 0x9902],
+    [0x88cc1c80, 0],
+    [0x88cc1c82, 0],
+    [0x88cc1c7c, 0],
+    [0x88cc1c7e, 0],
+  ]);
+
+  let pendingReply = new Uint8Array(16);
+  let phase = 0;
+
+  const fakeDev: WebUsbDeviceLike = {
+    vendorId: 0x04da,
+    productId: 0x2370,
+    opened: false,
+    async open() {
+      (this as { opened: boolean }).opened = true;
+    },
+    async close() {
+      (this as { opened: boolean }).opened = false;
+    },
+    async selectConfiguration() {},
+    async claimInterface() {},
+    async controlTransferOut() {
+      return { status: "ok" };
+    },
+    async transferOut(_ep, data) {
+      const f = new Uint8Array(data as ArrayBuffer);
+      const op = f[3];
+      const dv = new DataView(f.buffer, f.byteOffset, f.byteLength);
+      const rep = new Uint8Array(16);
+      rep[0] = 0x08;
+      rep[2] = 0xff;
+      rep[3] = op === 0x9c ? 0x00 : 0x36;
+      if (op === 0x38) {
+        rep[4] = 0x4d;
+        rep[5] = 0x43;
+      } else if (op === 0x9b) {
+        const addr = dv.getUint32(4, true);
+        const v = mem.get(addr) ?? 0;
+        rep[4] = v & 0xff;
+        rep[5] = (v >> 8) & 0xff;
+      } else if (op === 0x9c) {
+        const addr = dv.getUint32(4, true);
+        const v = dv.getUint16(8, true);
+        mem.set(addr, v);
+      }
+      let sum = 0;
+      for (let i = 1; i < 14; i += 1) sum = (sum + rep[i]) & 0xff;
+      rep[14] = sum;
+      pendingReply = rep;
+      phase = 0;
+      return { status: "ok" };
+    },
+    async transferIn(_ep, len) {
+      if (phase === 0 && len === 1) {
+        phase = 1;
+        const b = new Uint8Array([0x08]);
+        return { status: "ok", data: new DataView(b.buffer) };
+      }
+      return { status: "ok", data: new DataView(pendingReply.buffer) };
+    },
+  };
+
+  const sess = new WebUsbS5Session(fakeDev, 0);
+  await sess.open();
+  const out = await sess.applyBypass(0x0200);
+  await sess.close();
+
+  assert.equal(out.ok, true);
+  assert.equal(out.bypassFlagAfter, 1);
+  assert.equal(out.verSkipAfter, 1);
+  assert.equal(out.menuBtnStateAfter, 4);
+  assert.equal(mem.get(0x88aa0de4), 0x5a00);
+  assert.equal(mem.get(0x88cc0dcc), 0x7700);
+  assert.equal(mem.get(0x88cc0dca), 0x0099);
+  assert.equal(mem.get(0x88ca96ac), 0xa4b2);
+  assert.equal(mem.get(0x88cc1da0), 0xc300);
+  assert.equal(mem.get(0x88a749be), 0x9904);
+  assert.equal(mem.get(0x866924f4), 0x2104);
 });

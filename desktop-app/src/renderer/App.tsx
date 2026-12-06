@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FlaskConical,
   Github,
+  HardDrive,
   HeartHandshake,
   Info,
   Laptop,
@@ -41,7 +42,6 @@ import {
   OFFICIAL_S5_V29_DOWNLOAD_URL,
   OFFICIAL_S5_V29_INFO_URL,
   OFFICIAL_S5_V29_SHA256,
-  OFFICIAL_S5_V29_SIZE,
   PROJECT_RELEASES_URL,
   PROJECT_REPO_SLUG,
   PROJECT_REPO_URL,
@@ -50,6 +50,14 @@ import {
   UPSTREAM_CREDITS,
 } from "../core/constants";
 import { checkGithubReleaseUpdate, type ReleaseCheckResult } from "../core/releaseChecker";
+import type { BaseFirmwareId, BundledBaseInfo, DeployResult, EjectResult } from "../core/sdDeployer";
+import {
+  LUMIX_SVC_PID,
+  LUMIX_VID,
+  WebUsbS5Session,
+  type WebUsbDeviceLike,
+} from "../core/webUsbS5";
+import { MockCameraBridge } from "../core/usbBridge";
 import {
   CameraFrontStudioCard,
   LumixButtonGuide,
@@ -57,7 +65,7 @@ import {
 } from "./components/CameraDiagrams";
 import { UI_TEXT, type Lang } from "./i18n";
 
-type TabId = "preflight" | "usb" | "bypass" | "prune" | "experimental" | "ui" | "rescue" | "tech" | "about";
+type TabId = "step1_base" | "step2_mod" | "experimental" | "ui" | "rescue" | "tech" | "about";
 type ThemeMode = "dark" | "light" | "system";
 type BaseVariant = "stock_ecdsa" | "permanent_ecdsa" | "mod_only";
 
@@ -74,6 +82,7 @@ declare global {
         expectedSha256: string;
         reason: string;
       }>;
+      listBundledBases: () => Promise<BundledBaseInfo[]>;
       getUsbGuidance: () => Promise<{
         platform: string;
         arch: string;
@@ -90,6 +99,7 @@ declare global {
         safeFingerprint0xD021: boolean;
         winusbStatus: string;
         log: string[];
+        error?: string;
       }>;
       usbApplyBypass: () => Promise<{
         ok: boolean;
@@ -98,21 +108,15 @@ declare global {
         bypassFlagAfter: number;
         disconnectedCleanly: boolean;
         log: string[];
+        error?: string;
       }>;
+      writeBaseSd: (args: { sdRootDir: string; baseId: BaseFirmwareId }) => Promise<DeployResult>;
       deploySd: (args: {
         sdRootDir: string;
         selection: SelectionMap;
         baseVariant: BaseVariant;
-      }) => Promise<{
-        ok: boolean;
-        sdRootDir: string;
-        files: { relativePath: string; bytes: number; sha256: string; readbackOk: boolean }[];
-        removedAppleDoubleFiles: string[];
-        skippedOptionalModules: string[];
-        totalBytesWritten: number;
-        cfgValidReadback: boolean;
-        error?: string;
-      }>;
+      }) => Promise<DeployResult>;
+      ejectSd: (sdRootDir: string) => Promise<EjectResult>;
       prepareRescueSd: (args: { officialV29Path: string; sdRootDir: string }) => Promise<{
         ok: boolean;
         targetPath: string;
@@ -128,16 +132,43 @@ declare global {
 }
 
 const VALID_TABS: readonly TabId[] = [
-  "preflight",
-  "usb",
-  "bypass",
-  "prune",
+  "step1_base",
+  "step2_mod",
   "experimental",
   "ui",
   "rescue",
   "tech",
   "about",
 ];
+
+type NavigatorWithUsb = Navigator & {
+  usb?: {
+    getDevices(): Promise<WebUsbDeviceLike[]>;
+    requestDevice(opts: { filters: { vendorId: number; productId: number }[] }): Promise<WebUsbDeviceLike>;
+  };
+};
+
+async function acquireWebUsbDevice(): Promise<WebUsbDeviceLike | null> {
+  const nav = typeof navigator !== "undefined" ? (navigator as NavigatorWithUsb) : undefined;
+  if (!nav?.usb) return null;
+  const existing = await nav.usb.getDevices();
+  const match = existing.find((d) => d.vendorId === LUMIX_VID && d.productId === LUMIX_SVC_PID);
+  if (match) return match;
+  return nav.usb.requestDevice({
+    filters: [{ vendorId: LUMIX_VID, productId: LUMIX_SVC_PID }],
+  });
+}
+
+function formatDeploySummary(res: DeployResult, lang: Lang): string {
+  const lines = [
+    `${lang === "zh" ? "目标存储卡" : "Target SD"}: ${res.sdRootDir}`,
+    `${lang === "zh" ? "SHA-256 写入校验" : "SHA-256 Verify"}: ${res.ok ? "PASS ✓" : `ERROR: ${res.error ?? "verify failed"}`}`,
+    `${lang === "zh" ? "已清理隐藏垃圾文件" : "Purged ._* sidecars"}: ${res.removedAppleDoubleFiles.length}`,
+    ...res.files.map((f) => `  ✓ ${f.relativePath} (${(f.bytes / 1024).toFixed(1)} KB)`),
+    `${lang === "zh" ? "SD 卡弹出状态" : "SD Auto-Eject"}: ${res.eject.ejected ? "✓ " : "ℹ "}${res.eject.message}`,
+  ];
+  return lines.join("\n");
+}
 
 const AppleSwitch: React.FC<{
   readonly checked: boolean;
@@ -170,25 +201,29 @@ export const App: React.FC = () => {
     initThemeRaw === "light" || initThemeRaw === "dark" || initThemeRaw === "system" ? initThemeRaw : "dark",
   );
   const [tab, setTab] = useState<TabId>(
-    initTabRaw && (VALID_TABS as readonly string[]).includes(initTabRaw) ? (initTabRaw as TabId) : "preflight",
+    initTabRaw && (VALID_TABS as readonly string[]).includes(initTabRaw) ? (initTabRaw as TabId) : "step1_base",
   );
-  const [baseVariant, setBaseVariant] = useState<BaseVariant>("stock_ecdsa");
 
-  const [v29Status, setV29Status] = useState<{
-    ok: boolean;
-    filePath: string;
-    sha256: string;
-    reason: string;
-  } | null>(null);
+  // Step 1: Base selection, base SD write, USB Service Mode & Confirmation gate for Step 2
+  const [selectedBase, setSelectedBase] = useState<BaseFirmwareId>("stock_ecdsa");
+  const [bundledBases, setBundledBases] = useState<BundledBaseInfo[]>([]);
+  const [baseWriteBusy, setBaseWriteBusy] = useState(false);
+  const [baseWriteReport, setBaseWriteReport] = useState<string>("");
+  const [baseStepConfirmed, setBaseStepConfirmed] = useState<boolean>(false);
 
   const [usbLog, setUsbLog] = useState<string[]>([]);
   const [usbConnected, setUsbConnected] = useState(false);
+  const [usbDemoMode, setUsbDemoMode] = useState(false);
   const [bypassDone, setBypassDone] = useState(false);
+  const [usbBusy, setUsbBusy] = useState(false);
+  const [usbHint, setUsbHint] = useState<string>("");
 
+  // Step 2: Mod customization & SD write
   const [selection, setSelection] = useState<SelectionMap>(() => createDefaultSelection());
   const [expAcknowledged, setExpAcknowledged] = useState<boolean>(false);
   const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(false);
   const [mutexNotices, setMutexNotices] = useState<string[]>([]);
+  const [modWriteBusy, setModWriteBusy] = useState(false);
   const [deployReport, setDeployReport] = useState<string>("");
   const [uiPreviewPage, setUiPreviewPage] = useState<string>("cc_overview_grid.png");
   const [rescueStatus, setRescueStatus] = useState<string>("");
@@ -218,6 +253,11 @@ export const App: React.FC = () => {
     void window.s5Desktop?.setNativeTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    void window.s5Desktop?.listBundledBases().then((list) => setBundledBases(list)).catch(() => {});
+    void window.s5Desktop?.getUsbGuidance().then((g) => setUsbHint(g.driverReadyHint)).catch(() => {});
+  }, []);
+
   const openOfficialUrl = (url: string) => {
     if (window.s5Desktop?.openExternalUrl) {
       void window.s5Desktop.openExternalUrl(url);
@@ -241,64 +281,138 @@ export const App: React.FC = () => {
     ]);
   };
 
-  const handlePickV29 = async () => {
-    if (window.s5Desktop) {
-      const picked = await window.s5Desktop.pickFile();
-      if (!picked) return;
-      const res = await window.s5Desktop.verifyOfficialV29(picked);
-      setV29Status(res);
-    } else {
-      setV29Status({
-        ok: true,
-        filePath: "Mock://official/S5___V29.bin",
-        sha256: OFFICIAL_S5_V29_SHA256,
-        reason:
-          lang === "zh"
-            ? `官方 V2.90 核验通过 (${(OFFICIAL_S5_V29_SIZE / (1024 * 1024)).toFixed(1)} MB)`
-            : `Official V2.90 verified (${(OFFICIAL_S5_V29_SIZE / (1024 * 1024)).toFixed(1)} MB)`,
-      });
+  const handleWriteBaseSd = async () => {
+    if (!window.s5Desktop) {
+      setBaseWriteReport(
+        lang === "zh"
+          ? `[预览] 已模拟写入内置底座 (${selectedBase === "stock_ecdsa" ? "S5___V30_stock_ecdsa.bin" : "S5___V30.bin"}) 并自动弹出 SD 卡。`
+          : `[Preview] Simulated writing built-in base (${selectedBase}) and auto-ejecting SD card.`,
+      );
+      return;
+    }
+    const dir = await window.s5Desktop.pickDir();
+    if (!dir) return;
+    setBaseWriteBusy(true);
+    try {
+      const res = await window.s5Desktop.writeBaseSd({ sdRootDir: dir, baseId: selectedBase });
+      setBaseWriteReport(formatDeploySummary(res, lang));
+    } finally {
+      setBaseWriteBusy(false);
     }
   };
 
-  const handleMockV29 = () => {
-    setV29Status({
-      ok: true,
-      filePath: "Mock://S5___V29.bin",
-      sha256: OFFICIAL_S5_V29_SHA256,
-      reason:
-        lang === "zh"
-          ? "完整性校验通过：匹配松下官方 Lumix DC-S5 V2.90"
-          : "Integrity verified: matches official Panasonic DC-S5 V2.90",
-    });
-  };
-
-  const handleUsbIdentify = async () => {
-    if (window.s5Desktop) {
-      const res = await window.s5Desktop.usbIdentify();
-      setUsbConnected(res.connected);
-      setUsbLog(res.log);
-    } else {
+  const handleUsbIdentify = async (forceDemo = false) => {
+    if (forceDemo) {
+      setUsbDemoMode(true);
+      const mock = new MockCameraBridge();
+      const res = await mock.identify();
       setUsbConnected(true);
-      setUsbLog([
-        lang === "zh" ? "✓ 已识别相机：Panasonic Lumix DC-S5 (V2.90)" : "✓ Detected: Panasonic Lumix DC-S5 (V2.90)",
-        lang === "zh" ? "✓ 服务模式连接正常，可进入下一步升级放行" : "✓ Service mode ready for next step",
-      ]);
+      setUsbLog(res.log);
+      return;
+    }
+
+    setUsbDemoMode(false);
+    setUsbBusy(true);
+    try {
+      // Primary: built-in Electron/Chromium WebUSB (zero Python/pyusb deps)
+      try {
+        const dev = await acquireWebUsbDevice();
+        if (dev) {
+          const sess = new WebUsbS5Session(dev);
+          await sess.open();
+          try {
+            const info = await sess.inspect();
+            setUsbConnected(info.connected);
+            setUsbLog(info.log);
+            return;
+          } finally {
+            await sess.close();
+          }
+        }
+      } catch (webErr) {
+        // Ignore if user dismissed WebUSB or WebUSB isn't bound on Windows; fallback to IPC s5svc.py
+        const msg = webErr instanceof Error ? webErr.message : String(webErr);
+        if (window.s5Desktop) {
+          const ipcRes = await window.s5Desktop.usbIdentify();
+          setUsbConnected(ipcRes.connected);
+          setUsbLog([`[WebUSB 回退] ${msg}`, ...ipcRes.log]);
+          return;
+        }
+        setUsbConnected(false);
+        setUsbLog([`[WebUSB ERROR] ${msg}`]);
+        return;
+      }
+
+      if (window.s5Desktop) {
+        const res = await window.s5Desktop.usbIdentify();
+        setUsbConnected(res.connected);
+        setUsbLog(res.log);
+      } else {
+        setUsbConnected(false);
+        setUsbLog([
+          lang === "zh"
+            ? "[USB] 当前浏览器无 WebUSB 权限或未连接相机。可点右侧「无真机：模拟演示模式」预览流程。"
+            : "[USB] WebUSB unavailable or no camera detected. Use Demo Mode button to preview.",
+        ]);
+      }
+    } finally {
+      setUsbBusy(false);
     }
   };
 
   const handleBypass = async () => {
-    if (window.s5Desktop) {
-      const res = await window.s5Desktop.usbApplyBypass();
-      setBypassDone(res.ok && res.disconnectedCleanly);
+    if (usbDemoMode) {
+      const mock = new MockCameraBridge();
+      const res = await mock.applyBypassAndDisconnect();
+      setBypassDone(res.ok);
       setUsbLog(res.log);
-    } else {
-      setBypassDone(true);
-      setUsbLog([
-        lang === "zh" ? "✓ 已写入临时升级放行标志" : "✓ Temporary upgrade bypass written",
-        lang === "zh"
-          ? "✓ USB 已安全断开 -> 请勿关机，直接进相机菜单「设置 → 版本显示 → 固件更新」"
-          : "✓ Disconnected cleanly -> DO NOT reboot -> Menu -> Setup -> Version -> Firmware Update",
-      ]);
+      return;
+    }
+
+    setUsbBusy(true);
+    try {
+      try {
+        const dev = await acquireWebUsbDevice();
+        if (dev) {
+          const sess = new WebUsbS5Session(dev);
+          await sess.open();
+          try {
+            const out = await sess.applyBypass(0x0200);
+            setUsbConnected(true);
+            setBypassDone(out.ok && out.disconnectedCleanly);
+            setUsbLog(out.log);
+            return;
+          } finally {
+            await sess.close();
+          }
+        }
+      } catch (webErr) {
+        const msg = webErr instanceof Error ? webErr.message : String(webErr);
+        if (window.s5Desktop) {
+          const ipcRes = await window.s5Desktop.usbApplyBypass();
+          setBypassDone(ipcRes.ok && ipcRes.disconnectedCleanly);
+          setUsbLog([`[WebUSB 回退] ${msg}`, ...ipcRes.log]);
+          return;
+        }
+        setBypassDone(false);
+        setUsbLog([`[USB ERROR] ${msg}`]);
+        return;
+      }
+
+      if (window.s5Desktop) {
+        const res = await window.s5Desktop.usbApplyBypass();
+        setBypassDone(res.ok && res.disconnectedCleanly);
+        setUsbLog(res.log);
+      } else {
+        setBypassDone(false);
+        setUsbLog([
+          lang === "zh"
+            ? "[USB ERROR] 未检测到真实 04DA:2370 相机，拒绝假装写入。"
+            : "[USB ERROR] No real 04DA:2370 camera connected.",
+        ]);
+      }
+    } finally {
+      setUsbBusy(false);
     }
   };
 
@@ -306,28 +420,27 @@ export const App: React.FC = () => {
     if (!useMock && window.s5Desktop) {
       const dir = await window.s5Desktop.pickDir();
       if (!dir) return;
-      const res = await window.s5Desktop.deploySd({
-        sdRootDir: dir,
-        selection,
-        baseVariant,
-      });
-      setDeployReport(
-        [
-          `${lang === "zh" ? "目标存储卡" : "Target SD"}: ${res.sdRootDir}`,
-          `${lang === "zh" ? "写入校验" : "Verify"}: ${res.ok ? "PASS ✓" : `ERROR: ${res.error}`}`,
-          `${lang === "zh" ? "已清理隐藏垃圾文件" : "Purged ._* sidecars"}: ${res.removedAppleDoubleFiles.length}`,
-          ...res.files.map((f) => `  ✓ ${f.relativePath} (${(f.bytes / 1024).toFixed(1)} KB)`),
-        ].join("\n"),
-      );
+      setModWriteBusy(true);
+      try {
+        // Step 2 strictly deploys S5_MOD.BIN + config (base is flashed in Step 1!)
+        const res = await window.s5Desktop.deploySd({
+          sdRootDir: dir,
+          selection,
+          baseVariant: "mod_only",
+        });
+        setDeployReport(formatDeploySummary(res, lang));
+      } finally {
+        setModWriteBusy(false);
+      }
       return;
     }
 
     setDeployReport(
       [
         `[${lang === "zh" ? "虚拟写卡预演" : "Mock SD Write"}] ${lang === "zh" ? "已选功能" : "Active"}: ${pruneSummary.enabledCount}/${pruneSummary.totalSelectableCount} | ${lang === "zh" ? "实验功能" : "Experimental"}: ${activeExpCount}/3`,
-        `  ✓ S5_MOD.BIN (${(pruneSummary.trimmedModPayloadBytes / 1024).toFixed(1)} KB) -> ${lang === "zh" ? "写后校验通过" : "verified"}`,
-        `  ✓ S5_CC.CFG -> ${lang === "zh" ? "写后校验通过" : "verified"}`,
-        `  ✓ ${lang === "zh" ? "已自动检查并准备清理 macOS ._* 隐藏文件" : "macOS ._* cleanup ready"}`,
+        `  ✓ S5_MOD.BIN (${(pruneSummary.trimmedModPayloadBytes / 1024).toFixed(1)} KB) -> verified`,
+        `  ✓ S5_CC.CFG (128 B v5) -> verified`,
+        `  ✓ ${lang === "zh" ? "已清理 macOS ._* 文件并触发 SD 卡自动安全弹出" : "Cleaned ._* files & triggered SD auto-eject"}`,
       ].join("\n"),
     );
   };
@@ -367,13 +480,9 @@ export const App: React.FC = () => {
 
   const renderNavIcon = (id: string) => {
     switch (id) {
-      case "preflight":
-        return <ShieldCheck size={16} />;
-      case "usb":
-        return <Usb size={16} />;
-      case "bypass":
-        return <Unlock size={16} />;
-      case "prune":
+      case "step1_base":
+        return <HardDrive size={16} />;
+      case "step2_mod":
         return <SlidersHorizontal size={16} />;
       case "experimental":
         return <FlaskConical size={16} />;
@@ -421,6 +530,12 @@ export const App: React.FC = () => {
                   {renderNavIcon(item.id)}
                   <span>{item.label}</span>
                 </span>
+                {item.id === "step1_base" && baseStepConfirmed && (
+                  <span className="nav-pill-count" style={{ color: "var(--emerald)" }}>✓</span>
+                )}
+                {item.id === "step2_mod" && !baseStepConfirmed && (
+                  <Lock size={13} color="var(--amber)" />
+                )}
                 {item.id === "experimental" && (
                   <span className={`nav-pill-count ${activeExpCount > 0 ? "hot" : ""}`}>
                     {activeExpCount}/3
@@ -487,60 +602,145 @@ export const App: React.FC = () => {
           </button>
         </div>
 
-        {tab === "preflight" && (
+        {tab === "step1_base" && (
           <section className="glass-card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 23 }}>{t.preflightTitle}</h2>
-              <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0 }}>{t.preflightDesc}</p>
+              <h2 style={{ margin: 0, fontSize: 23 }}>{t.step1Title}</h2>
+              <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0 }}>{t.step1Desc}</p>
             </div>
 
-            <CameraFrontStudioCard lang={lang} onGoUsb={() => setTab("usb")} />
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button type="button" className="primary-btn" onClick={handlePickV29}>
-                  <CheckCircle2 size={15} />
-                  {t.pickOfficialBtn}
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => openOfficialUrl(OFFICIAL_S5_V29_DOWNLOAD_URL)}
-                >
-                  <Download size={15} color="var(--cyan)" />
-                  {t.downloadOfficialBtn}
-                  <ExternalLink size={12} color="var(--text-muted)" />
-                </button>
-                <button type="button" className="secondary-btn" onClick={handleMockV29}>
-                  {t.simulateOfficialBtn}
-                </button>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{t.downloadHint}</div>
-            </div>
-
-            {v29Status && (
-              <div className="mono-box">
-                {`${v29Status.ok ? "PASS ✓" : "FAIL ✗"} (${v29Status.filePath})\n${v29Status.reason}`}
-              </div>
-            )}
+            <CameraFrontStudioCard lang={lang} onGoUsb={() => setTab("step1_base")} />
 
             <div>
               <h3 style={{ margin: "2px 0 10px", fontSize: 15.5 }}>{t.baseSelectTitle}</h3>
-              <div className="grid-3">
-                {t.baseOptions.map((opt) => (
+              <div className="grid-2">
+                {t.baseOptions.map((opt) => {
+                  const info = bundledBases.find((b) => b.id === opt.id);
+                  const sizeMb = info && info.bytes > 0 ? `${(info.bytes / (1024 * 1024)).toFixed(1)} MB` : "~86.1 MB";
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`option-card ${selectedBase === opt.id ? "selected" : ""}`}
+                      onClick={() => setSelectedBase(opt.id)}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontWeight: 800, fontSize: 14.5 }}>{opt.name}</span>
+                        <span className={`badge ${info?.available !== false ? "stable" : "warning"}`}>
+                          {info?.available !== false ? `已内置 · ${sizeMb}` : opt.filename}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--amber)", fontWeight: 700, marginTop: 5 }}>
+                        {opt.badge} ({opt.filename})
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 7, lineHeight: 1.45 }}>
+                        {opt.desc}
+                      </div>
+                      {info?.sha256 && (
+                        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6, fontFamily: "monospace" }}>
+                          SHA-256: {info.sha256.slice(0, 16)}...
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={baseWriteBusy}
+                  onClick={() => void handleWriteBaseSd()}
+                >
+                  <HardDrive size={15} />
+                  {baseWriteBusy ? (lang === "zh" ? "正在写入底座并校验..." : "Writing base...") : t.writeBaseBtn}
+                </button>
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {lang === "zh"
+                    ? "提示：本步仅向 SD 卡写入底座 .bin（不放 Mod），写完后自动安全弹出。"
+                    : "Tip: Writes only the base .bin to SD card (without Mod yet), then auto-ejects."}
+                </span>
+              </div>
+              {baseWriteReport && <div className="mono-box" style={{ marginTop: 10 }}>{baseWriteReport}</div>}
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>{t.step1UsbTitle}</h3>
+                <p style={{ color: "var(--text-muted)", marginTop: 5, marginBottom: 0, fontSize: 13 }}>{t.step1UsbDesc}</p>
+                {usbHint && (
+                  <div style={{ fontSize: 12, color: "var(--cyan)", marginTop: 5 }}>
+                    {usbHint}
+                  </div>
+                )}
+              </div>
+
+              <LumixButtonGuide lang={lang} active={tab === "step1_base"}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   <button
-                    key={opt.id}
                     type="button"
-                    className={`option-card ${baseVariant === opt.id ? "selected" : ""}`}
-                    onClick={() => setBaseVariant(opt.id)}
+                    className="primary-btn"
+                    disabled={usbBusy}
+                    onClick={() => void handleUsbIdentify(false)}
                   >
-                    <div style={{ fontWeight: 800, fontSize: 14 }}>{opt.name}</div>
-                    <div style={{ fontSize: 11.5, color: "var(--amber)", fontWeight: 700, marginTop: 4 }}>{opt.badge}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 7, lineHeight: 1.45 }}>
-                      {opt.desc}
-                    </div>
+                    <Usb size={15} />
+                    {t.usbIdentifyBtn}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    disabled={usbBusy}
+                    onClick={() => void handleBypass()}
+                  >
+                    <Unlock size={15} />
+                    {t.bypassBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={usbBusy}
+                    onClick={() => void handleUsbIdentify(true)}
+                  >
+                    {t.usbDemoBtn}
+                  </button>
+                  <span
+                    style={{
+                      fontSize: 12.5,
+                      color: bypassDone ? "var(--emerald)" : usbConnected ? "var(--cyan)" : "var(--text-muted)",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {usbDemoMode
+                      ? lang === "zh" ? "● 离线演示模式" : "● Demo Mode"
+                      : bypassDone
+                        ? lang === "zh" ? "● 已解锁更新菜单（勿关机）" : "● Bypass Applied"
+                        : usbConnected
+                          ? lang === "zh" ? "● 实机已识别" : "● Live Camera Detected"
+                          : lang === "zh" ? "○ 等待连接实机" : "○ Waiting for Camera"}
+                  </span>
+                </div>
+              </LumixButtonGuide>
+
+              {usbLog.length > 0 && <div className="mono-box">{usbLog.join("\n")}</div>}
+            </div>
+
+            <div className="critical-red-box">
+              <div style={{ fontSize: 16, fontWeight: 900, color: "var(--red)" }}>{t.criticalBannerTitle}</div>
+              <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, lineHeight: 1.65 }}>
+                {t.criticalBannerSteps}
+              </div>
+              <div style={{ marginTop: 12, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => {
+                    setBaseStepConfirmed(true);
+                    setTab("step2_mod");
+                  }}
+                >
+                  <CheckCircle2 size={15} />
+                  {t.confirmBaseBtn}
+                </button>
               </div>
             </div>
 
@@ -565,66 +765,34 @@ export const App: React.FC = () => {
           </section>
         )}
 
-        {tab === "usb" && (
-          <section className="glass-card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 23 }}>{t.usbTitle}</h2>
-              <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0 }}>{t.usbDesc}</p>
-            </div>
-            <LumixButtonGuide lang={lang} active={tab === "usb"}>
-              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                <button type="button" className="primary-btn" onClick={handleUsbIdentify}>
-                  <Usb size={15} />
-                  {t.usbIdentifyBtn}
-                </button>
-                <span style={{ fontSize: 12.5, color: usbConnected ? "var(--emerald)" : "var(--text-muted)", fontWeight: 650 }}>
-                  {usbConnected
-                    ? lang === "zh"
-                      ? "● 相机已识别"
-                      : "● Camera Detected"
-                    : lang === "zh"
-                      ? "○ 等待识别相机"
-                      : "○ Waiting for Camera"}
-                </span>
-              </div>
-            </LumixButtonGuide>
-            {usbLog.length > 0 && <div className="mono-box">{usbLog.join("\n")}</div>}
-          </section>
-        )}
-
-        {tab === "bypass" && (
-          <section className="glass-card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 23 }}>{t.bypassTitle}</h2>
-              <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0 }}>{t.bypassDesc}</p>
-            </div>
-            <div className="critical-red-box">
-              <div style={{ fontSize: 16.5, fontWeight: 900, color: "var(--red)" }}>{t.criticalBannerTitle}</div>
-              <div style={{ marginTop: 8, fontSize: 13.5, fontWeight: 700, lineHeight: 1.6 }}>
-                {t.criticalBannerSteps}
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-              <button type="button" className="primary-btn" onClick={handleBypass}>
-                <Unlock size={15} />
-                {t.bypassBtn}
-              </button>
-              {bypassDone && (
-                <span style={{ color: "var(--emerald)", fontWeight: 800 }}>
-                  {lang === "zh" ? "✓ 已就绪：请立即拔线并在相机屏幕上升级！" : "✓ Ready: Unplug USB & update in camera menu!"}
-                </span>
-              )}
-            </div>
-            {usbLog.length > 0 && <div className="mono-box">{usbLog.join("\n")}</div>}
-          </section>
-        )}
-
-        {tab === "prune" && (
+        {tab === "step2_mod" && (
           <section className="glass-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {!baseStepConfirmed && (
+              <div className="critical-red-box">
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 900, color: "var(--amber)" }}>
+                  <Lock size={17} />
+                  {t.step2GuardTitle}
+                </div>
+                <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.55 }}>{t.step2GuardDesc}</div>
+                <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                  <button type="button" className="primary-btn" onClick={() => setTab("step1_base")}>
+                    {t.step2BackTo1Btn}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => setBaseStepConfirmed(true)}
+                  >
+                    {t.step2SkipConfirmBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: 23 }}>{t.pruneTitle}</h2>
-                <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0, maxWidth: 660 }}>{t.pruneDesc}</p>
+                <h2 style={{ margin: 0, fontSize: 23 }}>{t.step2Title}</h2>
+                <p style={{ color: "var(--text-muted)", marginTop: 6, marginBottom: 0, maxWidth: 660 }}>{t.step2Desc}</p>
               </div>
               <div style={{ display: "flex", gap: 10 }}>
                 <button
@@ -714,7 +882,9 @@ export const App: React.FC = () => {
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 13.5, fontWeight: 700 }}>
                               {lang === "zh" ? item.titleZh : item.titleEn}
-                              <span className={`badge ${item.badge}`}>{item.badge === "warning" ? (lang === "zh" ? "注意互斥" : "NOTE") : (lang === "zh" ? "稳健" : "STABLE")}</span>
+                              <span className={`badge ${item.badge}`}>
+                                {item.badge === "warning" ? (lang === "zh" ? "注意互斥" : "NOTE") : (lang === "zh" ? "稳健" : "STABLE")}
+                              </span>
                             </div>
                             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
                               {lang === "zh" ? item.descZh : item.descEn}
@@ -733,9 +903,15 @@ export const App: React.FC = () => {
               })}
             </div>
 
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <button type="button" className="primary-btn" onClick={() => void handleDeploySd(false)}>
-                {t.deployBtn}
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={!baseStepConfirmed || modWriteBusy}
+                onClick={() => void handleDeploySd(false)}
+              >
+                <ShieldCheck size={15} />
+                {modWriteBusy ? (lang === "zh" ? "写入并校验中..." : "Deploying...") : t.deployBtn}
               </button>
               <button type="button" className="secondary-btn" onClick={() => void handleDeploySd(true)}>
                 {t.deployMockBtn}
@@ -898,6 +1074,7 @@ export const App: React.FC = () => {
               >
                 <Download size={15} color="var(--cyan)" />
                 {t.downloadOfficialBtn}
+                <ExternalLink size={12} color="var(--text-muted)" />
               </button>
             </div>
             {rescueStatus && <div className="mono-box">{rescueStatus}</div>}
@@ -933,7 +1110,7 @@ export const App: React.FC = () => {
                 `Official SHA-256    : ${OFFICIAL_S5_V29_SHA256}`,
                 `Official Page       : ${OFFICIAL_S5_V29_DOWNLOAD_URL}`,
                 `Release Notes       : ${OFFICIAL_S5_V29_INFO_URL}`,
-                `Architecture        : Mode-A thin loader + Zero-VFP S5_MOD.BIN (10/10 offline suites PASS, hardware_tested: false)`,
+                `Architecture        : Mode-A thin loader + Zero-VFP S5_MOD.BIN (hardware_tested: false)`,
               ].join("\n")}
             </div>
           </section>
@@ -956,9 +1133,7 @@ export const App: React.FC = () => {
                     LumiDeck · 光匣 <span className="badge stable">v{APP_VERSION}</span>
                   </div>
                   <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
-                    {lang === "zh"
-                      ? `监控仓库：${PROJECT_REPO_SLUG}`
-                      : `Repository: ${PROJECT_REPO_SLUG}`}
+                    {lang === "zh" ? `监控仓库：${PROJECT_REPO_SLUG}` : `Repository: ${PROJECT_REPO_SLUG}`}
                   </div>
                 </div>
               </div>

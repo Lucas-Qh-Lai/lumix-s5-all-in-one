@@ -22,7 +22,7 @@
 #define FN_FS_READ          0x06432F01u
 #define FN_FS_CLOSE         0x067DA161u
 #define FN_FS_CHECK_DRIVE   0x0668794Bu
-#define FS_MODE_READ        0x0401u
+#define FS_MODE_READ        0x0001u
 
 typedef void     (*orig_key_fn)(uint32_t *ev);
 typedef void     (*orig_raw_fn)(uint32_t source, const uint32_t *state);

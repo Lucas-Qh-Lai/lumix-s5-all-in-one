@@ -206,8 +206,11 @@ def main() -> None:
                 h.ret()
             else:
                 h.handle(pc)
-        assert seen_vg_geti == [0x1131], f"Expected VG_SCISSORING 0x1131, got {[hex(x) for x in seen_vg_geti]}"
-        assert seen_vg_seti == [(0x1131, 0), (0x1131, 1)], f"Unexpected vgSeti calls: {seen_vg_seti}"
+        assert seen_vg_geti == [0x1131, 0x1130, 0x1170], f"Expected VG state queries, got {[hex(x) for x in seen_vg_geti]}"
+        assert seen_vg_seti == [
+            (0x1131, 0), (0x1130, 0), (0x1170, 0),
+            (0x1170, 1), (0x1130, 1), (0x1131, 1),
+        ], f"Unexpected vgSeti calls: {seen_vg_seti}"
         assert clear_count > 50, f"Expected full OpenVG UI draws, got {clear_count}"
 
         # Rear touchscreen test while panel is open (cc_touch_regions populated above):

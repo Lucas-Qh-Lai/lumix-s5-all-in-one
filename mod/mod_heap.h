@@ -16,6 +16,8 @@
 #define MOD_HEAP_BANK0_INIT_VA  0x08AB0F98u
 #define MOD_HEAP_ALLOC_FN       0x067E2E81u
 #define MOD_HEAP_FREE_FN        0x067E2F41u
+#define MOD_HEAP_GET_ADDR_FN    0x067E30C9u
+#define MOD_HEAP_GET_SIZE_FN    0x067E310Du
 #define MOD_HEAP_SENTINEL_MAGIC 0x50483553u /* "S5HP" */
 #define MOD_HEAP_BSS_CAP        (32u * 1024u)
 
@@ -32,8 +34,10 @@ static uint8_t  g_mod_bss_arena[MOD_HEAP_BSS_CAP] __attribute__((aligned(64)));
 static uint32_t g_mod_bss_used = 0u;
 static uint8_t  g_mod_heap_ready = 0u;
 
-typedef void *(*s5_dram_alloc_fn)(uint32_t size, uint32_t tag);
-typedef void  (*s5_dram_free_fn)(void *ptr, uint32_t tag);
+typedef uint32_t (*s5_dram_alloc_fn)(uint32_t size, uint32_t tag, uint32_t flags);
+typedef int32_t  (*s5_dram_free_fn)(uint32_t handle);
+typedef uint32_t (*s5_dram_get_addr_fn)(uint32_t handle);
+typedef uint32_t (*s5_dram_get_size_fn)(uint32_t handle);
 
 static inline void mod_heap_init(void) {
     if (g_mod_heap_ready) return;
@@ -50,17 +54,24 @@ static inline void mod_heap_init(void) {
         return;
     }
     if (dram_ready) {
-        void *slab = ((s5_dram_alloc_fn)(uintptr_t)MOD_HEAP_ALLOC_FN)(256u * 1024u, 1u);
-        uint32_t va = (uint32_t)(uintptr_t)slab & 0x7FFFFFFFu;
-        if (slab && va >= 0x0FC00000u && va + 256u * 1024u <= 0x40000000u) {
-            s->magic = MOD_HEAP_SENTINEL_MAGIC;
-            s->slab_base = va;
-            s->slab_size = 256u * 1024u;
-            s->slab_used = 0u;
-            s->backend = 1u;
-            mod_dcache_clean_inv(S5_HEAP_SENTINEL_ADDR, sizeof(ModHeapSentinel));
-            g_mod_heap_ready = 1u;
-            return;
+        /* 0x067E2E81 returns an RTOS memory handle, NOT a raw VA pointer */
+        uint32_t handle = ((s5_dram_alloc_fn)(uintptr_t)MOD_HEAP_ALLOC_FN)(256u * 1024u, 1u, 0u);
+        if (handle != 0u) {
+            uint32_t va = ((s5_dram_get_addr_fn)(uintptr_t)MOD_HEAP_GET_ADDR_FN)(handle);
+            uint32_t sz = ((s5_dram_get_size_fn)(uintptr_t)MOD_HEAP_GET_SIZE_FN)(handle);
+            uint32_t va_phys = va & 0x7FFFFFFFu;
+            if (va_phys >= 0x0FC00000u && va_phys + 256u * 1024u <= 0x40000000u &&
+                sz >= 256u * 1024u) {
+                s->magic = MOD_HEAP_SENTINEL_MAGIC;
+                s->slab_base = va;
+                s->slab_size = 256u * 1024u;
+                s->slab_used = 0u;
+                s->backend = 1u;
+                mod_dcache_clean_inv(S5_HEAP_SENTINEL_ADDR, sizeof(ModHeapSentinel));
+                g_mod_heap_ready = 1u;
+                return;
+            }
+            ((s5_dram_free_fn)(uintptr_t)MOD_HEAP_FREE_FN)(handle);
         }
     }
     s->magic = MOD_HEAP_SENTINEL_MAGIC;

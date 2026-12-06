@@ -2,7 +2,7 @@ export const OFFICIAL_S5_V29_SHA256 =
   "b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1";
 export const OFFICIAL_S5_V29_SIZE = 90_238_464;
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
 export const AUTHOR_GITHUB_NAME = "Lucas-Qh-Lai";
 export const AUTHOR_GITHUB_URL = "https://github.com/Lucas-Qh-Lai";
 export const PROJECT_REPO_SLUG = "Lucas-Qh-Lai/lumix-s5-all-in-one";

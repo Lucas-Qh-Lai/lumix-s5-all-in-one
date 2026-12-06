@@ -64,13 +64,15 @@
 #define FN_FS_CLOSE         0x067DA161u
 
 #define FS_ERR_EXIST        0xA405u
-#define FS_MODE_READ        0x0401u
+#define FS_MODE_READ        0x0001u
 #define FS_MODE_CREATE      0x0800u
 #define FS_MODE_TRUNC       0x0200u
 
 #define EGL_HEIGHT          0x3056u
 #define EGL_WIDTH           0x3057u
+#define VG_MASKING          0x1130u      /* Must disable across overlay draw */
 #define VG_SCISSORING       0x1131u      /* Verified against 0x064DD4F0 (0x1121+0x10) */
+#define VG_COLOR_TRANSFORM  0x1170u      /* Must disable across overlay draw */
 #define VG_CLEAR_COLOR      0x1121u
 
 /* Software-key indices, NOT native GUI key codes. */
@@ -1772,6 +1774,8 @@ static void cc_adjust_item(volatile CcState *st, int dir, int is_set) {
     cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
 }
 
+static uint32_t cc_open_tick_ms = 0u;
+
 /* Called directly from Setup Menu item 0x01B5 (像素更新 -> 控制中心) @ 0x068596AE. */
 void cc_open_from_setup_menu(void) {
     volatile CcState *st = cc_get_state();
@@ -1784,6 +1788,7 @@ void cc_open_from_setup_menu(void) {
     st->cursor = 0u;
     st->page = 0u;
     st->open_count++;
+    cc_open_tick_ms = *(const volatile uint32_t *)(uintptr_t)0x08AB6394u;
     __asm__ volatile("dmb sy" ::: "memory");
     st->visible = CC_VIS_PANEL;
     cc_dcache_range(CC_STATE_ADDR, sizeof(CcState), 1);
@@ -1956,6 +1961,11 @@ int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
     }
     if (action == 1u && key != KEY_LEFT && key != KEY_RIGHT && key != KEY_UP && key != KEY_DOWN)
         return 1; /* Holding confirm/exit must not repeatedly activate items. */
+    if (action == 0u && (key == KEY_CENTER || key == KEY_PLAY) && cc_open_tick_ms != 0u) {
+        uint32_t now_ms = *(const volatile uint32_t *)(uintptr_t)0x08AB6394u;
+        if (now_ms != 0u && (uint32_t)(now_ms - cc_open_tick_ms) < 200u)
+            return 1; /* Prevent Setup SET key bounce from immediately toggling item 0. */
+    }
 
     uint32_t ev[2] = { key, 1u };
     cc_key_hook(ev); /* Shared panel actions, with explicitly translated semantics. */
@@ -2174,13 +2184,16 @@ int cc_rear_touch_hook(uint16_t *packet) {
 }
 #endif
 
+static int32_t g_cc_vg_surf_h = 0;
+
 static void cc_rect(int32_t surf_h, int32_t x, int32_t y_top, int32_t w, int32_t h, const uint32_t *col) {
     if (w <= 0 || h <= 0)
         return;
+    int32_t flip_h = (g_cc_vg_surf_h > 0) ? g_cc_vg_surf_h : surf_h;
     vg_setfv_fn p_setfv = (vg_setfv_fn)(uintptr_t)FN_VG_SETFV;
     vg_clear_fn p_clear = (vg_clear_fn)(uintptr_t)FN_VG_CLEAR;
     p_setfv(VG_CLEAR_COLOR, 4, col);
-    p_clear(x, surf_h - y_top - h, w, h);
+    p_clear(x, flip_h - y_top - h, w, h);
 }
 
 static const uint32_t *cc_find_zh(uint16_t cp) {
@@ -2200,6 +2213,7 @@ static const uint32_t *cc_find_zh(uint16_t cp) {
 
 static void cc_draw_bits_row(vg_clear_fn p_clear, int32_t surf_h, int32_t cx, int32_t ry_top,
                              uint32_t bits, int32_t gw, int32_t scale) {
+    int32_t flip_h = (g_cc_vg_surf_h > 0) ? g_cc_vg_surf_h : surf_h;
     int32_t c = 0;
     while (c < gw) {
         while (c < gw && !(bits & (1u << (gw - 1 - c))))
@@ -2209,7 +2223,7 @@ static void cc_draw_bits_row(vg_clear_fn p_clear, int32_t surf_h, int32_t cx, in
         int32_t start = c;
         while (c < gw && (bits & (1u << (gw - 1 - c))))
             ++c;
-        p_clear(cx + start * scale, surf_h - ry_top - scale, (c - start) * scale, scale);
+        p_clear(cx + start * scale, flip_h - ry_top - scale, (c - start) * scale, scale);
     }
 }
 
@@ -2937,24 +2951,56 @@ void cc_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
     vg_geti_fn p_geti = (vg_geti_fn)(uintptr_t)FN_VG_GETI;
     vg_seti_fn p_seti = (vg_seti_fn)(uintptr_t)FN_VG_SETI;
 
-    int32_t w = 960, h = 640;
+    int32_t surf_w = 960, surf_h = 640;
     int32_t qw = 0, qh = 0;
     if (p_query(dpy, surf, EGL_WIDTH, &qw) && qw >= 320 && qw <= 1920)
-        w = qw;
+        surf_w = qw;
     if (p_query(dpy, surf, EGL_HEIGHT, &qh) && qh >= 240 && qh <= 1200)
-        h = qh;
+        surf_h = qh;
+
+    /* On real DC-S5 rear LCD the EGL surface is tile-aligned 1024x768 while
+     * the visible LCD viewport (from 0x0B352DE8 display table) is 960x640
+     * anchored at OpenVG top (vg_y = surf_h - y_top - h). */
+    int32_t vp_w = surf_w, vp_h = surf_h;
+    for (uint32_t di = 0u; di < 4u; ++di) {
+        const volatile uint32_t *disp =
+            (const volatile uint32_t *)(uintptr_t)(0x0B352DE8u + di * 0x38u);
+        uint32_t win = disp[11];
+        if (win >= 0x08000000u && win < 0x10000000u &&
+            *(const volatile uint32_t *)(uintptr_t)(win + 4u) == surf) {
+            int32_t dw = (int32_t)disp[6];
+            int32_t dh = (int32_t)disp[7];
+            if (dw >= 640 && dw <= surf_w && dh >= 360 && dh <= surf_h) {
+                vp_w = dw;
+                vp_h = dh;
+            }
+            break;
+        }
+    }
+    if (surf_w == 1024 && surf_h == 768 && vp_w == 1024 && vp_h == 768) {
+        vp_w = 960;
+        vp_h = 640;
+    }
 
     int32_t prev_scissor = p_geti(VG_SCISSORING);
+    int32_t prev_mask    = p_geti(VG_MASKING);
+    int32_t prev_ctrans  = p_geti(VG_COLOR_TRANSFORM);
     p_seti(VG_SCISSORING, 0);
+    p_seti(VG_MASKING, 0);
+    p_seti(VG_COLOR_TRANSFORM, 0);
+    g_cc_vg_surf_h = surf_h;
 #ifdef S5_MOD_BUILD
-    cc_touch_begin_frame(w, h);
+    cc_touch_begin_frame(vp_w, vp_h);
 #endif
     if (st->visible == CC_VIS_LUT_BAR)
-        cc_render_lut_bar(st, w, h);
+        cc_render_lut_bar(st, vp_w, vp_h);
     else if (st->visible == CC_VIS_PANEL)
-        cc_render_overlay(st, w, h);
+        cc_render_overlay(st, vp_w, vp_h);
     else
-        cc_render_hud_overlay(st, w, h);
+        cc_render_hud_overlay(st, vp_w, vp_h);
+    g_cc_vg_surf_h = 0;
+    p_seti(VG_COLOR_TRANSFORM, prev_ctrans);
+    p_seti(VG_MASKING, prev_mask);
     p_seti(VG_SCISSORING, prev_scissor);
 }
 

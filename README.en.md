@@ -2,7 +2,7 @@
 
 # Panasonic Lumix DC-S5 (FW V2.90) All-in-One Open Firmware · V2
 
-> **Authentic Pure-Black Panasonic Touch UI · 7 Pages / 42 Genuinely Adjustable Controls (Zero Read-Only Fillers · Isolated Page 7 Experimental Menu) · Hooks "Online Manual" (Preserving Stock Pixel Refresh) · LumiDeck ("光匣") macOS `.dmg` & Windows `.exe` Installers (with 1-Click Official V2.90 Link & GitHub Release Update Checker) · 10/10 Offline QEMU/Unicorn Suites**
+> **Authentic Pure-Black Panasonic Touch UI · 7 Pages / 42 Adjustable Controls · Hooks "Online Manual" (Preserving Pixel Refresh) · LumiDeck v1.0.1 (Strict Step-1 Base -> Step-2 Mod Flow · Both Pre-Built Base Binaries Bundled · Auto-Eject SD Card · Empty Control Center & USB Bypass Bugfixes) · 10/10 Offline QEMU/Unicorn Suites**
 
 > [!WARNING]
 > **Legal & Safety Disclaimer**: Independent open-source community research project with NO affiliation to Panasonic. Provided "AS-IS". While all offline QEMU / Unicorn / Boot Integrity suites pass, real-hardware testing remains incomplete (`hardware_tested: false`). **You assume all risk when flashing or enabling Page 7 experimental toggles.** Strictly for original Lumix DC-S5 (`MC801` V2.90) — never flash onto S5II/S1/S9.
@@ -38,10 +38,9 @@
 - **Page 4 — Flash & EVF Speedup**: **Adaptive TTL v4.5** (`110–130ms -> 19–35ms`, turn OFF for HSS), **MBURST v1.4** (`3.55 -> 6.66 fps` manual flash burst fix in dedicated `0x86378700` cave), **120fps / AF120 Flash EVF** + DFD exit guard (`0x06664348`), and **`Fn2` live ambient exposure preview**.
 - **Page 5 & 6 — Monitoring, SD/Album Playback Lag Fix & Reset-All**: Discrete-size OpenVG **Waveform / Vectorscope** with OSD gating and **50%/75%/100% opacity hooks**, **Cinema HUD** with live motherboard **NTC temperature**, 2-stage power-off dust curtain (`shutoff`), **SD & Album Playback Lag Fix (`mod/mod_sd_fix.c`)**: boot-time hot-upgrade of mounted Slot 1/2 handles (`0x08AF6018` -> `SDD_Ioctl (0x063BFE16)` `ioctl 0x33` lifting the 200mA clamp), `[0x08AB0774+0x2C]` `0x41 -> 0x21` cache flag fix (saving 85+ ms per init), and SDR50 fast fallback (strictly preserving `0x063C1982` and `SDR104`), `MBG3` custom wallpaper, 28 WAV slots, and **modal-confirmed 1-click atomic Reset-All**.
 - **Page 7 — Dedicated Experimental Menu (Default OFF · Use with Caution)**: Isolated amber sidebar tab + explicit risk disclaimer banner housing `af_boost`, `lidareye`, and `wifi_uhs2_keep` (`0x063E5EF4`), plus a 1-click **`Disable All Experimental`** button that rolls back only experimental hooks while keeping stable SD/video modules intact.
-- **LumiDeck（「光匣」, `desktop-app/`) & One-Click Installers (`desktop-app/release/`)**:
-  - Apple-inspired Sequoia translucent native macOS/Windows wizard with **1-Click Official Panasonic V2.90 Download Link** (`s5_dl.html`), **Lumix Tool-style real camera back button ring animation** (`PLAY + AF ON`), plain consumer language with a **separate Tech Notes tab**, and an isolated **Experimental Menu (Page 7)** gated by a disclaimer lock.
-  - **New "About & Updates" Tab**: Displays maintainer `@Lucas-Qh-Lai`, repository links, clickable cards for all 9 upstream open-source references & contributors, plus a live **GitHub Releases update checker & one-click `.dmg` / `.exe` updater**.
-  - Packaged installers: **`LumiDeck-1.0.0-mac-arm64.dmg`** (`hdiutil verify` clean) & **`LumiDeck-1.0.0-win-x64-Setup.exe`** (strictly copyright-clean: bundles only `S5_MOD.BIN` & `MENU_BG.BIN`).
+- **LumiDeck v1.0.1 (`desktop-app/`) & Release Installers**:
+  - Enforces strict **Step 1 (Write Built-in Base -> USB Service Mode Bypass -> Keep Power ON & Flash Base) -> Step 2 (Configure & Deploy `S5_MOD.BIN`)** flow. Both pre-built base binaries (`S5___V30_stock_ecdsa.bin` & `S5___V30.bin`) are bundled inside LumiDeck — no manual Panasonic website download or V2.90 verification needed except for emergency **Recovery**.
+  - Cross-platform live USB (`04DA:2370`) via built-in Electron **WebUSB** + `tools/s5svc.py` (WinUSB / libusb) clearing all 5 blocking gates + unlocking Update button (`0x88A749BE=4`, `0x866924F4=0x2104`), and **automatic safe SD card eject** after writing.
 
 ### Omitted / Unintegrated Community & Lumix S9 Features (Honest Boundary Matrix)
 
@@ -65,9 +64,15 @@
 >
 > 🔗 **1-Click Official Panasonic V2.90 Download**: **[Panasonic Support DC-S5 V2.90 Download Page (`s5_dl.html`)](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5_dl.html)** ([Release Notes](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5.html)) — extract `S5___V29.bin` (`90,238,464 B`, SHA-256 `b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1`).
 
-1. **LumiDeck Wizard (`desktop-app/`)**: Install `LumiDeck-1.0.0-mac-arm64.dmg` / `LumiDeck-1.0.0-win-x64-Setup.exe` (or run `cd desktop-app && npm install && npm run dev`), use the **1-click Official V2.90 button** or load your local `S5___V29.bin` (verified SHA-256 `b2ec4aee...0827e1`), choose `S5___V30_stock_ecdsa.bin` (recommended), customize modules & deploy to Slot-1 SD card.
-2. **USB Bypass (No Reboot!)**: Put camera in **`P` mode + `Single` drive**, hold `PLAY + AF ON` on power-on (`04DA:2370`), apply bypass → **Clean Disconnect → Unplug USB → DO NOT power off or pull battery → Menu → Setup → Version → Firmware Update**.
-3. **4-Tier Recovery**: Reset-All in Control Center (L1) → Delete `A:\S5_MOD.BIN` or auto 2-crash **Safe Mode** (L2) → `tools/recover.py --apply` (L3) → **Channel-4 `MC801.upd` cold-battery blind flash** (L4: pull battery -> Self-Timer -> Switch ON -> hold `AF-ON+PLAY` -> insert battery).
+1. **Step 1 — Flash Built-in Base**: Pick `S5___V30_stock_ecdsa.bin` (recommended) or `S5___V30.bin` inside LumiDeck -> write to Slot-1 SD card (auto-ejects) -> insert card, disable Wi-Fi & BT in camera, enter USB service mode (`Single + P + PLAY + AF-ON`), apply USB bypass -> **Unplug USB WITHOUT power cycling -> Menu -> Setup -> Version -> Firmware Update**, confirm "ControlCenter" appears in Setup.
+2. **Step 2 — Deploy `S5_MOD.BIN` (Auto-Eject)**: Configure modules in LumiDeck Step 2 -> write `S5_MOD.BIN`, `S5_CC.CFG` (v5), and optional assets to Slot-1 SD -> SHA-256 verified + auto-ejected.
+3. **4-Tier Recovery (`rescue` tab)**: Reset-All in Control Center (L1) -> Delete `A:\S5_MOD.BIN` or auto **Safe Mode** (L2) -> `tools/recover.py --apply` (L3) -> **Channel-4 `MC801.upd` cold-battery blind flash** (L4, official `S5___V29.bin` download link is inside LumiDeck Recovery tab).
+
+## 3. Troubleshooting (v1.0.1 Fixes)
+
+- **"ControlCenter" shows up in Settings, but opening it shows no menu**: Fixed in `v1.0.1`! `v1.0.0` used `FS_MODE_READ=0x0401` (rejected with `0xA403` by hardware `0x067DBE96` instead of `0x0001`), 2-arg `mod_heap` handle bug, and `1024x768 -> 960x640` / `VG_MASKING` overlay state issues. Reflash `v1.0.1` base + copy new `S5_MOD.BIN` to Slot 1.
+- **Update menu still greyed out after USB bypass**: Do **NOT** power cycle or pull battery after bypass (`0x8631801A` resets on reboot). Ensure Wi-Fi & BT are OFF, use `v1.0.1` WebUSB or `tools/recover.py --apply` (which clears all 5 USB lock gates and sets `0x88A749BE=4`), unplug USB while staying powered ON, and confirm only one `.bin` sits on Slot 1 root.
+- **USB `04DA:2370` not detected**: Set dials to `Single + P`, hold `PLAY + AF-ON` on power-on, use a data-capable USB-C cable. Windows needs **Zadig -> WinUSB** on `04DA:2370`; macOS/Linux works natively via LumiDeck's built-in WebUSB.
 
 ---
 

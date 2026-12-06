@@ -1,12 +1,38 @@
+import { execFile } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { promisify } from "node:util";
 import { encodeCcDiskCfgV5, verifyCcDiskCfgV5 } from "./ccConfigV5";
 import {
   buildTrimmedManifestText,
   evaluateSelection,
   type SelectionMap,
 } from "./moduleCatalog";
+
+const execFileAsync = promisify(execFile);
+
+export type BaseFirmwareId = "stock_ecdsa" | "permanent_ecdsa";
+
+export interface BundledBaseInfo {
+  readonly id: BaseFirmwareId;
+  readonly filename: string;
+  readonly available: boolean;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+
+export interface EjectResult {
+  readonly attempted: boolean;
+  readonly ejected: boolean;
+  readonly target?: string;
+  readonly message: string;
+}
+
+export type ExecCommandFn = (
+  cmd: string,
+  args: string[],
+) => Promise<{ stdout: string; stderr: string }>;
 
 export interface DeployOptions {
   readonly sdRootDir: string;
@@ -15,6 +41,17 @@ export interface DeployOptions {
   readonly distDir: string;
   readonly includeSampleLut?: boolean;
   readonly cleanAppleDouble?: boolean;
+  readonly autoEject?: boolean;
+  readonly execRunner?: ExecCommandFn;
+}
+
+export interface BaseWriteOptions {
+  readonly sdRootDir: string;
+  readonly baseId: BaseFirmwareId;
+  readonly distDir: string;
+  readonly cleanAppleDouble?: boolean;
+  readonly autoEject?: boolean;
+  readonly execRunner?: ExecCommandFn;
 }
 
 export interface DeployedFileAudit {
@@ -32,8 +69,14 @@ export interface DeployResult {
   readonly skippedOptionalModules: string[];
   readonly totalBytesWritten: number;
   readonly cfgValidReadback: boolean;
+  readonly eject: EjectResult;
   readonly error?: string;
 }
+
+export const BUNDLED_BASE_FILES: Record<BaseFirmwareId, string> = {
+  stock_ecdsa: "S5___V30_stock_ecdsa.bin",
+  permanent_ecdsa: "S5___V30.bin",
+};
 
 async function writeAndVerify(
   targetRoot: string,
@@ -79,6 +122,186 @@ export async function purgeAppleDoubleFiles(rootDir: string): Promise<string[]> 
   return removed;
 }
 
+export async function listBundledBases(distDir: string): Promise<BundledBaseInfo[]> {
+  const entries = (Object.keys(BUNDLED_BASE_FILES) as BaseFirmwareId[]).map(async (id) => {
+    const filename = BUNDLED_BASE_FILES[id];
+    const full = path.join(distDir, filename);
+    try {
+      const st = await fs.stat(full);
+      const buf = await fs.readFile(full);
+      const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+      return {
+        id,
+        filename,
+        available: st.isFile() && st.size > 1_000_000,
+        bytes: st.size,
+        sha256,
+      };
+    } catch {
+      return {
+        id,
+        filename,
+        available: false,
+        bytes: 0,
+        sha256: "",
+      };
+    }
+  });
+  return Promise.all(entries);
+}
+
+export async function ejectSdCard(
+  sdRootDir: string,
+  platform: NodeJS.Platform = process.platform,
+  execRunner?: ExecCommandFn,
+): Promise<EjectResult> {
+  const run: ExecCommandFn =
+    execRunner ??
+    (async (cmd, args) => {
+      const res = await execFileAsync(cmd, args, { timeout: 12000 });
+      return { stdout: String(res.stdout ?? ""), stderr: String(res.stderr ?? "") };
+    });
+
+  const resolved = platform === "win32" ? path.win32.resolve(sdRootDir) : path.posix.resolve(sdRootDir);
+
+  if (platform === "darwin") {
+    const m = /^(\/Volumes\/[^/]+)/.exec(resolved);
+    if (!m) {
+      return {
+        attempted: false,
+        ejected: false,
+        message: "目标路径不在 /Volumes/ 下（可能为本地测试目录），已跳过系统弹出。",
+      };
+    }
+    const volPath = m[1];
+    try {
+      await run("diskutil", ["eject", volPath]);
+      return {
+        attempted: true,
+        ejected: true,
+        target: volPath,
+        message: `已自动安全弹出 SD 卡 (${volPath})，现在可以安全拔卡。`,
+      };
+    } catch (err) {
+      return {
+        attempted: true,
+        ejected: false,
+        target: volPath,
+        message: `文件已校验写入完毕，但自动弹出失败 (${err instanceof Error ? err.message : String(err)})，请在 Finder 中手动推出后再拔卡。`,
+      };
+    }
+  }
+
+  if (platform === "win32") {
+    const m = /^([A-Za-z]:)/.exec(resolved);
+    if (!m || m[1].toUpperCase() === "C:") {
+      return {
+        attempted: false,
+        ejected: false,
+        message: "目标路径非可移动驱动器盘符（或为系统盘 C:），已跳过自动弹出。",
+      };
+    }
+    const drive = m[1].toUpperCase();
+    const ps = `$d=(New-Object -ComObject Shell.Application).NameSpace(17).ParseName('${drive}\\');if($d){$d.InvokeVerb('Eject')}`;
+    try {
+      await run("powershell", ["-NoProfile", "-Command", ps]);
+      return {
+        attempted: true,
+        ejected: true,
+        target: drive,
+        message: `已触发系统安全弹出驱动器 (${drive})，等待指示灯熄灭后即可拔卡。`,
+      };
+    } catch (err) {
+      return {
+        attempted: true,
+        ejected: false,
+        target: drive,
+        message: `文件已校验写入完毕，但自动弹出失败 (${err instanceof Error ? err.message : String(err)})，请在文件资源管理器右键手动弹出。`,
+      };
+    }
+  }
+
+  if (
+    resolved.startsWith("/media/") ||
+    resolved.startsWith("/run/media/") ||
+    resolved.startsWith("/mnt/")
+  ) {
+    try {
+      const devOut = await run("findmnt", ["-n", "-o", "SOURCE", resolved]);
+      const dev = devOut.stdout.trim();
+      if (dev) {
+        await run("udisksctl", ["unmount", "-b", dev]);
+        return {
+          attempted: true,
+          ejected: true,
+          target: dev,
+          message: `已安全卸载 SD 卡 (${dev})，可安全拔卡。`,
+        };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return {
+    attempted: false,
+    ejected: false,
+    message: "当前目录非可移动挂载卷，未执行系统弹出（写入已完整校验）。",
+  };
+}
+
+export async function writeBaseToSdCard(opts: BaseWriteOptions): Promise<DeployResult> {
+  const files: DeployedFileAudit[] = [];
+  const filename = BUNDLED_BASE_FILES[opts.baseId];
+  try {
+    await fs.mkdir(opts.sdRootDir, { recursive: true });
+    const srcPath = path.join(opts.distDir, filename);
+    const binData = await fs.readFile(srcPath);
+    files.push(await writeAndVerify(opts.sdRootDir, filename, binData));
+
+    // Remove the other base filename on SD root to keep only 1 clean update package
+    const otherId: BaseFirmwareId = opts.baseId === "stock_ecdsa" ? "permanent_ecdsa" : "stock_ecdsa";
+    await fs.unlink(path.join(opts.sdRootDir, BUNDLED_BASE_FILES[otherId])).catch(() => {});
+
+    const removedAppleDoubleFiles =
+      opts.cleanAppleDouble !== false ? await purgeAppleDoubleFiles(opts.sdRootDir) : [];
+
+    const allOk = files.every((f) => f.readbackOk);
+    const totalBytesWritten = files.reduce((acc, f) => acc + f.bytes, 0);
+    const eject =
+      allOk && opts.autoEject !== false
+        ? await ejectSdCard(opts.sdRootDir, process.platform, opts.execRunner)
+        : {
+            attempted: false,
+            ejected: false,
+            message: "自动弹出已跳过。",
+          };
+
+    return {
+      ok: allOk,
+      sdRootDir: opts.sdRootDir,
+      files,
+      removedAppleDoubleFiles,
+      skippedOptionalModules: [],
+      totalBytesWritten,
+      cfgValidReadback: true,
+      eject,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      sdRootDir: opts.sdRootDir,
+      files,
+      removedAppleDoubleFiles: [],
+      skippedOptionalModules: [],
+      totalBytesWritten: 0,
+      cfgValidReadback: false,
+      eject: { attempted: false, ejected: false, message: "写入未完成，已取消弹出。" },
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult> {
   const summary = evaluateSelection(opts.selection);
   const files: DeployedFileAudit[] = [];
@@ -92,7 +315,7 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
     const modData = await fs.readFile(modSrc);
     files.push(await writeAndVerify(opts.sdRootDir, "S5_MOD.BIN", modData));
 
-    // 2. Optional firmware base binary
+    // 2. Optional firmware base binary (Step 1 usually writes base separately)
     if (opts.baseVariant === "stock_ecdsa") {
       const bin = await fs.readFile(path.join(opts.distDir, "S5___V30_stock_ecdsa.bin"));
       files.push(await writeAndVerify(opts.sdRootDir, "S5___V30_stock_ecdsa.bin", bin));
@@ -123,7 +346,6 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
       }
     } else {
       skippedOptionalModules.push("MENU_BG.BIN");
-      // Remove previously deployed file if user unchecked it
       await fs.unlink(path.join(opts.sdRootDir, "MENU_BG.BIN")).catch(() => {});
     }
 
@@ -150,6 +372,14 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
 
     const allOk = cfgValidReadback && files.every((f) => f.readbackOk);
     const totalBytesWritten = files.reduce((acc, f) => acc + f.bytes, 0);
+    const eject =
+      allOk && opts.autoEject !== false
+        ? await ejectSdCard(opts.sdRootDir, process.platform, opts.execRunner)
+        : {
+            attempted: false,
+            ejected: false,
+            message: "自动弹出已跳过。",
+          };
 
     return {
       ok: allOk,
@@ -159,6 +389,7 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
       skippedOptionalModules,
       totalBytesWritten,
       cfgValidReadback,
+      eject,
     };
   } catch (err) {
     return {
@@ -169,6 +400,7 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
       skippedOptionalModules,
       totalBytesWritten: 0,
       cfgValidReadback: false,
+      eject: { attempted: false, ejected: false, message: "写入未完成，已取消弹出。" },
       error: err instanceof Error ? err.message : String(err),
     };
   }

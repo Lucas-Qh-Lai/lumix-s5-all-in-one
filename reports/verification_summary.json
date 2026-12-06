@@ -4,15 +4,15 @@
   "artifacts": {
     "S5___V30.bin": {
       "size_bytes": 90238464,
-      "sha256": "4772a9769f997e8d1e7271163a2883a07f3b4ad23682561219574fbb18397dc6"
+      "sha256": "00d28f6ab2ad251113fcc00c66725498f1d5070baf5f9dfab020204f8f898b1b"
     },
     "S5___V30_stock_ecdsa.bin": {
       "size_bytes": 90238464,
-      "sha256": "430c050dbf78bd6212c1fc729e9970306f2de53fb52dd0a6f6b3fccf1b1c7b68"
+      "sha256": "050393d4f7636ee08a3830e99bfd77bbc54ea9af2a23ed9c93f22652afb4783c"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 113692,
-      "sha256": "a86812c0b06fe75a6ce01c6f785e863cb6d21bdae3bf24ac750ee526ec84858c"
+      "size_bytes": 114804,
+      "sha256": "9a0c01e0e9cdee6b0e668781176f4d075d836421d931fd4c9bcc1532e00d6c54"
     },
     "MENU_BG.BIN": {
       "size_bytes": 10544,

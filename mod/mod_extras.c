@@ -20,7 +20,7 @@
 #define SND_FN_OPEN         0x067DC0D5u
 #define SND_FN_READ         0x06432F01u
 #define SND_FN_CLOSE        0x067DA161u
-#define SND_FS_MODE_READ    0x0401u
+#define SND_FS_MODE_READ    0x0001u
 
 typedef uint32_t (*snd_parse_fn)(const char *, uint32_t *, const char **, uint16_t *);
 typedef uint32_t (*snd_open_fn)(uint32_t, uint32_t *, const char *, uint32_t);
