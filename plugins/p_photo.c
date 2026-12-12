@@ -127,11 +127,18 @@ static uint32_t hhrs_fuse_hook(uint32_t worker, uint32_t *arg_blk) {
     return ((uint32_t (*)(uint32_t, uint32_t *))(uintptr_t)(HHRS_FUSE_TGT | 1u))(worker, arg_blk);
 }
 
-/* ---- 3. E-Shutter Burst-H Speedup hook (PR #111) ---- */
+/* ---- 3. E-Shutter Burst-H + Bracketing Burst Speedup hook (PR #111 + mode 0x600) ---- */
 static uint32_t burst_wait_vds_hook(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
     typedef uint32_t (*orig_wait_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
     uint32_t stock_wait = ((orig_wait_fn)(uintptr_t)(BURST_WAIT_TGT | 1u))(a0, a1, a2, a3);
     if (g_burst_mode == 0u || stock_wait < 2u) return stock_wait;
+
+    /* Mode 3 also accelerates multi-frame exposure/focus bracketing (mode 0x600: stock 5 VD -> 1 VD) */
+    if (g_burst_mode >= 3u && a0 == 0x600u && stock_wait == 5u) {
+        g_burst_shots++;
+        g_photo_hits++;
+        return 1u;
+    }
 
     /* Strict gate: E-Shutter + Burst-H + AFS/MF + thermal guard <= 1000 shots */
     uint8_t af_mode = *(const volatile uint8_t *)(uintptr_t)BURST_AF_MODE_VA;

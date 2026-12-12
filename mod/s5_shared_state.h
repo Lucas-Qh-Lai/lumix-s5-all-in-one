@@ -130,6 +130,9 @@ typedef struct {
     uint32_t frame_ticks;        /* +0x84 */
     uint32_t active_surf_w;      /* +0x88: last observed EGL surface width */
     uint32_t active_surf_h;      /* +0x8C: last observed EGL surface height */
+    uint8_t  video_menu_preset;  /* +0x90: 0=stock, 1=smart sort, 2=cinema curated, 3=compact everyday */
+    uint8_t  peaking_zebra_mode; /* +0x91: 0=stock, 1=fine peaking, 2=V-Log dual zebra, 3=both */
+    uint8_t  pad_ext[2];         /* +0x92..+0x93 */
 } CcState;
 
 _Static_assert(sizeof(CcState) <= 256, "CcState exceeds 256B reserved before CC_LUT_LIST_ADDR");
@@ -208,7 +211,9 @@ typedef struct {
     uint8_t  gps_inject_en;      /* +0x49 */
     uint8_t  style_lut_map[8];   /* +0x4A..+0x51 */
     char     sd_fname[CC_NAME_LEN]; /* +0x52..+0x71 */
-    uint8_t  reserved[10];       /* +0x72..+0x7B */
+    uint8_t  video_menu_preset;  /* +0x72: 0=stock, 1=smart sort, 2=cinema curated, 3=compact */
+    uint8_t  peaking_zebra_mode; /* +0x73: 0=stock, 1=fine peaking, 2=dual zebra, 3=both */
+    uint8_t  reserved[8];        /* +0x74..+0x7B */
     uint32_t checksum;           /* +0x7C..+0x7F */
 } CcDiskCfg;
 

@@ -13,46 +13,46 @@
       "sha256": "622af6c61271aea4d423331f64ddc11234bb36299ef90eb189e2cc21a6ffaa02"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 70760,
-      "sha256": "df8568ebc87798b9745be0d4d3c9abec7dcf164dec1cfb80029ba1369096e013"
+      "size_bytes": 73928,
+      "sha256": "f16c23ca4056d8fe5a01d1cacb57739ca2d032642f450dd20cc085453eab9e02"
     },
     "S5_MODS/S5_VID.S5P": {
-      "size_bytes": 3124,
-      "sha256": "f01f80486a6b49531880616f29987b386b4ed44e4215e72135233372a0d46d33"
+      "size_bytes": 3936,
+      "sha256": "986885431a6b06146a7d4f1ac4ca8cc6ef456014da351b8056c8bf5c58c69457"
     },
     "S5_MODS/S5_AF.S5P": {
-      "size_bytes": 1272,
-      "sha256": "cf5a3606a700da649d8b9648d740ce483749341a2b676dbeec6a124076c7fd91"
+      "size_bytes": 2460,
+      "sha256": "06d8e0ad66753d358589c3ccb1ec2daf9aec82362ad1d4f16df1e95cfccf9d30"
     },
     "S5_MODS/S5_PHOTO.S5P": {
-      "size_bytes": 2824,
-      "sha256": "7382380658b821153f82b137cdd795b3ba2b8a0459124eb1a64ba1b5d59ce03f"
+      "size_bytes": 2860,
+      "sha256": "8f39b94ec3a9923ee7690ab1c8768ddd6c5877689aa0cbfb6278f06ed23a3084"
     },
     "S5_MODS/S5_COLOR.S5P": {
-      "size_bytes": 3736,
-      "sha256": "44da9165aead42e5b6884ec448de6059c6c10170a385c3536fcdd34e5553f68f"
+      "size_bytes": 8500,
+      "sha256": "a459fbba9df35fcc46e808b96c3d1de10bca0060256ded3187e582a209fdbb52"
     },
     "S5_MODS/S5_LIVE.S5P": {
       "size_bytes": 2328,
       "sha256": "265ab80c28e4a6d44e303bbfdfdb8af9166ad89e692b7b253a01e6ad1f8e891f"
     },
     "S5_MODS/S5_FLASH.S5P": {
-      "size_bytes": 4256,
-      "sha256": "e0d6711991c12e013b0fe110f717df55b02810fe8c4f24c78bd3e4fc9587cfc3"
+      "size_bytes": 4928,
+      "sha256": "04e428307f1b4cac4d5bbcfec724d144132d616c2aee2d8cedd0b735f22ad829"
     },
     "S5_MODS/S5_MON.S5P": {
-      "size_bytes": 2704,
-      "sha256": "024ccac2637738fc7b3192f69846e3bd2a1474664b324283c282e2f1435c7c53"
+      "size_bytes": 3104,
+      "sha256": "f49e4ea87ee98c7a7a0d22b63d2f9d675a10b8ed2c682950c9ec5f2eba5facf9"
     },
     "S5_MODS/S5_SYS.S5P": {
-      "size_bytes": 6252,
-      "sha256": "3cf7254ee55dcbd4ca0b373bfdd7901e21a04e0be18cb6608c6fba8bad1b4a11"
+      "size_bytes": 6308,
+      "sha256": "f053e3366d7f9525cb91548c1d2ca7d283c795a851208ea0f4b3d5fb2757e6bc"
     }
   },
   "suites": {
     "static_guards": {
       "passed": true,
-      "guards": "111/111",
+      "guards": "122/122",
       "caves": "9/9"
     },
     "boot_integrity_stock_ecdsa": {

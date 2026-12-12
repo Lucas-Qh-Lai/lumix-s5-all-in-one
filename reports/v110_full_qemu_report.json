@@ -26,12 +26,12 @@
     },
     "bug1_video_unlock_no_grey_no_54k": {
       "passed": true,
-      "ntsc_wl_ptr": "0x87150c00"
+      "ntsc_wl_ptr": "0x87150f30"
     },
     "p15_af_enhance_anti_pulse_and_release": {
       "passed": true,
-      "damped_rev1": -150,
-      "damped_rev2": 112,
+      "damped_rev1": -175,
+      "damped_rev2": 150,
       "released_uni3": 200
     },
     "bug2_pr103_playback_and_safefmt_redlines": {
@@ -53,10 +53,10 @@
     "p_photo_all_engines_hooked": {
       "passed": true
     },
-    "p_color_lut_dither_bind_playback_guard": {
+    "p_color_arri_logc3_dither_bind_playback_guard": {
       "passed": true
     },
-    "p_flash_hss_modal_and_p_mon_pro_tools": {
+    "p_flash_always120_and_p_mon_falsecolor_pro_tools": {
       "passed": true
     },
     "p_sys_sd_lang_mbg_sfx_flow_gps": {

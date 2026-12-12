@@ -120,30 +120,38 @@ def run_suite() -> dict:
         assert len(h.stock) == stock_before + 1, "Half-press shutter was consumed instead of passing to camera!"
         results["dual_dials_and_half_shutter_instant_exit"] = {"passed": True}
 
-        # 3. Bug 1: Enable Video features -> verify unlocked tables, True 24p admission, NO 0xEF/0xF0
+        # 3. Bug 1: Enable Video features + Native Menu Smart Sort -> verify unlocked tables, True 24p (incl. 0xEE/0xF2), NO 0xEF/0xF0
         assert h.open_control_center() == 1
-        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR)
-        for r in (0, 1, 2, 4, 10, 11):
+        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Sort)
+        for r in (0, 1, 2, 4, 10, 11, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)  # SET
         assert h.state_byte(0x0C) == 1 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
+        assert h.state_byte(0x90) == 1, "video_menu_preset not enabled"
+        assert h.e.read_mem(0x06693104, 4) != bytes.fromhex("bef73bff"), "Native video menu_copy hook missing"
         # Check NTSC FPS admission patch 0x066B7898 == 0x219B & Cinema 0x06514FBC == 0xE006
         assert struct.unpack("<H", h.e.read_mem(0x066B7898, 2))[0] == 0x219B
         assert struct.unpack("<H", h.e.read_mem(0x06514FBC, 2))[0] == 0xE006
-        # Verify pointer redirected to S5_VID.S5P aligned table (no 0x00EF/0x00F0 inside)
+        # Verify pointer redirected to S5_VID.S5P aligned table (has 0x00ED, 0x00EE, 0x00F2; NO 0x00EF/0x00F0)
         ntsc_wl_ptr = struct.unpack("<I", h.e.read_mem(0x06462C34, 4))[0]
         assert ntsc_wl_ptr != 0x06F15E30
         wl_words = struct.unpack("<64H", h.e.read_mem(ntsc_wl_ptr & 0x7FFFFFFF, 128))
-        assert 0x00ED in wl_words and 0x00EF not in wl_words and 0x00F0 not in wl_words
+        assert 0x00ED in wl_words and 0x00EE in wl_words and 0x00F2 in wl_words
+        assert 0x00EF not in wl_words and 0x00F0 not in wl_words
         results["bug1_video_unlock_no_grey_no_54k"] = {"passed": True, "ntsc_wl_ptr": hex(ntsc_wl_ptr)}
 
-        # 4. P15 AF Enhancement: Enable Video Anti-Pulse on Page 1 & verify real pulse damping + 3-vote release!
+        # 4. P15 AF Enhancement: Enable Video Anti-Pulse on Page 1 & verify ALL 9 AF-C hooks + pulse damping + 3-vote release!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0
         h.gui_key(7)  # SET -> mode=1 (Video Anti-Pulse)
         assert h.state_byte(0x18) == 1
-        # Verify BL @ 0x0661148E is patched to S5_AF.S5P
+        # Verify ALL 9 AF-C State-2 / State-3 / State-4 hooks are installed!
+        for af_va, orig_hex in (
+            (0x0661148E, "15f093f9"), (0x0660257E, "fff73efc"), (0x0660276A, "fff748fb"),
+            (0x065FEF2E, "24f021fc"), (0x066115DE, "fff7dcfe"), (0x065FE542, "fff759fd"),
+            (0x065FE57E, "fff73bfd"), (0x065FE5BC, "fff71cfd"), (0x06606A18, "f7f752fc"),
+        ):
+            assert h.e.read_mem(af_va, 4) != bytes.fromhex(orig_hex), f"AF-C hook @ {hex(af_va)} missing!"
         af_bl_now = h.e.read_mem(0x0661148E, 4)
-        assert af_bl_now != bytes.fromhex("15f093f9"), "AF hook @ 0x0661148E was not installed!"
         # Break at AF_WOBBLE_ORIG_FN (0x066267B8) to return cleanly while testing our hook logic
         h.e.breakpoint_add(0x066267B8)
         # Extract hook target from BL instruction
@@ -311,32 +319,41 @@ def run_suite() -> dict:
         assert photo_rec[2] == 2, f"Expected S5_PHOTO ACTIVE (2), got {photo_rec[2]}"
         results["p_photo_all_engines_hooked"] = {"passed": True}
 
-        # 9c. S5_COLOR.S5P deep verification (17^3 LUT + Dither + Dual-LUT + PhotoStyle bind + Playback guard)
+        # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 Slot 14 / K1S1 Slot 15 + Dither + Dual-LUT + PhotoStyle bind + Playback guard)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
-        h.gui_key(7)  # Row 1: lut_slot -> 1 (VLog->709)
+        h.e.write_mem(STATE_ADDR + 0x23, bytes([13]))  # step right into Slot 14 (ARRI LogC3 / AWG3)
+        h.gui_key(7)  # Row 1: lut_slot -> 14 (ARRI LogC3 / AWG3)
         for r in (4, 5, 6, 8):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
-        assert h.state_byte(0x23) == 1  # lut_slot
-        assert h.state_byte(0x27) == 1  # playback_lut_fix (Row 8)
-        assert h.state_byte(0x29) == 1  # lut_dither_on (Row 4)
-        assert h.state_byte(0x2A) == 1  # lut_dual_slot (Row 5)
-        assert h.state_byte(0x2B) == 1  # lut_style_bind (Row 6)
+        assert h.state_byte(0x23) == 14  # lut_slot = ARRI LogC3 / AWG3
+        assert h.state_byte(0x27) == 1   # playback_lut_fix (Row 8)
+        assert h.state_byte(0x29) == 1   # lut_dither_on (Row 4)
+        assert h.state_byte(0x2A) == 1   # lut_dual_slot (Row 5)
+        assert h.state_byte(0x2B) == 1   # lut_style_bind (Row 6)
         color_rec = h.e.read_mem(PLUGIN_STAT + 3 * 44, 16)
         assert color_rec[2] == 2, f"Expected S5_COLOR ACTIVE (2), got {color_rec[2]}"
-        results["p_color_lut_dither_bind_playback_guard"] = {"passed": True}
+        results["p_color_arri_logc3_dither_bind_playback_guard"] = {"passed": True}
 
-        # 9d. S5_FLASH.S5P (TTL v4.5 + HSS Modal Warning + FLASH120 + MBURST v1.4) & S5_MON.S5P (WFM/HUD/Gyro/FalseColor/DoF)
+        # 9d. S5_FLASH.S5P (TTL v4.5 + HSS Modal + Always-On 120Hz LCD+EVF + MBURST) & S5_MON.S5P (WFM/FalseColor/DoF/Peaking)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 0]))  # Page 5, Row 0 = ttl_mode
         h.gui_key(7)  # First TTL enable triggers CC_VIS_HSS_WARN (4)!
         assert h.state_byte(0x04) == 4, f"Expected CC_VIS_HSS_WARN (4), got {h.state_byte(0x04)}"
         h.gui_key(7)  # Acknowledge HSS warning -> TTL Adaptive v4.5 enabled!
         assert h.state_byte(0x04) == 1 and h.state_byte(0x33) == 1
         assert h.e.read_mem(0x064C9034, 2) != bytes.fromhex("00d2"), "TTL patch not applied"
-        for r in (2, 3, 4, 7, 11, 12, 13, 14):
+        # Row 2 = flash120_mode: toggle twice -> mode 2 (Always-On 120Hz LCD+EVF)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
+        h.gui_key(7)  # mode 1 (Flash 120Hz)
+        assert h.e.read_mem(0x06805A5E, 4) != bytes.fromhex("84f8a201"), "FLASH120 hook missing"
+        h.gui_key(7)  # mode 2 (Always-On 120Hz LCD+EVF)
+        assert h.state_byte(0x35) == 2
+        assert struct.unpack("<I", h.e.read_mem(0x06FAF7F8 + 0x0C, 4))[0] == 120, "TBL0 120fps missing"
+        assert struct.unpack("<I", h.e.read_mem(0x06FAF8E8 + 0x0C, 4))[0] == 120, "TBL18 120fps missing"
+        assert struct.unpack("<I", h.e.read_mem(0x06FAF8E8 + 0x10, 4))[0] == 0x08AAC1D8, "TBL18 cfg MUST stay 0x08AAC1D8!"
+        for r in (3, 4, 7, 11, 12, 13, 14):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
-        assert h.state_byte(0x35) == 1  # flash120
         assert h.state_byte(0x36) == 1  # mburst
         assert h.state_byte(0x37) == 1  # wfm
         assert h.state_byte(0x3A) == 1  # cinhud
@@ -344,10 +361,11 @@ def run_suite() -> dict:
         assert h.state_byte(0x3F) == 1  # false_color
         assert h.state_byte(0x40) == 1  # dofhud
         assert h.state_byte(0x41) == 1  # hwmon
-        assert h.e.read_mem(0x06805A5E, 4) != bytes.fromhex("84f8a201"), "FLASH120 hook missing"
+        fc_slot1 = struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0]
+        assert fc_slot1 != 0 and (fc_slot1 & 0x80000000) != 0, "Hardware False Color 0xBEEF slot1 not installed!"
         assert h.e.read_mem(0x06819028, 4) != bytes.fromhex("2bf015f9"), "MBURST hook missing"
         assert h.e.read_mem(0x0727BEC2, 4) != bytes.fromhex("c2f081fb"), "WFM PB1 hook missing"
-        results["p_flash_hss_modal_and_p_mon_pro_tools"] = {"passed": True}
+        results["p_flash_always120_and_p_mon_falsecolor_pro_tools"] = {"passed": True}
 
         # 9e. S5_SYS.S5P (SD Power 600mA, Slot-1 probe, 27-Language, MBG3, SFX, Flow, GPS 16B)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([6, 0]))
@@ -389,11 +407,16 @@ def run_suite() -> dict:
         h.gui_key(7)  # Confirm Reset All
         hooks_after = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
         assert hooks_after == 0, f"Factory Reset left {hooks_after} hooks active!"
-        # Verify patched sites are 100% back to factory bytes!
+        # Verify patched sites are 100% back to factory bytes (including all 9 AF-C hooks & Always-On 120Hz)!
         assert h.e.read_mem(0x06514FBC, 2) == struct.pack("<H", 0xD006)
+        assert h.e.read_mem(0x06693104, 4) == bytes.fromhex("bef73bff")
         assert h.e.read_mem(0x0661148E, 4) == bytes.fromhex("15f093f9")
+        assert h.e.read_mem(0x0660257E, 4) == bytes.fromhex("fff73efc")
+        assert h.e.read_mem(0x06606A18, 4) == bytes.fromhex("f7f752fc")
         assert h.e.read_mem(0x064335AA, 4) == bytes.fromhex("f4f759fc")
         assert h.e.read_mem(0x066C0D9C, 4) == bytes.fromhex("78f131ff")
+        assert struct.unpack("<I", h.e.read_mem(0x06FAF7F8 + 0x0C, 4))[0] == 60
+        assert struct.unpack("<I", h.e.read_mem(0x06FAF8E8 + 0x0C, 4))[0] == 60
         results["atomic_factory_reset_0_hooks_and_evf_touch_guard"] = {"passed": True}
 
     # 11. Cold-boot reload of saved S5_CC.CFG -> verify non-persistent live_photo_mode ALWAYS boots OFF!

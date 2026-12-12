@@ -37,6 +37,8 @@
 #define TTL_FLASH120_HOOK_VA    0x86805A5Eu
 #define TTL_TBL0_VA             0x86FAF7F8u
 #define TTL_TBL18_VA            0x86FAF8E8u
+#define FLASH_ARB_STATE_VA      0x08AABA34u
+#define FLASH_REQ_SLOTS_VA      0x08AABA48u
 
 /* HSS & TTL Fast Burst V2.90 verified addresses */
 #define FLASH_HSS_FLAG_VA       (0x090C4B54u + 0x06u) /* u8: !=0 when HSS active */
@@ -101,7 +103,10 @@ static void pflash_rollback_all(const S5CoreApi *api) {
         mod_write_u32_dual(TTL_TBL0_VA + 0x08u, 0u);
         mod_write_u32_dual(TTL_TBL0_VA + 0x0Cu, 60u);
         mod_write_u32_dual(TTL_TBL0_VA + 0x10u, 0x08AAC02Bu);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x04u, 0u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x08u, 0u);
         mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, 60u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x10u, 0x08AAC1D8u);
         mod_zero_bytes_dual(TTL_FLASH120_VA, sizeof(PAY_TTL_FLASH120_EVF));
     }
     if (g_fl_ttl_mode) {
@@ -161,8 +166,10 @@ static int pflash_apply(const S5CoreApi *api, const CcState *st) {
         }
     }
 
-    /* 2. FLASH120 (Auto 120Hz EVF when flash mounted) */
-    if (st->flash120_mode > 0u) {
+    /* 2. FLASH120: Mode 1 = Auto 120Hz when flash mounted;
+     *              Mode 2 = Always-On 120Hz LCD + EVF (halves shutter lag 16.7ms -> 8.3ms;
+     *                       MUST keep TBL18.cfg = 0x08AAC1D8 to avoid AF-C preemption stall!) */
+    if (st->flash120_mode == 1u) {
         mod_write_bytes_dual(TTL_FLASH120_VA, PAY_TTL_FLASH120_EVF, sizeof(PAY_TTL_FLASH120_EVF));
         uint32_t bl_patch = mod_thumb_branch_u32(TTL_FLASH120_HOOK_VA, TTL_FLASH120_VA, 1);
         if (mod_patch_staged_u32(TTL_FLASH120_HOOK_VA, 0xE000u,
@@ -172,6 +179,24 @@ static int pflash_apply(const S5CoreApi *api, const CcState *st) {
             g_fl_f120_mode = 1u;
             active_mask |= (1u << 1);
         }
+    } else if (st->flash120_mode >= 2u) {
+        mod_write_u32_dual(TTL_TBL0_VA  + 0x04u, 0u);
+        mod_write_u32_dual(TTL_TBL0_VA  + 0x08u, 2u);
+        mod_write_u32_dual(TTL_TBL0_VA  + 0x0Cu, 120u);
+        mod_write_u32_dual(TTL_TBL0_VA  + 0x10u, 0x08AAC04Cu);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x04u, 0u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x08u, 2u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x0Cu, 120u);
+        mod_write_u32_dual(TTL_TBL18_VA + 0x10u, 0x08AAC1D8u);
+        if (*(const volatile uint32_t *)(uintptr_t)FLASH_ARB_STATE_VA == 0u) {
+            volatile uint32_t *req = (volatile uint32_t *)(uintptr_t)FLASH_REQ_SLOTS_VA;
+            int idle = (req[0] == 1u);
+            for (uint32_t i = 1u; i < 20u && idle; ++i)
+                if (req[i] != 0u) idle = 0;
+            if (idle) req[0] = 2u;
+        }
+        g_fl_f120_mode = 2u;
+        active_mask |= (1u << 1);
     }
 
     /* 3. MBURST v1.4 (+ optional TTL Fast Burst UART3 guard) */

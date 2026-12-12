@@ -23,6 +23,7 @@
 #include "../loader/s5_mod_abi.h"
 #include "../mod/mod_mem.h"
 #include "../mod/s5_shared_state.h"
+#include "../src/arri_logc3_lut.h"
 
 #define MOD_ID_P_COL_PBLUT 45u
 
@@ -160,10 +161,49 @@ static void spktr_eval_81wl_rgb(int32_t r_in, int32_t g_in, int32_t b_in,
     *ob_ = col_clamp(b2, 0, 255);
 }
 
-/* Built-in slot parametric transform for LUT slots 1..15 (supports Dual-LUT chaining) */
+/* Pure fixed-point trilinear interpolation into a 9x9x9 RGB LUT (zero FPU) */
+static void col_eval_lut9(const uint8_t *tbl, int32_t r, int32_t g, int32_t b,
+                          int32_t *or_, int32_t *og_, int32_t *ob_) {
+    int32_t rs = r * 8, gs = g * 8, bs = b * 8;
+    int32_t r0 = rs / 255, g0 = gs / 255, b0 = bs / 255;
+    if (r0 > 7) r0 = 7;
+    if (g0 > 7) g0 = 7;
+    if (b0 > 7) b0 = 7;
+    int32_t rf = rs - r0 * 255, gf = gs - g0 * 255, bf = bs - b0 * 255;
+    if (rf < 0) rf = 0; else if (rf > 255) rf = 255;
+    if (gf < 0) gf = 0; else if (gf > 255) gf = 255;
+    if (bf < 0) bf = 0; else if (bf > 255) bf = 255;
+    int32_t r1 = r0 + 1, g1 = g0 + 1, b1 = b0 + 1;
+    int32_t out[3];
+    for (int c = 0; c < 3; ++c) {
+        int32_t c000 = tbl[((b0 * 9 + g0) * 9 + r0) * 3 + c];
+        int32_t c100 = tbl[((b0 * 9 + g0) * 9 + r1) * 3 + c];
+        int32_t c010 = tbl[((b0 * 9 + g1) * 9 + r0) * 3 + c];
+        int32_t c110 = tbl[((b0 * 9 + g1) * 9 + r1) * 3 + c];
+        int32_t c001 = tbl[((b1 * 9 + g0) * 9 + r0) * 3 + c];
+        int32_t c101 = tbl[((b1 * 9 + g0) * 9 + r1) * 3 + c];
+        int32_t c011 = tbl[((b1 * 9 + g1) * 9 + r0) * 3 + c];
+        int32_t c111 = tbl[((b1 * 9 + g1) * 9 + r1) * 3 + c];
+        int32_t c00 = c000 * (255 - rf) + c100 * rf;
+        int32_t c10 = c010 * (255 - rf) + c110 * rf;
+        int32_t c01 = c001 * (255 - rf) + c101 * rf;
+        int32_t c11 = c011 * (255 - rf) + c111 * rf;
+        int32_t c0  = (c00 * (255 - gf) + c10 * gf) / 255;
+        int32_t c1  = (c01 * (255 - gf) + c11 * gf) / 255;
+        int32_t v   = (c0 * (255 - bf) + c1 * bf + 32512) / 65025;
+        out[c] = col_clamp(v, 0, 255);
+    }
+    *or_ = out[0]; *og_ = out[1]; *ob_ = out[2];
+}
+
+/* Built-in slot parametric transform for LUT slots 1..15 (supports Dual-LUT chaining).
+ * Slot 14 = Exact Panasonic V-Log/V-Gamut -> ARRI LogC3 (EI 800) / AWG3
+ * Slot 15 = Exact Panasonic V-Log/V-Gamut -> ARRI K1S1 Rec.709 Monitoring LUT */
 static void col_eval_builtin_slot(uint8_t slot, int32_t r, int32_t g, int32_t b,
                                   int32_t *or_, int32_t *og_, int32_t *ob_) {
     if (slot == 0u || slot > 15u) { *or_ = r; *og_ = g; *ob_ = b; return; }
+    if (slot == 14u) { col_eval_lut9(k_lut9_vlog_to_arri_logc3_awg3, r, g, b, or_, og_, ob_); return; }
+    if (slot == 15u) { col_eval_lut9(k_lut9_vlog_to_arri_k1s1_709,  r, g, b, or_, og_, ob_); return; }
     /* Map slots 1..15 onto distinct cinematic looks (Rec709, Teal/Orange, Bleach, Fuji, Kodak, etc.) */
     static const int16_t k_rgb[15][4] = {
         /* r_q8, g_q8, b_q8, sat_q8 */

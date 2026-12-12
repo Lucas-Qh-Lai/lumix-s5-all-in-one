@@ -142,6 +142,18 @@ def main() -> None:
     checks.append(check_bytes(prog, PROG_BASE, 0x066B7898, bytes.fromhex("38b1032805d0072803d0"), "v110_ntsc_fps_admit_5hw"))
     checks.append(check_bytes(prog, PROG_BASE, 0x0677A6E6, bytes.fromhex("a9f06bfe"), "v110_beauty_cdu_path_a"))
     checks.append(check_bytes(prog, PROG_BASE, 0x064C63F8, bytes.fromhex("0af0bbfd"), "v110_ttl_fast_burst_uart3"))
+    # Deep AF-C 9-hook suite + V3 native menu copy + Always-On 120Hz TBL0/TBL18
+    checks.append(check_bytes(prog, PROG_BASE, 0x06693104, bytes.fromhex("bef73bff"), "v110_vid_menu_copy_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0660257E, bytes.fromhex("fff73efc"), "v110_af_s2_decA_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0660276A, bytes.fromhex("fff748fb"), "v110_af_s2_decB_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x065FEF2E, bytes.fromhex("24f021fc"), "v110_af_s3_peak_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x066115DE, bytes.fromhex("fff7dcfe"), "v110_af_s3_motor_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x065FE542, bytes.fromhex("fff759fd"), "v110_af_s4_multi_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x065FE57E, bytes.fromhex("fff73bfd"), "v110_af_s4_sng_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x065FE5BC, bytes.fromhex("fff71cfd"), "v110_af_s4_trk_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06606A18, bytes.fromhex("f7f752fc"), "v110_af_s4_sched_bl"))
+    checks.append(check_u32(prog, PROG_BASE, 0x06FAF7F8 + 0x0C, 60, "v110_tbl0_stock_60fps"))
+    checks.append(check_u32(prog, PROG_BASE, 0x06FAF8E8 + 0x0C, 60, "v110_tbl18_stock_60fps"))
 
     # 6. MBG3 hooks in 05_postboot1.bin (base 0x07267000) & 03_program tail cave
     mbg_hooks = [

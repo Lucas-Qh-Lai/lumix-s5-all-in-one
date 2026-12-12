@@ -1,6 +1,6 @@
 {
-  "guards_count": 111,
-  "guards_passed": 111,
+  "guards_count": 122,
+  "guards_passed": 122,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -397,6 +397,83 @@
       "va": "0x064c63f8",
       "expected": "0af0bbfd",
       "actual": "0af0bbfd",
+      "passed": true
+    },
+    {
+      "name": "v110_vid_menu_copy_bl",
+      "va": "0x06693104",
+      "expected": "bef73bff",
+      "actual": "bef73bff",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s2_decA_bl",
+      "va": "0x0660257e",
+      "expected": "fff73efc",
+      "actual": "fff73efc",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s2_decB_bl",
+      "va": "0x0660276a",
+      "expected": "fff748fb",
+      "actual": "fff748fb",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s3_peak_bl",
+      "va": "0x065fef2e",
+      "expected": "24f021fc",
+      "actual": "24f021fc",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s3_motor_bl",
+      "va": "0x066115de",
+      "expected": "fff7dcfe",
+      "actual": "fff7dcfe",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s4_multi_bl",
+      "va": "0x065fe542",
+      "expected": "fff759fd",
+      "actual": "fff759fd",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s4_sng_bl",
+      "va": "0x065fe57e",
+      "expected": "fff73bfd",
+      "actual": "fff73bfd",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s4_trk_bl",
+      "va": "0x065fe5bc",
+      "expected": "fff71cfd",
+      "actual": "fff71cfd",
+      "passed": true
+    },
+    {
+      "name": "v110_af_s4_sched_bl",
+      "va": "0x06606a18",
+      "expected": "f7f752fc",
+      "actual": "f7f752fc",
+      "passed": true
+    },
+    {
+      "name": "v110_tbl0_stock_60fps",
+      "va": "0x06faf804",
+      "expected": "3c000000",
+      "actual": "3c000000",
+      "passed": true
+    },
+    {
+      "name": "v110_tbl18_stock_60fps",
+      "va": "0x06faf8f4",
+      "expected": "3c000000",
+      "actual": "3c000000",
       "passed": true
     },
     {

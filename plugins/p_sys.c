@@ -418,9 +418,16 @@ static int psys_apply(const S5CoreApi *api, const CcState *st) {
         active_mask |= (1u << 7);
     }
 
-    /* 7. USB-C Wired Phone Monitor (lumixlflow: DC-S9 PID 0x2384 disguise when PB5 mounted) */
+    /* 7. USB-C Wired Phone Monitor (lumixlflow: DC-S9 PID 0x2384 disguise when 09_postboot5 mounted in DRAM) */
     if (st->usb_flow_monitor) {
         g_flow_en = 1u;
+        /* Dynamically patch PB5 USB PID words ONLY when stock S5 PID (0x2372/0x2373/0x2374) is mapped in DRAM */
+        uint16_t pid1 = mod_read_u16(FLOW_PB5_PID1_VA);
+        uint16_t pid2 = mod_read_u16(FLOW_PB5_PID2_VA);
+        if (pid1 == 0x2372u || pid1 == 0x2373u || pid1 == 0x2374u)
+            api->hook_patch_u16(MOD_ID_P_SYS_FLOW, FLOW_PB5_PID1_VA, 0x2384u);
+        if (pid2 == 0x2372u || pid2 == 0x2373u || pid2 == 0x2374u)
+            api->hook_patch_u16(MOD_ID_P_SYS_FLOW, FLOW_PB5_PID2_VA, 0x2384u);
         active_mask |= (1u << 8);
     }
 

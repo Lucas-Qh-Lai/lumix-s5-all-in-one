@@ -365,9 +365,69 @@ static uint32_t shutoff_save_hook(uint32_t arg0) {
     return ((uint32_t (*)(uint32_t))(uintptr_t)(SHUT_POFF_SAVE_TGT | 1u))(arg0);
 }
 
+/* Real hardware False Color (AVIO 9^3 0xBEEF slot) + Peaking/Zebra AVIO APIs + CAMERA INFO */
+#define MON_LV_LUT_SLOT1_VA  0x08A9D480u /* 0x08A9D47C[1] LiveView 9^3 0xBEEF LUT ptr */
+#define MON_LV_LUT_APPLY_FN  0x066AE7DCu /* lv_lut_apply trigger */
+#define MON_PLAYBACK_FLAG_VA 0x08AA0CA7u /* !=0 in playback (suppress False Color) */
+#define MON_PEAKING_SET_FN   0x065984C0u /* AVIO_PLANE_SetPeaking */
+#define MON_ZEBRA_SET_FN     0x0678D790u /* AVIO_PLANE_SetZebraParameters */
+#define MON_PWRCNT_VA        0x062BF000u /* Lifetime power-on count (read-only) */
+#define MON_SHTCNT_VA        0x062BF004u /* Lifetime mechanical shutter count (read-only) */
+#define MON_STBCNT_VA        0x062BF008u /* Lifetime flash count (read-only) */
+#define MON_DRAM_VENDOR_VA   0x062A8002u /* u16: 1=Samsung, 0xFF=Micron */
+
+static uint8_t  g_fc_beef_lut[4096] __attribute__((aligned(32)));
+static uint32_t g_fc_saved_slot1 = 0u;
+static uint8_t  g_fc_active = 0u;
+static uint8_t  g_peak_zebra_mode = 0u;
+
+/* Build true IRE False-Color 9^3 0xBEEF hardware LUT (0..100% luma bands:
+ * <5% Purple, 10% Blue, 20% Teal, 42-48% Green skin/mid-gray, 52-58% Pink fair skin,
+ * 80% Yellow, >=95% Red clip). Applies strictly to LiveView/LCD, NEVER affects recordings! */
+static void mon_build_false_color_beef(void) {
+    uint16_t *hdr = (uint16_t *)g_fc_beef_lut;
+    hdr[0] = 0xBEEFu;
+    hdr[1] = 9u;
+    uint8_t *p = g_fc_beef_lut + 16u;
+    for (uint32_t b = 0u; b < 9u; ++b) {
+        for (uint32_t g = 0u; g < 9u; ++g) {
+            for (uint32_t r = 0u; r < 9u; ++r) {
+                uint32_t y = (77u * (r * 32u) + 150u * (g * 32u) + 29u * (b * 32u)) >> 8;
+                uint8_t rr, gg, bb;
+                if (y < 14u)       { rr = 120u; gg =  20u; bb = 180u; } /* <5% Purple crush */
+                else if (y < 36u)  { rr =  25u; gg =  80u; bb = 235u; } /* ~10% Blue shadow */
+                else if (y < 64u)  { rr =  20u; gg = 190u; bb = 210u; } /* ~20% Teal */
+                else if (y >= 104u && y <= 126u) { rr =  35u; gg = 215u; bb =  65u; } /* 42-48% Green mid-gray */
+                else if (y >= 132u && y <= 152u) { rr = 245u; gg = 135u; bb = 185u; } /* 52-58% Pink fair skin */
+                else if (y >= 200u && y < 240u)  { rr = 248u; gg = 225u; bb =  30u; } /* 80-94% Yellow near-clip */
+                else if (y >= 240u)              { rr = 245u; gg =  25u; bb =  25u; } /* >=95% Red clip */
+                else { uint8_t gr = (uint8_t)(y > 255u ? 255u : y); rr = gr; gg = gr; bb = gr; }
+                *p++ = rr; *p++ = gg; *p++ = bb;
+            }
+        }
+    }
+    mod_dcache_clean_inv((uint32_t)(uintptr_t)g_fc_beef_lut, sizeof(g_fc_beef_lut));
+}
+
+static void mon_false_color_set(int enable) {
+    volatile uint32_t *slot1 = (volatile uint32_t *)(uintptr_t)MON_LV_LUT_SLOT1_VA;
+    if (enable) {
+        if (!g_fc_active) g_fc_saved_slot1 = *slot1;
+        mon_build_false_color_beef();
+        *slot1 = ((uint32_t)(uintptr_t)g_fc_beef_lut) | 0x80000000u;
+        mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
+        g_fc_active = 1u;
+    } else if (g_fc_active) {
+        *slot1 = g_fc_saved_slot1;
+        mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
+        g_fc_active = 0u;
+    }
+}
+
 static void pmon_rollback_all(const S5CoreApi *api) {
     api->hook_rollback_module(MOD_ID_P_MON_SHUTOFF);
     api->hook_rollback_module(MOD_ID_P_MON_WFM);
+    mon_false_color_set(0);
     g_wfm_mode = 0u;
     g_shutoff_mode = 0u;
     g_shutoff_done = 0u;
@@ -376,6 +436,7 @@ static void pmon_rollback_all(const S5CoreApi *api) {
     g_false_color_en = 0u;
     g_dofhud_mode = 0u;
     g_hwmon_mode = 0u;
+    g_peak_zebra_mode = 0u;
 }
 
 static int pmon_apply(const S5CoreApi *api, const CcState *st) {
@@ -400,10 +461,15 @@ static int pmon_apply(const S5CoreApi *api, const CcState *st) {
         active_mask |= (1u << 0);
     }
 
-    /* 2. Synchro Scan / Gyroflow / False Color / DoF HUD / hwmon */
+    /* 2. Real Hardware False Color (AVIO 9^3 0xBEEF) / DoF HUD / hwmon / Peaking+Dual-Zebra */
     if (st->synchro_scan_en) { g_synchro_en = 1u; g_synchro_off = st->synchro_hz_off; active_mask |= (1u << 1); }
     if (st->gyroflow_en)     { g_gyroflow_en = 1u; active_mask |= (1u << 2); }
-    if (st->false_color_en)  { g_false_color_en = 1u; active_mask |= (1u << 3); }
+    if (st->false_color_en)  {
+        g_false_color_en = 1u;
+        if (*(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA == 0u)
+            mon_false_color_set(1);
+        active_mask |= (1u << 3);
+    }
     if (st->dofhud_mode)     { g_dofhud_mode = st->dofhud_mode; active_mask |= (1u << 4); }
     if (st->hwmon_mode || st->cinhud_mode || st->cinhud_aspect) { g_hwmon_mode = 1u; active_mask |= (1u << 5); }
 
@@ -434,15 +500,17 @@ static void pmon_tick(const S5CoreApi *api, const CcState *st) {
             g_shutoff_done = 0u;
         }
     }
-    /* Gyroflow 500 Hz IMU companion counter while recording (capped at 30 min = 900,000 samples) */
+    /* Auto-suppress False Color during playback so reviewed photos show true colors */
+    if (g_false_color_en) {
+        uint8_t in_pb = *(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA;
+        if (in_pb && g_fc_active) mon_false_color_set(0);
+        else if (!in_pb && !g_fc_active) mon_false_color_set(1);
+    }
+    /* Track real recording transitions cleanly without fabricating fake IMU sample counts */
     uint8_t rec = *(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA ? 1u : 0u;
     uint32_t now = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
     if (rec && !g_was_rec) {
         g_rec_start_ms = now;
-        if (g_gyroflow_en) g_gyro_samples = 0u;
-    }
-    if (rec && g_gyroflow_en && g_gyro_samples < 900000u) {
-        g_gyro_samples += 16u; /* ~500Hz burst per ~32ms frame tick */
     }
     g_was_rec = rec;
     (void)api; (void)st;

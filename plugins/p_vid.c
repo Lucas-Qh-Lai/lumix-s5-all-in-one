@@ -58,6 +58,13 @@
 #define VID_SQ10_FLAG_U16    0x068251F6u /* stock 0x247D -> 0x249B */
 #define VID_SQ10_BPS_U32     0x06E3D6DCu /* stock 100000000 -> 30000000 */
 
+/* Native menu copy hook (V3 dynamic sort & curated view) + active QID protection */
+#define VID_MENU_COPY_BL_VA  0x06693104u /* bl 0x06651F7E */
+#define VID_MENU_COPY_TGT    0x06651F7Eu
+#define VID_CUR_QID_VA       0x08CC553Au /* currently selected video QID */
+#define VID_DRAM_NTSC_TPL_VA 0x08A68B6Cu
+#define VID_DRAM_PAL_TPL_VA  0x08A68C84u
+
 /* HEVC Bitrate / MP4 Lite (91 MiB DDR redline: 0x1058/0x1059/0x00ED locked <= 200M) */
 #define VID_VBV2_1054_VA     0x069C0FC4u /* 0x1054..0x1057 stride 0x74C */
 #define VID_VBV2_STRIDE      0x0000074Cu
@@ -156,6 +163,101 @@ static uint32_t g_vid_ui_entries = 0u;
 static uint32_t g_vid_wl_entries = 0u;
 static uint8_t  g_vid_desqueeze_active = 0u;
 static uint8_t  g_vid_3k_og_active = 0u;
+static uint8_t  g_vid_menu_preset = 0u;
+static int8_t   g_vid_live_is_pal = -1; /* -1=unknown/MP4, 0=NTSC MOV, 1=PAL MOV */
+
+/* Sort key for native REC_QUALITY list: 6K OG > 5.9K > 3K OG > C4K > 4K UHD > 4K-A > FHD,
+ * descending by resolution class & frame rate. Keeps (qid, qid|0x8000) crop pairs adjacent. */
+static uint16_t pvid_sort_key(uint16_t qid) {
+    uint16_t q = (uint16_t)(qid & 0x7FFFu);
+    if (q == 0x00EEu) return 0x00F0u; /* 6K OG 24.00p */
+    if (q == 0x00EDu) return 0x0100u; /* 6K OG 23.98p */
+    if (q == 0x00F4u) return 0x1000u; /* 5.9K 29.97p */
+    if (q == 0x00F3u) return 0x1100u; /* 5.9K 25.00p */
+    if (q == 0x00F2u) return 0x1200u; /* 5.9K 24.00p */
+    if (q == 0x00F1u) return 0x1300u; /* 5.9K 23.98p */
+    if (q == 0x00AEu || q == 0x00AFu) return 0x2000u; /* 3K OG 48/50/60p */
+    if (q == 0x009Au || q == 0x0092u || q == 0x0093u || q == 0x0095u || q == 0x0097u || q == 0x0098u || q == 0x0099u)
+        return (uint16_t)(0x3000u + (q & 0xFFu)); /* C4K */
+    if (q >= 0x009Cu && q <= 0x00B8u) return (uint16_t)(0x4000u + (q & 0xFFu)); /* 4K UHD / S35 48p */
+    if (q >= 0x00B9u && q <= 0x00C6u) return (uint16_t)(0x5000u + (q & 0xFFu)); /* 4K-A / ALL-I */
+    return (uint16_t)(0x6000u + (q & 0xFFu)); /* FHD */
+}
+
+static int pvid_keep_in_preset(uint16_t qid, uint8_t preset, uint16_t cur_qid) {
+    uint16_t q = (uint16_t)(qid & 0x7FFFu);
+    if (preset <= 1u) return 1;
+    if (q == (uint16_t)(cur_qid & 0x7FFFu)) return 1; /* Never hide currently active QID */
+    if (preset == 2u) {
+        /* Cinema Curated: 6K OG, 5.9K, 3K OG, True 24p, C4K/4K 10-bit 4:2:2 & ALL-I */
+        static const uint16_t k_cine[] = {
+            0x00EDu, 0x00EEu, 0x00F4u, 0x00F3u, 0x00F2u, 0x00F1u, 0x00AEu, 0x00AFu,
+            0x0092u, 0x0093u, 0x0095u, 0x0097u, 0x009Au, 0x00A1u, 0x00A2u, 0x00A6u,
+            0x00AAu, 0x00ABu, 0x00ACu, 0x00B4u, 0x00BBu, 0x00BDu, 0x00C4u, 0x00C5u, 0x00D3u,
+        };
+        for (uint32_t i = 0u; i < (uint32_t)(sizeof(k_cine) / sizeof(k_cine[0])); ++i)
+            if (k_cine[i] == q) return 1;
+        return 0;
+    }
+    /* Preset 3: Everyday Compact (6K OG + 5.9K 30/25p + 4K 60/30/24p + 1080p) */
+    static const uint16_t k_daily[] = {
+        0x00EDu, 0x00F4u, 0x00F3u, 0x00AEu, 0x00AFu,
+        0x0092u, 0x0093u, 0x0095u, 0x0097u, 0x00A1u, 0x00A2u, 0x00A6u, 0x00C4u, 0x00C5u,
+    };
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(k_daily) / sizeof(k_daily[0])); ++i)
+        if (k_daily[i] == q) return 1;
+    return 0;
+}
+
+static uint32_t pvid_organize_ui_list(uint16_t *arr, uint32_t cnt, uint8_t preset) {
+    if (preset == 0u || cnt <= 1u) return cnt;
+    uint16_t cur_qid = *(const volatile uint16_t *)(uintptr_t)VID_CUR_QID_VA;
+    uint32_t w = 0u;
+    for (uint32_t r = 0u; r < cnt; ++r) {
+        if (pvid_keep_in_preset(arr[r], preset, cur_qid)) arr[w++] = arr[r];
+    }
+    if (w == 0u) return cnt;
+    for (uint32_t i = 1u; i < w; ++i) {
+        uint16_t q = arr[i];
+        uint16_t k = pvid_sort_key(q);
+        uint32_t j = i;
+        while (j > 0u && pvid_sort_key(arr[j - 1u]) > k) {
+            arr[j] = arr[j - 1u];
+            j--;
+        }
+        arr[j] = q;
+    }
+    return w;
+}
+
+/* Dynamic hook on 0x06693104 (BL 0x06651F7E menu_copy) for native MOV menu auto-sort/curated view */
+static void pvid_menu_copy_hook(uint16_t *dst, const uint16_t *src) {
+    ((void (*)(uint16_t *, const uint16_t *))(uintptr_t)(VID_MENU_COPY_TGT | 1u))(dst, src);
+    if (!dst || g_vid_menu_preset == 0u) return;
+    uint32_t src_va = (uint32_t)(uintptr_t)src;
+    if (src_va != VID_DRAM_NTSC_TPL_VA && src_va != VID_DRAM_PAL_TPL_VA &&
+        src_va != (((uint32_t)(uintptr_t)g_ntsc_ui_buf) | 0x80000000u) &&
+        src_va != (((uint32_t)(uintptr_t)g_pal_ui_buf) | 0x80000000u))
+        return;
+    uint16_t tmp[92];
+    uint32_t cnt = 0u;
+    while (cnt < 92u && dst[cnt * 4u] != 0xFFFFu) {
+        tmp[cnt] = dst[cnt * 4u];
+        cnt++;
+    }
+    uint32_t new_cnt = pvid_organize_ui_list(tmp, cnt, g_vid_menu_preset);
+    for (uint32_t i = 0u; i < new_cnt; ++i) {
+        dst[i * 4u + 0u] = tmp[i];
+        dst[i * 4u + 1u] = 0x0104u;
+        dst[i * 4u + 2u] = 0u;
+        dst[i * 4u + 3u] = 0u;
+    }
+    dst[new_cnt * 4u + 0u] = 0xFFFFu;
+    dst[new_cnt * 4u + 1u] = 0u;
+    dst[new_cnt * 4u + 2u] = 0u;
+    dst[new_cnt * 4u + 3u] = 0u;
+    mod_dcache_clean_inv((uint32_t)(uintptr_t)dst, (new_cnt + 1u) * 8u);
+}
 
 /* Hard redline: NEVER admit 5.4K Open Gate (0x00EF / 0x00F0) */
 static int pvid_qid_forbidden(uint16_t qid) {
@@ -242,13 +344,19 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
     int any_feature = (st->video_unlock || st->video_3k_og || st->video_true24p ||
                        st->video_s35_48p || st->video_alli || st->video_sq10bit ||
                        st->video_hevc_mode || st->video_desqueeze || st->video_hdmi_mode ||
-                       st->video_lpcm24 || st->cinema_mode || st->video_3dnr_off);
+                       st->video_lpcm24 || st->cinema_mode || st->video_3dnr_off ||
+                       st->video_menu_preset);
 
     uint16_t live0 = mod_read_u16(VID_LIVE_UI_BASE);
+    if (live0 == 0x0092u || live0 == 0x00EDu || live0 == 0x00EEu || live0 == 0x00F4u || live0 == 0x00F1u || live0 == 0x00AEu)
+        g_vid_live_is_pal = 0;
+    else if (live0 == 0x0093u || live0 == 0x00F3u || live0 == 0x00AFu)
+        g_vid_live_is_pal = 1;
+
     if (!any_feature) {
-        if (live0 == 0x00EDu)
+        if (g_vid_live_is_pal == 0)
             pvid_write_live_ui(api, k_ntsc_ui_stk, 34u, 0x0104u);
-        else if (live0 == 0x00F3u)
+        else if (g_vid_live_is_pal == 1)
             pvid_write_live_ui(api, k_pal_ui_stk, 22u, 0x0104u);
         api->report_status(S5_PID_VIDEO, S5_PSTAT_IDLE_OFF, 0u, g_vid_apply_hits, 0u, 0u, 0u);
         return 1;
@@ -256,17 +364,18 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
 
     uint32_t patched_features = 0u;
 
-    /* 1. Video format tables & whitelist (Bug 1 fix: lossless merger preserving all stock entries
-     *    + proper NTSC FPS admission so unlocked modes never appear greyed out!) */
+    /* 1. Video format tables, True 24.00p (incl. 0x00EE 6K OG & 0x00F2 5.9K), & Native Menu Organization */
+    g_vid_menu_preset = st->video_menu_preset;
     int need_tables = (st->video_unlock || st->video_3k_og || st->video_true24p ||
-                       st->video_s35_48p || st->video_alli || st->video_sq10bit);
+                       st->video_s35_48p || st->video_alli || st->video_sq10bit ||
+                       st->video_menu_preset > 0u);
     if (need_tables) {
         uint16_t ntsc_ui[92];
         uint16_t pal_ui[92];
         uint32_t nui_c = 0u, pui_c = 0u, nwl_c = 0u, pwl_c = 0u;
 
         if (st->video_unlock) {
-            nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00EDu); /* 6K Open Gate */
+            nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00EDu); /* 6K Open Gate 23.98p */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00F4u); /* 5.9K 29.97p */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00F1u); /* 5.9K 23.98p */
             pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x00F3u); /* 5.9K 25p */
@@ -285,9 +394,9 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
             pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x00AFu);
         }
         if (st->video_true24p) {
-            /* Full True 24.00p suite: C4K(0x9A), 4K UHD(0xAB/0xAC), 4K 4:3(0xBB), FHD(0xBD/0xD3) */
-            const uint16_t t24_qids[6] = { 0x009Au, 0x00ABu, 0x00ACu, 0x00BBu, 0x00BDu, 0x00D3u };
-            for (uint32_t i = 0u; i < 6u; ++i) {
+            /* Full True 24.00p suite: 6K OG(0xEE), 5.9K(0xF2), C4K(0x9A), 4K UHD(0xAB/0xAC), 4K 4:3(0xBB), FHD(0xBD/0xD3) */
+            const uint16_t t24_qids[8] = { 0x00EEu, 0x00F2u, 0x009Au, 0x00ABu, 0x00ACu, 0x00BBu, 0x00BDu, 0x00D3u };
+            for (uint32_t i = 0u; i < 8u; ++i) {
                 nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, t24_qids[i]);
                 nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, t24_qids[i]);
             }
@@ -332,13 +441,23 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
             }
         }
 
-        /* Always preserve ALL 34 NTSC & 22 PAL stock UI entries + ALL stock WL entries */
+        /* Always preserve ALL 34 NTSC & 22 PAL stock UI entries + ALL stock WL entries (WL stays full superset!) */
         for (uint32_t i = 0u; i < 34u; ++i) nui_c = pvid_append_unique(ntsc_ui, nui_c, 92u, k_ntsc_ui_stk[i]);
         for (uint32_t i = 0u; i < 22u; ++i) pui_c = pvid_append_unique(pal_ui,  pui_c, 92u, k_pal_ui_stk[i]);
         for (uint32_t i = 0u; i < 52u; ++i) nwl_c = pvid_append_unique(g_ntsc_wl_buf, nwl_c, 126u, k_ntsc_wl_stk[i]);
         for (uint32_t i = 0u; i < 34u; ++i) pwl_c = pvid_append_unique(g_pal_wl_buf,  pwl_c, 94u,  k_pal_wl_stk[i]);
         g_ntsc_wl_buf[nwl_c] = 0xFFFFu;
         g_pal_wl_buf[pwl_c]  = 0xFFFFu;
+
+        /* Apply optional native video menu smart sorting / curated preset filtering to UI list only */
+        if (st->video_menu_preset > 0u) {
+            nui_c = pvid_organize_ui_list(ntsc_ui, nui_c, st->video_menu_preset);
+            pui_c = pvid_organize_ui_list(pal_ui,  pui_c, st->video_menu_preset);
+            uint32_t stk_mc = mod_thumb_branch_u32(VID_MENU_COPY_BL_VA, VID_MENU_COPY_TGT, 1);
+            if (mod_read_u32(VID_MENU_COPY_BL_VA) == stk_mc) {
+                api->hook_patch_bl(MOD_ID_P_VID_CORE, VID_MENU_COPY_BL_VA, (uint32_t)(uintptr_t)&pvid_menu_copy_hook);
+            }
+        }
 
         pvid_fill_ui_buf(g_ntsc_ui_buf, ntsc_ui, nui_c, 0x0101u);
         pvid_fill_ui_buf(g_pal_ui_buf,  pal_ui,  pui_c, 0x0101u);
@@ -361,9 +480,9 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         if (mod_read_u32(VID_PTR_PAL_UI) == VID_STK_PAL_UI)
             api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_PTR_PAL_UI,  pui_va);
 
-        if (live0 == 0x0092u || live0 == 0x00EDu)
+        if (g_vid_live_is_pal == 0)
             pvid_write_live_ui(api, ntsc_ui, nui_c, 0x0104u);
-        else if (live0 == 0x0093u || live0 == 0x00F3u)
+        else if (g_vid_live_is_pal == 1)
             pvid_write_live_ui(api, pal_ui, pui_c, 0x0104u);
 
         g_vid_ui_entries = nui_c;
