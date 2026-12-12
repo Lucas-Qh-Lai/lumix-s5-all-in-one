@@ -1,6 +1,6 @@
 {
-  "guards_count": 104,
-  "guards_passed": 104,
+  "guards_count": 111,
+  "guards_passed": 111,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -323,31 +323,80 @@
       "passed": true
     },
     {
-      "name": "fn2_dispatch_hook",
-      "va": "0x866b1244",
-      "expected": "2de9fc41",
-      "actual": "2de9fc41",
+      "name": "v110_pr103_sd_playback_bl",
+      "va": "0x064335aa",
+      "expected": "f4f759fc",
+      "actual": "f4f759fc",
       "passed": true
     },
     {
-      "name": "fn2_settings_hook",
-      "va": "0x86805a4c",
-      "expected": "95f8840a",
-      "actual": "95f8840a",
+      "name": "v110_af_wobble_control_bl",
+      "va": "0x0661148e",
+      "expected": "15f093f9",
+      "actual": "15f093f9",
       "passed": true
     },
     {
-      "name": "fn2_gate6_guard",
-      "va": "0x867833e6",
-      "expected": "2de9f041",
-      "actual": "2de9f041",
+      "name": "v110_pr111_eshut_burst_bl",
+      "va": "0x064a847c",
+      "expected": "fff7bdfd",
+      "actual": "fff7bdfd",
       "passed": true
     },
     {
-      "name": "fn2_icache_routine",
-      "va": "0x86410026",
-      "expected": "08b5eff300800090",
-      "actual": "08b5eff300800090",
+      "name": "v110_pr85_hzoom_lv_bl",
+      "va": "0x065c14b8",
+      "expected": "07f07cfc",
+      "actual": "07f07cfc",
+      "passed": true
+    },
+    {
+      "name": "v110_pr85_hzoom_af_bl",
+      "va": "0x06525b0a",
+      "expected": "a3f053f9",
+      "actual": "a3f053f9",
+      "passed": true
+    },
+    {
+      "name": "v110_safefmt_format_bl",
+      "va": "0x063eae94",
+      "expected": "fff731ff",
+      "actual": "fff731ff",
+      "passed": true
+    },
+    {
+      "name": "v110_gps_apply_16b_prologue",
+      "va": "0x066f0d72",
+      "expected": "10b5ecb0",
+      "actual": "10b5ecb0",
+      "passed": true
+    },
+    {
+      "name": "v110_fn_lut_clean_exit",
+      "va": "0x0686a0e4",
+      "expected": "5320cdf509f8",
+      "actual": "5320cdf509f8",
+      "passed": true
+    },
+    {
+      "name": "v110_ntsc_fps_admit_5hw",
+      "va": "0x066b7898",
+      "expected": "38b1032805d0072803d0",
+      "actual": "38b1032805d0072803d0",
+      "passed": true
+    },
+    {
+      "name": "v110_beauty_cdu_path_a",
+      "va": "0x0677a6e6",
+      "expected": "a9f06bfe",
+      "actual": "a9f06bfe",
+      "passed": true
+    },
+    {
+      "name": "v110_ttl_fast_burst_uart3",
+      "va": "0x064c63f8",
+      "expected": "0af0bbfd",
+      "actual": "0af0bbfd",
       "passed": true
     },
     {

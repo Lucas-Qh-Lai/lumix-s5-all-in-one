@@ -1,0 +1,76 @@
+{
+  "version": "1.1.0",
+  "total": 18,
+  "passed": 18,
+  "all_passed": true,
+  "tests": {
+    "base_identity_stock_ecdsa": {
+      "passed": true,
+      "tag": "AIO-v1.1.0-SAFE",
+      "abi": 4,
+      "variant": 1
+    },
+    "base_identity_permanent_ecdsa": {
+      "passed": true,
+      "tag": "AIO-v1.1.0-PERM",
+      "abi": 4,
+      "variant": 2
+    },
+    "default_all_off_and_8_plugins_loaded": {
+      "passed": true,
+      "loaded_plugins": 8,
+      "active_hooks_on_boot": 0
+    },
+    "dual_dials_and_half_shutter_instant_exit": {
+      "passed": true
+    },
+    "bug1_video_unlock_no_grey_no_54k": {
+      "passed": true,
+      "ntsc_wl_ptr": "0x87150c00"
+    },
+    "p15_af_enhance_anti_pulse_and_release": {
+      "passed": true,
+      "damped_rev1": -150,
+      "damped_rev2": 112,
+      "released_uni3": 200
+    },
+    "bug2_pr103_playback_and_safefmt_redlines": {
+      "passed": true
+    },
+    "bug3_fn_lut_clean_exit_5x_stress": {
+      "passed": true
+    },
+    "bug6_live_photo_isolation_and_cfg_v6": {
+      "passed": true,
+      "cfg_bytes": 128
+    },
+    "bug5_evf_1024x768_and_lcd_960x640_zero_bleed": {
+      "passed": true
+    },
+    "bug7_persistent_shutoff_mode2": {
+      "passed": true
+    },
+    "p_photo_all_engines_hooked": {
+      "passed": true
+    },
+    "p_color_lut_dither_bind_playback_guard": {
+      "passed": true
+    },
+    "p_flash_hss_modal_and_p_mon_pro_tools": {
+      "passed": true
+    },
+    "p_sys_sd_lang_mbg_sfx_flow_gps": {
+      "passed": true
+    },
+    "exported_rich_cfg_v6_for_ts_verify": {
+      "passed": true,
+      "size": 128
+    },
+    "atomic_factory_reset_0_hooks_and_evf_touch_guard": {
+      "passed": true
+    },
+    "coldboot_cfg_v6_restore_and_live_photo_auto_off": {
+      "passed": true
+    }
+  }
+}
