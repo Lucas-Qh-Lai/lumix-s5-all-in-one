@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Capture real QEMU ARMv7-A OpenVG Control Center screenshots across all 7 pages + S5II LUT Bar.
+"""Capture real QEMU ARMv7-A OpenVG Control Center screenshots across all 8 v1.1.0 pages,
+EVF 1024x768 zero-bleed view, LUT Quick Bar, and Live Photo + Cinema HUD overlay.
 
 Two-phase workflow (no extra packages needed in s5-qemu:alpine):
-  1. `--capture` (runs inside s5-qemu:alpine): executes real S5_MOD.BIN cc_egl_swap_overlay
+  1. `--capture` (runs inside s5-qemu:alpine): executes real v1.1.0 S5_MOD.BIN + 8 .S5P plugins
      inside QEMU, intercepts eglQuerySurface / vgGeti / vgSeti / vgSetfv / vgClear, and
      writes draw-primitive streams to work/qemu_ui_capture/frames.json.
   2. `--render` (runs on host .venv with Pillow): composites captured OpenVG rectangles onto
-     a clean 960x640 S5 viewfinder canvas and writes docs/screenshots/cc_page1..7.png,
-     cc_lut_bar.png, and cc_overview_grid.png.
+     clean viewfinder canvases and writes docs/screenshots/cc_page1..8.png,
+     cc_evf_1024x768.png, cc_lut_bar.png, cc_hud_overlay.png, and cc_overview_grid.png.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ def capture_in_qemu() -> None:
     out_dir = REPO_ROOT / "work" / "qemu_ui_capture" / "emu"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    captured: dict[str, dict] = {"width": 960, "height": 640, "views": []}
+    captured: dict[str, object] = {"views": []}
 
     with S5QemuHarness(build_dir, out_dir) as h:
         h.files["A:\\LUT\\LIST.TXT"] = (
@@ -63,17 +64,54 @@ def capture_in_qemu() -> None:
         h.physical_key(mask=8)
         assert h.open_control_center() == 1
 
-        # Select SD1 LUT cleanly via Page 2 item 14, then enable showcase V2 states so UI pills look rich
-        h.e.write_mem(STATE_ADDR + 5, b"\x0e")  # cursor 14 (LUT Slot)
-        h.gui_key(4, 0)  # Select SD1: Kodak 2383
-        # Enable representative V2 states in CcState for realistic showcase capture
-        # +51 video_unlock=1, +52 pblut=1, +53 cinema=1, +54 sound=1, +55 ttl=1, +56 flash120=1, +58 fn2=1
-        h.e.write_mem(STATE_ADDR + 53, bytes([1, 1, 1, 1, 0, 1, 0]))
-        # +64: vid_v2=2(full), scope=1(24/25p), alli=1, sq=0, hevc=2(265M), hhrs=1, lvcnd=2(ND4), timelaps=1
-        h.e.write_mem(STATE_ADDR + 64, bytes([2, 1, 1, 0, 2, 1, 2, 1]))
-        # +72: dualiso=2(HCG), cn_lang=1(简体), af=0, lidar=0, strength=0(100%), qmenu=0, fmtfac=3(Live3s), deco=2(PDeco), mburst=1, wfm=1, wpos=0, chud=2, asp=1, shut=1, sdfix=2, wifi=0
-        h.e.write_mem(STATE_ADDR + 72, bytes([2, 1, 0, 0, 0, 0, 3, 2, 1, 1, 0, 2, 1, 1, 2, 0]))
-        h.e.write_mem(STATE_ADDR + 100, struct.pack("<H", 34))  # realistic active hook count
+        # Enable representative showcase toggles through real UI keys so plugins & hit counters look authentic
+        # Page 0: Video Unlock, True 24p, ALL-I, Cinema
+        for r in (0, 2, 4, 10):
+            h.e.write_mem(STATE_ADDR + 0x05, bytes([0, r]))
+            h.gui_key(7)
+        # Page 1: AF Video Anti-Pulse
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))
+        h.gui_key(7)
+        # Page 2: HHRS 96MP, Live ND4, HZOOM 1.20x
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
+        h.gui_key(7)
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([6]))
+        h.gui_key(7)
+        # Page 3: LUT VLog->709 + Dither + Playback guard + LUT Hotkey
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
+        h.gui_key(7)
+        for r in (4, 8, 9):
+            h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
+            h.gui_key(7)
+        # Page 4: Live Photo ON (Still dial = 0) + HLG->HEIC
+        h.e.write_mem(0x0B397588, struct.pack("<I", 0))
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([4, 0]))
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
+        h.gui_key(7)
+        # Page 5: WFM + Cinema HUD (Full) + 2.39:1 guide + Persistent Shutoff
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 4]))
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([7]))
+        h.gui_key(7)
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([8]))
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([14]))
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([15]))
+        h.gui_key(7)
+        h.gui_key(7)
+        # Page 6: SD 600mA + PR #103 Playback + Safe Format + 27-Language
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([6, 0]))
+        h.gui_key(7)
+        h.gui_key(7)
+        for r in (1, 3, 4):
+            h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
+            h.gui_key(7)
 
         vg_geti, vg_seti, vg_setfv, vg_clear, egl_query = (
             0x065D9450, 0x065D93D6, 0x065D93F2, 0x065D9B0C, 0x064C2180
@@ -83,8 +121,8 @@ def capture_in_qemu() -> None:
 
         egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
 
-        def render_one(tag: str, vis: int, cursor: int) -> None:
-            h.e.write_mem(STATE_ADDR + 4, bytes([vis, cursor]))
+        def render_one(tag: str, vis: int, page: int, cursor: int, sw: int = 960, sh: int = 640) -> None:
+            h.e.write_mem(STATE_ADDR + 0x04, bytes([vis, page, cursor, 0]))
             rects: list[list] = []
             cur_rgba = [0.0, 0.0, 0.0, 1.0]
             h.e.write_reg(0, 1)
@@ -100,7 +138,7 @@ def capture_in_qemu() -> None:
                     break
                 if pc == egl_query:
                     attr, out_p = h.e.read_reg(2), h.e.read_reg(3)
-                    h.e.write_mem(out_p, struct.pack("<i", 960 if attr == 0x3057 else 640))
+                    h.e.write_mem(out_p, struct.pack("<i", sw if attr == 0x3057 else sh))
                     h.ret(1)
                 elif pc == vg_geti:
                     h.ret(1)
@@ -128,47 +166,54 @@ def capture_in_qemu() -> None:
                     h.ret()
                 else:
                     h.handle(pc)
-            captured["views"].append({"tag": tag, "rects": rects})
-            print(f"Captured {tag}: {len(rects)} vgClear primitives")
+            captured["views"].append({"tag": tag, "width": sw, "height": sh, "rects": rects})
+            print(f"Captured {tag} ({sw}x{sh}): {len(rects)} vgClear primitives")
 
-        for p in range(7):
-            # Pick a representative row on each page so selection highlight shines clearly
-            sel_row = [0, 1, 0, 2, 0, 4, 0][p]
-            render_one(f"cc_page{p + 1}", 1, p * 7 + sel_row)
-        render_one("cc_lut_bar", 2, 0)
-        render_one("cc_hud_overlay", 0, 0)
+        sel_rows = [0, 0, 0, 0, 0, 4, 1, 0]
+        for p in range(8):
+            # Show live plugin/hook footer on normal pages; keep Live Photo toast on Page 5 (p==4)
+            h.e.write_mem(STATE_ADDR + 0x53, bytes([90 if p == 4 else 0]))
+            render_one(f"cc_page{p + 1}", 1, p, sel_rows[p], 960, 640)
+        h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
+        render_one("cc_evf_1024x768", 1, 0, 0, 1024, 768)
+        render_one("cc_lut_bar", 2, 3, 0, 960, 640)
+        render_one("cc_hud_overlay", 0, 0, 0, 960, 640)
 
     FRAMES_JSON.parent.mkdir(parents=True, exist_ok=True)
     FRAMES_JSON.write_text(json.dumps(captured), encoding="utf-8")
     print(f"Saved QEMU OpenVG primitive trace -> {FRAMES_JSON}")
 
 
-def render_pngs() -> None:
+def make_backdrop(sw: int, sh: int):
     from PIL import Image, ImageDraw  # noqa: E402
 
-    data = json.loads(FRAMES_JSON.read_text(encoding="utf-8"))
-    sw, sh = int(data["width"]), int(data["height"])
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Create clean dark S5 studio viewfinder backdrop so translucent UI looks crisp
     bg = Image.new("RGBA", (sw, sh), (10, 12, 16, 255))
     bdraw = ImageDraw.Draw(bg)
     for y in range(sh):
         t = y / max(1, sh - 1)
-        r = int(14 + 12 * (1.0 - abs(t - 0.45)))
-        g = int(17 + 15 * (1.0 - abs(t - 0.45)))
-        b = int(24 + 18 * (1.0 - abs(t - 0.45)))
+        r = int(16 + 18 * (1.0 - abs(t - 0.45)))
+        g = int(20 + 22 * (1.0 - abs(t - 0.45)))
+        b = int(28 + 26 * (1.0 - abs(t - 0.45)))
         bdraw.line([(0, y), (sw, y)], fill=(r, g, b, 255))
-    # Subtle rule-of-thirds viewfinder hairlines behind panel
     for rx in (sw // 3, (sw * 2) // 3):
-        bdraw.line([(rx, 24), (rx, sh - 24)], fill=(255, 255, 255, 18), width=1)
+        bdraw.line([(rx, 24), (rx, sh - 24)], fill=(255, 255, 255, 22), width=1)
     for ry in (sh // 3, (sh * 2) // 3):
-        bdraw.line([(24, ry), (sw - 24, ry)], fill=(255, 255, 255, 18), width=1)
+        bdraw.line([(24, ry), (sw - 24, ry)], fill=(255, 255, 255, 22), width=1)
+    return bg
+
+
+def render_pngs() -> None:
+    from PIL import Image, ImageDraw  # noqa: E402
+
+    data = json.loads(FRAMES_JSON.read_text(encoding="utf-8"))
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     page_imgs: list[Image.Image] = []
-    lut_bar_img: Image.Image | None = None
     for view in data["views"]:
         tag = view["tag"]
+        sw = int(view.get("width", 960))
+        sh = int(view.get("height", 640))
+        bg = make_backdrop(sw, sh)
         overlay = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
         for x, y_bot, w, h, r, g, b, a in view["rects"]:
@@ -182,17 +227,13 @@ def render_pngs() -> None:
         print(f"Rendered {out_path} ({sw}x{sh})")
         if tag.startswith("cc_page"):
             page_imgs.append(out)
-        elif tag == "cc_lut_bar":
-            lut_bar_img = out
 
-    if len(page_imgs) >= 7:
-        # 4 cols x 2 rows overview grid (Pages 1..7 + Live LUT Bar -> 1960x688)
-        grid_tiles = page_imgs[:7] + ([lut_bar_img] if lut_bar_img is not None else [])
+    if len(page_imgs) >= 8:
         tw, th, pad = 468, 312, 16
         gw = tw * 4 + pad * 5
         gh = th * 2 + pad * 3
         grid = Image.new("RGB", (gw, gh), (8, 10, 14))
-        for idx, im in enumerate(grid_tiles):
+        for idx, im in enumerate(page_imgs[:8]):
             col = idx % 4
             row = idx // 4
             resized = im.resize((tw, th), Image.Resampling.LANCZOS)

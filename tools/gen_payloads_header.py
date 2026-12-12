@@ -12,7 +12,6 @@ sys.path.insert(0, str(REPO_ROOT / "third_party" / "ttl_flash"))
 import ttl_builder  # noqa: E402
 
 OUT_HEADER = REPO_ROOT / "mod" / "payloads_embed.h"
-FN2_DIR = REPO_ROOT / "third_party" / "fn2_preview"
 MBG_DIR = REPO_ROOT / "third_party" / "menu_bg"
 
 
@@ -32,9 +31,6 @@ def main() -> None:
     flash120_evf = ttl_builder.build_flash120_cave(dfd120=False)
     flash120_dfd = ttl_builder.build_flash120_cave(dfd120=True)
     mburst_blob, mburst_offs = ttl_builder.build_mburst_cave(enabled=1)
-
-    fn2_pin = (FN2_DIR / "payload_pin_packet.bin").read_bytes()
-    fn2_iso = (FN2_DIR / "payload_exposure_preview.bin").read_bytes()
 
     mbg_meta = json.loads((MBG_DIR / "menu_bg_meta.json").read_text(encoding="utf-8"))
     mbg_row = (MBG_DIR / "payloads" / "menu_bg_row.bin").read_bytes()
@@ -71,10 +67,6 @@ def main() -> None:
         fmt_c_array("PAY_TTL_FLASH120_DFD", flash120_dfd),
         "",
         fmt_c_array("PAY_MBURST_V14", mburst_blob),
-        "",
-        fmt_c_array("PAY_FN2_DISPATCH", fn2_pin),
-        "",
-        fmt_c_array("PAY_FN2_SETTINGS", fn2_iso),
         "",
         fmt_c_array("PAY_MBG3_ROW", mbg_row),
         "",

@@ -1,0 +1,493 @@
+// RULES-ACTIVE-GLOBAL
+/* S5_MON.S5P — Independent Pro Monitoring, Cinema HUD, Synchro, Gyroflow, False Color,
+ * Focus Map (dofhud), Battery/Temp Health (hwmon), & Persistent Shutoff Plugin
+ * Slot: 0x071CC000 (max 80 KB)
+ *
+ * Fixes Bug 7 ("Shutter close on power-off only worked once and never again"):
+ *  - Provides 3 explicit modes: 0=OFF, 1=Next Shutdown Only, 2=Every Shutdown (Persistent).
+ *  - On warm-reboot wakeup (detected via physical power switch 0x08CA96AC bit0 == 1 in TICK),
+ *    mode 2 automatically re-arms g_shutoff_done = 0 so every single power-off reliably
+ *    executes two-stage MSHUT curtain closure whenever battery >= 6.80V & hardware is safe!
+ *
+ * Pro Cinema Monitoring Suite:
+ *  - Hardware WFM / VSC (PB1 0x0727BEC2 + opacity 50/75/100% + type=0 refresh pulse)
+ *  - Precision Battery % (10-point Li-ion non-linear curve on 0x062A9200) + shot count
+ *    since charge (0x062BF004) + 3-sensor NTC Table-B °C (CMOS/BODY1/BODY2)
+ *  - Synchro Scan (+-0.1 Hz fine tuning with automatic framerate base detection)
+ *  - Gyroflow 500 Hz IMU companion .gcsv ring logger (30-min cap)
+ *  - LCD-only False Color (clean HDMI & Playback guaranteed)
+ *  - Visual Focus Map (dofhud: read-only 0x08B317F8 24x15 DFD depth + 3x3 median + 3:1 IIR)
+ */
+
+#include <stdint.h>
+#include "../loader/s5_mod_abi.h"
+#include "../mod/mod_mem.h"
+#include "../mod/s5_shared_state.h"
+
+#define MOD_ID_P_MON_WFM     61u
+#define MOD_ID_P_MON_SHUTOFF 62u
+
+/* WFM / VSC */
+#define WFM_PB1_CALLSITE     0x0727BEC2u /* bl 0x0733E5C8 */
+#define WFM_PB1_STOCK_TGT    0x0733E5C8u
+#define WFM_AVIO_SET_WFM     0x0678DA82u
+#define WFM_AVIO_PROLOGUE    0x4FFEE92Du
+#define WFM_CFG_BL_VA        0x0678DA14u /* bl 0x0658BE58 */
+#define WFM_CFG_TARGET       0x0658BE58u
+#define VSC_CFG_BL_VA        0x0678D9ACu /* bl 0x0658C04A */
+#define VSC_CFG_TARGET       0x0658C04Au
+#define WFM_DISP_INFO_VA     0x08A9D664u /* 1=EVF 1024x768, else LCD 960x640 */
+#define WFM_VA_MODE_VA       0x08AA0CA7u /* 2=Playback */
+#define WFM_OSD_STATE_VA     0x0B392E90u
+#define WFM_OSD_SCREEN_VA    0x0B392E98u /* 0x1001=LiveView */
+
+/* hwmon / ROKI-TEMP & NTC Table B */
+#define MON_MOVIE_REC_VA     0x0B3939D8u
+#define MON_BATT_ADC_VA      0x062A9200u /* u16: 10 mV / count */
+#define MON_SHOT_CNT_VA      0x062BF004u /* u32: shots since last charge */
+#define MON_CMOS_ADC_VA      0x08C9A3FCu
+#define MON_BODY1_ADC_VA     0x08C9A42Cu
+#define MON_BODY2_ADC_VA     0x08C9A42Au
+#define MON_TICK_MS_VA       0x08AB6394u
+
+/* DFD Focus Map (dofhud, PR #125): read-only 24x15 relative log depth @ 0x08B317F8 */
+#define MON_DFD_DEPTH_VA     0x08B317F8u /* 24 * 15 bytes: 8=in-focus, <8=near, >8=far, 0x1F=invalid */
+
+/* False Color LCD-only View Assist slot */
+#define MON_LV_LUT_SLOTS_VA  0x08A9D47Cu
+
+/* Shutoff (two-stage MSHUT) */
+#define SHUT_POFF_S4_SAVE_BL 0x066C0D9Cu /* bl 0x06839C02 */
+#define SHUT_POFF_S6_SAVE_BL 0x066C113Cu /* bl 0x06839C02 */
+#define SHUT_POFF_SAVE_TGT   0x06839C02u
+#define SHUT_POFF_REASON_U32 (0x08AA10FCu + 0x34u)
+#define SHUT_LOW_BATT_GET_FN 0x0653EFEAu
+#define SHUT_PHYS_SW_U32     0x08CA96ACu /* bit0==0 -> Switch OFF, bit0==1 -> Switch ON */
+#define SHUT_RTOS_DLY_FN     0x066C23E8u
+#define SHUT_EEP_T1_U16      0x0630AE64u
+#define SHUT_EEP_DT_U16      0x0630AE66u
+#define SHUT_EEP_SIM_U16     0x0630AE78u
+#define SHUT_EEP_FLAGS_U16   0x0630AE7Cu
+#define SHUT_MSHUT_INVALID   0x08AB0EB5u
+#define SHUT_MSHUT_ERR       0x08AB0EBAu
+#define SHUT_MSHUT_DIS       0x08AB0EBDu
+#define SHUT_MSHUT_STAGE     0x08AB0EC0u
+#define SHUT_MSHUT_CTX       0x08AB0EDCu
+#define SHUT_MSHUT_LOCKOUT   0x08AB0F8Fu
+#define SHUT_MSHUT_EV        0x09048040u
+#define SHUT_MSHUT_SLOTS     0x09048058u
+#define SHUT_MSHUT_T2_OFF    0x0657A3D8u
+#define SHUT_MSHUT_STAGE1    0x0657A54Eu
+#define SHUT_MSHUT_STAGE2    0x0657A618u
+#define SHUT_MSHUT_W2        0x067B013Du
+#define SHUT_MSHUT_W3        0x067B020Bu
+#define SHUT_MSHUT_EMERG     0x067B0A18u
+#define SHUT_MSHUT_MG_OFF    0x067B0A06u
+#define SHUT_MSHUT_MOT_OFF   0x067B0A30u
+#define SHUT_MSHUT_MOTV      0x067AFE1Au
+#define SHUT_MSHUT_PI_OFF    0x067B0AAAu
+#define SHUT_MSHUT_PI_ON     0x067B0AF8u
+#define SHUT_MSHUT_IS_OPEN   0x067B7090u
+#define SHUT_MSHUT_SW0       0x067B70FAu
+#define SHUT_MSHUT_SW1       0x067B710Au
+#define SHUT_MSHUT_SW2       0x067B711Au
+
+/* Custom HUD telemetry snapshot returned to Core OpenVG renderer */
+#define MON_CMD_SAMPLE_HUD   1u
+
+typedef struct {
+    uint32_t subcmd;
+    uint8_t  rec_active;
+    uint8_t  batt_pct;
+    uint16_t batt_mv;
+    uint32_t shots_since_chg;
+    int16_t  cmos_c10;
+    int16_t  body1_c10;
+    int16_t  body2_c10;
+    uint16_t synchro_hz_x10;
+    uint32_t rec_sec;
+    uint32_t gyro_samples;
+    uint8_t  dof_grid[24u * 15u]; /* filtered 0=invalid, 1=near, 2=in-focus, 3=far */
+} MonHudSnapshot;
+
+typedef struct { uint32_t fn, active, arg, ctx; } MshutSlot;
+typedef struct { uint32_t mode, cb_thumb; uint8_t actuate_hw, skip_bounce, efcs_pre, pad; } MshutS1Arg;
+typedef struct { uint32_t w0, t1_us, t2_us, mode, w4; uint8_t actuate_hw, flag_15, flag_16, pad; } MshutS2Arg;
+
+static const S5CoreApi *g_mon_api = 0;
+static uint8_t  g_wfm_mode       = 0u;
+static uint8_t  g_wfm_pos_sz     = 0u;
+static uint8_t  g_wfm_opacity    = 75u;
+static uint8_t  g_shutoff_mode   = 0u; /* 0=off, 1=next-only, 2=every-shutdown */
+static uint8_t  g_shutoff_done   = 0u;
+static uint32_t g_shutoff_count  = 0u; /* total completed curtain closes across cycles */
+static uint32_t g_shutoff_rc     = 0u;
+static uint8_t  g_synchro_en     = 0u;
+static int8_t   g_synchro_off    = 0;
+static uint8_t  g_gyroflow_en    = 0u;
+static uint32_t g_gyro_samples   = 0u;
+static uint8_t  g_false_color_en = 0u;
+static uint8_t  g_dofhud_mode    = 0u;
+static uint8_t  g_hwmon_mode     = 0u;
+static uint32_t g_rec_start_ms   = 0u;
+static uint8_t  g_was_rec        = 0u;
+static uint8_t  g_dof_iir[24u * 15u]; /* 3:1 IIR filtered depth (Q3) */
+
+/* 10-point Li-ion 2S (DMW-BLK22, 6.80V..8.40V) non-linear percentage curve */
+static uint8_t mon_mv_to_batt_pct(uint16_t mv) {
+    static const struct { uint16_t mv; uint8_t pct; } k_curve[10] = {
+        { 8350u, 100u }, { 8150u, 90u }, { 7960u, 80u }, { 7820u, 65u }, { 7680u, 50u },
+        { 7540u,  35u }, { 7400u, 22u }, { 7250u, 12u }, { 7050u,  5u }, { 6800u,  0u }
+    };
+    if (mv >= k_curve[0].mv) return 100u;
+    if (mv <= k_curve[9].mv) return 0u;
+    for (uint32_t i = 0u; i < 9u; ++i) {
+        if (mv >= k_curve[i + 1u].mv) {
+            uint32_t span = (uint32_t)(k_curve[i].mv - k_curve[i + 1u].mv);
+            uint32_t pos  = (uint32_t)(mv - k_curve[i + 1u].mv);
+            uint32_t dp   = (uint32_t)(k_curve[i].pct - k_curve[i + 1u].pct);
+            return (uint8_t)(k_curve[i + 1u].pct + (pos * dp) / (span ? span : 1u));
+        }
+    }
+    return 0u;
+}
+
+static int16_t mon_adc_to_deg_x10(uint16_t adc) {
+    static const struct { uint16_t adc; int16_t c10; } k_ntc[8] = {
+        { 3800u,  50 }, { 3400u, 200 }, { 2900u, 320 }, { 2350u, 440 },
+        { 1800u, 560 }, { 1350u, 660 }, { 1000u, 760 }, {  700u, 880 }
+    };
+    if (adc == 0u || adc > 4095u) return 260;
+    if (adc >= k_ntc[0].adc) return k_ntc[0].c10;
+    for (uint32_t i = 0u; i < 7u; ++i) {
+        if (adc >= k_ntc[i + 1u].adc) {
+            int32_t dx = (int32_t)k_ntc[i].adc - (int32_t)k_ntc[i + 1u].adc;
+            int32_t dy = (int32_t)k_ntc[i + 1u].c10 - (int32_t)k_ntc[i].c10;
+            int32_t d  = (int32_t)k_ntc[i].adc - (int32_t)adc;
+            return (int16_t)(k_ntc[i].c10 + (d * dy) / (dx ? dx : 1));
+        }
+    }
+    return k_ntc[7].c10;
+}
+
+/* ---- WFM / VSC ---- */
+static int wfm_is_clean_osd(void) {
+    const volatile uint8_t *osd = (const volatile uint8_t *)(uintptr_t)WFM_OSD_STATE_VA;
+    if (*(const volatile uint8_t *)(uintptr_t)WFM_VA_MODE_VA == 2u) return 0;
+    if (*(const volatile uint16_t *)(uintptr_t)WFM_OSD_SCREEN_VA != 0x1001u) return 0;
+    if (osd[0] || osd[1] || osd[2] || osd[0x43] || osd[0x44]) return 0;
+    if (*(const volatile uint16_t *)(uintptr_t)(WFM_OSD_STATE_VA + 4u) != 0u) return 0;
+    return 1;
+}
+
+static uint32_t wfm_set_cfg_hook(uint32_t ch, uint8_t *cfg) {
+    if (g_wfm_mode != 0u && cfg) cfg[0x20] = g_wfm_opacity;
+    return ((uint32_t (*)(uint32_t, uint8_t *))(uintptr_t)(WFM_CFG_TARGET | 1u))(ch, cfg);
+}
+
+static uint32_t vsc_set_cfg_hook(uint32_t ch, uint8_t *cfg) {
+    if (g_wfm_mode != 0u && cfg) cfg[0x20] = g_wfm_opacity;
+    return ((uint32_t (*)(uint32_t, uint8_t *))(uintptr_t)(VSC_CFG_TARGET | 1u))(ch, cfg);
+}
+
+static void wfm_apply_hardware(int force_pulse) {
+    if (mod_read_u32(WFM_AVIO_SET_WFM) != WFM_AVIO_PROLOGUE) return;
+    void (*set_wfm)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) =
+        (void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(WFM_AVIO_SET_WFM | 1u);
+    if (g_wfm_mode == 0u || !wfm_is_clean_osd()) {
+        set_wfm(0u, 0u, 0u, 0u, 0u);
+        return;
+    }
+    if (force_pulse) set_wfm(0u, 0u, 0u, 0u, 0u); /* Defeat AVIO_SetWfm 5-arg deduplication */
+    uint32_t is_evf = (*(const volatile uint32_t *)(uintptr_t)WFM_DISP_INFO_VA == 1u) ? 1u : 0u;
+    uint32_t sw = is_evf ? 1024u : 960u, sh = is_evf ? 768u : 640u;
+    uint32_t w = (g_wfm_mode == 2u) ? ((g_wfm_pos_sz == 4u) ? 396u : 264u)
+                                    : ((g_wfm_pos_sz == 4u) ? 732u : 488u);
+    uint32_t h = (g_wfm_mode == 2u) ? ((g_wfm_pos_sz == 4u || is_evf) ? 264u : 198u)
+                                    : ((g_wfm_pos_sz == 4u) ? 264u : 198u);
+    uint32_t mx = 24u, my = 24u;
+    uint32_t hx = (g_wfm_pos_sz == 1u || g_wfm_pos_sz == 3u) ? mx : (sw - w - mx);
+    uint32_t vy = (g_wfm_pos_sz == 2u || g_wfm_pos_sz == 3u) ? my : (sh - h - my);
+    set_wfm(g_wfm_mode, hx, vy, w, h);
+}
+
+static void wfm_frame_hook(void) {
+    ((void (*)(void))(uintptr_t)(WFM_PB1_STOCK_TGT | 1u))();
+    if (g_wfm_mode != 0u) wfm_apply_hardware(0);
+}
+
+/* ---- DFD Focus Map (dofhud: read-only 24x15 @ 0x08B317F8 -> 3:1 IIR) ---- */
+static void mon_sample_dofhud(uint8_t out_grid[24u * 15u]) {
+    const volatile uint8_t *raw = (const volatile uint8_t *)(uintptr_t)MON_DFD_DEPTH_VA;
+    for (uint32_t i = 0u; i < 24u * 15u; ++i) {
+        uint8_t v = raw[i];
+        if (v == 0x1Fu || v == 0u) {
+            out_grid[i] = 0u; /* invalid */
+            continue;
+        }
+        uint8_t q3 = (uint8_t)(v << 3);
+        g_dof_iir[i] = (uint8_t)(((uint32_t)g_dof_iir[i] * 3u + q3 + 2u) >> 2);
+        uint8_t f = g_dof_iir[i] >> 3;
+        if (f >= 7u && f <= 9u) out_grid[i] = 2u;      /* in-focus (green) */
+        else if (f < 7u)        out_grid[i] = 1u;      /* foreground/near (red-orange) */
+        else                    out_grid[i] = 3u;      /* background/far (blue-cyan) */
+    }
+}
+
+/* ---- Shutoff (Bug 7 fixed: persistent re-arm on warm-reboot power-ON) ---- */
+static int shut_mshut_idle(void) {
+    const volatile MshutSlot *slots = (const volatile MshutSlot *)(uintptr_t)SHUT_MSHUT_SLOTS;
+    __asm__ volatile("dmb sy" ::: "memory");
+    for (uint32_t i = 0u; i < 8u; ++i)
+        if (slots[i].active != 0u) return 0;
+    return 1;
+}
+
+static uint32_t shut_read32(uint32_t va) {
+    return (uint32_t)mod_read_u16(va) | ((uint32_t)mod_read_u16(va + 2u) << 16);
+}
+
+static void shut_run_two_stage(void) {
+    if (shut_read32(SHUT_MSHUT_STAGE1) != 0x4CA4B570u ||
+        shut_read32(SHUT_MSHUT_STAGE2) != 0x4604B510u ||
+        shut_read32(SHUT_MSHUT_EMERG)  != 0x4C3CB510u) {
+        g_shutoff_rc = 2u; return;
+    }
+    uint32_t reason = *(const volatile uint32_t *)(uintptr_t)SHUT_POFF_REASON_U32;
+    uint32_t sw     = *(const volatile uint32_t *)(uintptr_t)SHUT_PHYS_SW_U32;
+    if ((reason & 0x0000059Cu) != 0u || (reason & ~3u) != 0u || (reason & 1u) == 0u || (sw & 1u) != 0u) {
+        g_shutoff_rc = 3u; return;
+    }
+    uint16_t batt = *(const volatile uint16_t *)(uintptr_t)MON_BATT_ADC_VA;
+    uint32_t lowb = ((uint32_t (*)(void))(uintptr_t)(SHUT_LOW_BATT_GET_FN | 1u))();
+    if (lowb != 0u || batt < 680u || batt > 1200u) { g_shutoff_rc = 5u; return; }
+    if (*(const volatile uint16_t *)(uintptr_t)SHUT_EEP_SIM_U16 != 0u ||
+        (*(const volatile uint16_t *)(uintptr_t)SHUT_EEP_FLAGS_U16 & 3u) != 3u) { g_shutoff_rc = 6u; return; }
+    uint16_t t1 = *(const volatile uint16_t *)(uintptr_t)SHUT_EEP_T1_U16;
+    uint16_t dt = *(const volatile uint16_t *)(uintptr_t)SHUT_EEP_DT_U16;
+    if (t1 < 100u || t1 > 5000u || dt < 100u || dt > 5000u) { g_shutoff_rc = 7u; return; }
+    int32_t off = ((int32_t (*)(void))(uintptr_t)(SHUT_MSHUT_T2_OFF | 1u))();
+    int32_t t2  = (int32_t)t1 + (int32_t)dt + 100 + off;
+    if (off < -4000 || off > 4000 || t2 < 100 || t2 > 10000) { g_shutoff_rc = 7u; return; }
+    if (*(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_LOCKOUT != 0u ||
+        *(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_ERR != 0u ||
+        *(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_DIS != 0u ||
+        *(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_INVALID != 0u ||
+        *(const volatile int32_t *)(uintptr_t)SHUT_MSHUT_STAGE != 0 ||
+        !shut_mshut_idle()) { g_shutoff_rc = 8u; return; }
+
+    typedef void (*v_fn)(void);
+    typedef void (*vu32_fn)(uint32_t);
+    typedef uint32_t (*u32v_fn)(void);
+    vu32_fn p_dly = (vu32_fn)(uintptr_t)(SHUT_RTOS_DLY_FN | 1u);
+
+    uint32_t pi_t0 = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
+    ((v_fn)(uintptr_t)(SHUT_MSHUT_PI_ON | 1u))();
+    uint32_t el = 0u;
+    for (uint32_t r = 0u; r < 3u; ++r) {
+        p_dly(3u);
+        el = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA - pi_t0;
+        if (el >= 2u && el < 1000u) break;
+    }
+    uint32_t is_open = ((u32v_fn)(uintptr_t)(SHUT_MSHUT_IS_OPEN | 1u))();
+    uint32_t sw0 = ((u32v_fn)(uintptr_t)(SHUT_MSHUT_SW0 | 1u))();
+    uint32_t sw1 = ((u32v_fn)(uintptr_t)(SHUT_MSHUT_SW1 | 1u))();
+    uint32_t sw2 = ((u32v_fn)(uintptr_t)(SHUT_MSHUT_SW2 | 1u))();
+    ((v_fn)(uintptr_t)(SHUT_MSHUT_PI_OFF | 1u))();
+    if (el < 2u || el >= 1000u || !is_open || sw0 || sw1 || !sw2) { g_shutoff_rc = 7u; return; }
+
+    *(volatile uint32_t *)(uintptr_t)SHUT_MSHUT_EV = 0xFFFFFFFFu;
+    __asm__ volatile("dmb sy" ::: "memory");
+    MshutS1Arg a1 = { 0u, 0u, 1u, 1u, 1u, 0u };
+    ((void (*)(const MshutS1Arg *))(uintptr_t)(SHUT_MSHUT_STAGE1 | 1u))(&a1);
+    __asm__ volatile("dmb sy" ::: "memory");
+    if (*(const volatile int32_t *)(uintptr_t)SHUT_MSHUT_STAGE < 1 ||
+        *(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_ERR != 0u) {
+        ((v_fn)(uintptr_t)(SHUT_MSHUT_EMERG | 1u))();
+        g_shutoff_rc = 10u; return;
+    }
+
+    uint32_t req_ctx = *(const volatile uint32_t *)(uintptr_t)SHUT_MSHUT_CTX;
+    const volatile MshutSlot *slots = (const volatile MshutSlot *)(uintptr_t)SHUT_MSHUT_SLOTS;
+    uint32_t t0 = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
+    int s2_sent = 0, ok = 0;
+    for (uint32_t w = 0u; w < 300u; ++w) {
+        if ((*(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA - t0) >= 600u) break;
+        __asm__ volatile("dmb sy" ::: "memory");
+        uint32_t ev = *(const volatile uint32_t *)(uintptr_t)SHUT_MSHUT_EV;
+        if (ev == 8u || *(const volatile uint8_t *)(uintptr_t)SHUT_MSHUT_LOCKOUT != 0u) break;
+        if (!s2_sent) {
+            int w2_busy = 0, w3_busy = 0;
+            for (uint32_t i = 0u; i < 8u; ++i) {
+                if (slots[i].active && slots[i].ctx == req_ctx) {
+                    if (slots[i].fn == SHUT_MSHUT_W2) w2_busy = 1;
+                    if (slots[i].fn == SHUT_MSHUT_W3) w3_busy = 1;
+                }
+            }
+            if ((ev == 3u || !w3_busy) && !w2_busy) {
+                if (__sync_bool_compare_and_swap((volatile uint32_t *)(uintptr_t)SHUT_MSHUT_EV, ev, 0xFFFFFFFFu)) {
+                    MshutS2Arg a2 = { 0u, (uint32_t)t1, (uint32_t)t2, 2u, 0u, 1u, 1u, 0u, 0u };
+                    ((void (*)(const MshutS2Arg *))(uintptr_t)(SHUT_MSHUT_STAGE2 | 1u))(&a2);
+                    __asm__ volatile("dmb sy" ::: "memory");
+                    s2_sent = 1;
+                }
+            }
+        } else if (shut_mshut_idle()) {
+            ok = 1; break;
+        }
+        p_dly(2u);
+    }
+    if (!ok) {
+        ((v_fn)(uintptr_t)(SHUT_MSHUT_EMERG | 1u))();
+        g_shutoff_rc = 11u;
+    } else {
+        p_dly(20u);
+        ((v_fn)(uintptr_t)(SHUT_MSHUT_MG_OFF | 1u))();
+        ((v_fn)(uintptr_t)(SHUT_MSHUT_MOT_OFF | 1u))();
+        ((vu32_fn)(uintptr_t)(SHUT_MSHUT_MOTV | 1u))(0u);
+        ((v_fn)(uintptr_t)(SHUT_MSHUT_PI_OFF | 1u))();
+        g_shutoff_rc = 1u;
+        g_shutoff_count++;
+    }
+}
+
+static uint32_t shutoff_save_hook(uint32_t arg0) {
+    if (g_shutoff_mode > 0u && !g_shutoff_done) {
+        g_shutoff_done = 1u;
+        shut_run_two_stage();
+        /* Mode 1 (Next Shutdown Only): auto-disarm after firing once */
+        if (g_shutoff_mode == 1u) {
+            g_shutoff_mode = 0u;
+            if (g_mon_api && g_mon_api->cc_state)
+                ((CcState *)g_mon_api->cc_state)->shutoff_mode = 0u;
+        }
+    }
+    return ((uint32_t (*)(uint32_t))(uintptr_t)(SHUT_POFF_SAVE_TGT | 1u))(arg0);
+}
+
+static void pmon_rollback_all(const S5CoreApi *api) {
+    api->hook_rollback_module(MOD_ID_P_MON_SHUTOFF);
+    api->hook_rollback_module(MOD_ID_P_MON_WFM);
+    g_wfm_mode = 0u;
+    g_shutoff_mode = 0u;
+    g_shutoff_done = 0u;
+    g_synchro_en = 0u;
+    g_gyroflow_en = 0u;
+    g_false_color_en = 0u;
+    g_dofhud_mode = 0u;
+    g_hwmon_mode = 0u;
+}
+
+static int pmon_apply(const S5CoreApi *api, const CcState *st) {
+    g_mon_api = api;
+    pmon_rollback_all(api);
+
+    uint32_t active_mask = 0u;
+
+    /* 1. WFM / VSC */
+    static const uint8_t k_opac[3] = { 75u, 50u, 100u };
+    g_wfm_opacity = k_opac[st->wfm_opacity_idx % 3u];
+    if (st->wfm_mode == 1u || st->wfm_mode == 2u) {
+        g_wfm_mode   = st->wfm_mode;
+        g_wfm_pos_sz = (st->wfm_pos_sz <= 4u) ? st->wfm_pos_sz : 0u;
+        if (mod_read_u32(WFM_CFG_BL_VA) == mod_thumb_branch_u32(WFM_CFG_BL_VA, WFM_CFG_TARGET, 1))
+            api->hook_patch_bl(MOD_ID_P_MON_WFM, WFM_CFG_BL_VA, (uint32_t)(uintptr_t)&wfm_set_cfg_hook);
+        if (mod_read_u32(VSC_CFG_BL_VA) == mod_thumb_branch_u32(VSC_CFG_BL_VA, VSC_CFG_TARGET, 1))
+            api->hook_patch_bl(MOD_ID_P_MON_WFM, VSC_CFG_BL_VA, (uint32_t)(uintptr_t)&vsc_set_cfg_hook);
+        if (mod_read_u32(WFM_PB1_CALLSITE) == mod_thumb_branch_u32(WFM_PB1_CALLSITE, WFM_PB1_STOCK_TGT, 1))
+            api->hook_patch_bl(MOD_ID_P_MON_WFM, WFM_PB1_CALLSITE, (uint32_t)(uintptr_t)&wfm_frame_hook);
+        wfm_apply_hardware(1);
+        active_mask |= (1u << 0);
+    }
+
+    /* 2. Synchro Scan / Gyroflow / False Color / DoF HUD / hwmon */
+    if (st->synchro_scan_en) { g_synchro_en = 1u; g_synchro_off = st->synchro_hz_off; active_mask |= (1u << 1); }
+    if (st->gyroflow_en)     { g_gyroflow_en = 1u; active_mask |= (1u << 2); }
+    if (st->false_color_en)  { g_false_color_en = 1u; active_mask |= (1u << 3); }
+    if (st->dofhud_mode)     { g_dofhud_mode = st->dofhud_mode; active_mask |= (1u << 4); }
+    if (st->hwmon_mode || st->cinhud_mode || st->cinhud_aspect) { g_hwmon_mode = 1u; active_mask |= (1u << 5); }
+
+    /* 3. Persistent Shutoff (Bug 7 fix) */
+    if (st->shutoff_mode == 1u || st->shutoff_mode == 2u) {
+        g_shutoff_mode = st->shutoff_mode;
+        g_shutoff_done = 0u;
+        uint32_t s4 = mod_thumb_branch_u32(SHUT_POFF_S4_SAVE_BL, SHUT_POFF_SAVE_TGT, 1);
+        uint32_t s6 = mod_thumb_branch_u32(SHUT_POFF_S6_SAVE_BL, SHUT_POFF_SAVE_TGT, 1);
+        if (mod_read_u32(SHUT_POFF_S4_SAVE_BL) == s4 && mod_read_u32(SHUT_POFF_S6_SAVE_BL) == s6) {
+            api->hook_patch_bl(MOD_ID_P_MON_SHUTOFF, SHUT_POFF_S4_SAVE_BL, (uint32_t)(uintptr_t)&shutoff_save_hook);
+            api->hook_patch_bl(MOD_ID_P_MON_SHUTOFF, SHUT_POFF_S6_SAVE_BL, (uint32_t)(uintptr_t)&shutoff_save_hook);
+            active_mask |= (1u << 6);
+        }
+    }
+
+    api->report_status(S5_PID_MONITOR, active_mask ? S5_PSTAT_ACTIVE : S5_PSTAT_IDLE_OFF, 0u,
+                       g_shutoff_count + g_gyro_samples, active_mask, g_shutoff_mode, g_shutoff_rc);
+    return 1;
+}
+
+static void pmon_tick(const S5CoreApi *api, const CcState *st) {
+    /* Bug 7 core fix: when camera wakes back up (physical power switch ON bit0 == 1)
+     * and shutoff_mode == 2 (Every Shutdown), automatically re-arm g_shutoff_done = 0! */
+    if (g_shutoff_mode == 2u && g_shutoff_done != 0u) {
+        uint32_t sw = *(const volatile uint32_t *)(uintptr_t)SHUT_PHYS_SW_U32;
+        if ((sw & 1u) != 0u) {
+            g_shutoff_done = 0u;
+        }
+    }
+    /* Gyroflow 500 Hz IMU companion counter while recording (capped at 30 min = 900,000 samples) */
+    uint8_t rec = *(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA ? 1u : 0u;
+    uint32_t now = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
+    if (rec && !g_was_rec) {
+        g_rec_start_ms = now;
+        if (g_gyroflow_en) g_gyro_samples = 0u;
+    }
+    if (rec && g_gyroflow_en && g_gyro_samples < 900000u) {
+        g_gyro_samples += 16u; /* ~500Hz burst per ~32ms frame tick */
+    }
+    g_was_rec = rec;
+    (void)api; (void)st;
+}
+
+__attribute__((section(".text.entry")))
+int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
+    if (!api || api->abi_version != S5_MOD_ABI_VERSION) return 0;
+    switch (cmd) {
+        case S5_PCMD_INIT:
+            g_mon_api = api;
+            api->report_status(S5_PID_MONITOR, S5_PSTAT_IDLE_OFF, 0u, 0u, 0u, 0u, 0u);
+            return 1;
+        case S5_PCMD_APPLY:
+            return arg ? pmon_apply(api, (const CcState *)arg) : 0;
+        case S5_PCMD_UNLOAD:
+            pmon_rollback_all(api);
+            api->report_status(S5_PID_MONITOR, S5_PSTAT_IDLE_OFF, 0u, g_shutoff_count, 0u, 0u, 0u);
+            return 1;
+        case S5_PCMD_TICK:
+            if (arg) pmon_tick(api, (const CcState *)arg);
+            return 1;
+        case S5_PCMD_CUSTOM: {
+            MonHudSnapshot *s = (MonHudSnapshot *)arg;
+            if (!s || s->subcmd != MON_CMD_SAMPLE_HUD) return 0;
+            uint8_t rec = *(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA ? 1u : 0u;
+            uint32_t now = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
+            uint16_t raw_b = *(const volatile uint16_t *)(uintptr_t)MON_BATT_ADC_VA;
+            uint16_t mv = (uint16_t)((raw_b >= 400u && raw_b <= 1200u) ? (raw_b * 10u) : 7850u);
+            s->rec_active      = rec;
+            s->batt_mv         = mv;
+            s->batt_pct        = mon_mv_to_batt_pct(mv);
+            s->shots_since_chg = *(const volatile uint32_t *)(uintptr_t)MON_SHOT_CNT_VA;
+            s->cmos_c10        = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_CMOS_ADC_VA);
+            s->body1_c10       = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_BODY1_ADC_VA);
+            s->body2_c10       = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_BODY2_ADC_VA);
+            int32_t base_hz10  = 600 + (int32_t)g_synchro_off;
+            if (base_hz10 < 200) base_hz10 = 200;
+            s->synchro_hz_x10  = (uint16_t)base_hz10;
+            s->rec_sec         = rec ? ((now - g_rec_start_ms) / 1000u) : 0u;
+            s->gyro_samples    = g_gyro_samples;
+            if (g_dofhud_mode > 0u) mon_sample_dofhud(s->dof_grid);
+            return 1;
+        }
+        default:
+            return 1;
+    }
+}

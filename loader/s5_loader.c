@@ -80,6 +80,8 @@ static uint32_t ldr_crc32(const uint8_t *buf, uint32_t len) {
 static volatile S5ModTable *ldr_get_table(void) {
     volatile S5ModTable *tbl = (volatile S5ModTable *)(uintptr_t)S5_MOD_TABLE_ADDR;
     volatile S5LoaderTelem *telem = (volatile S5LoaderTelem *)(uintptr_t)S5_LOADER_TELEM_ADDR;
+    volatile S5BaseIdentity *live_id = (volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_LIVE_ADDR;
+    const volatile S5BaseIdentity *stat_id = (const volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_STATIC_ADDR;
     if (tbl->magic != S5_MOD_TBL_MAGIC) {
         volatile uint8_t *p = (volatile uint8_t *)tbl;
         for (uint32_t i = 0; i < sizeof(S5ModTable); ++i)
@@ -87,11 +89,29 @@ static volatile S5ModTable *ldr_get_table(void) {
         volatile uint8_t *tp = (volatile uint8_t *)telem;
         for (uint32_t i = 0; i < sizeof(S5LoaderTelem); ++i)
             tp[i] = 0u;
+        volatile uint8_t *lid = (volatile uint8_t *)live_id;
+        const volatile uint8_t *sid = (const volatile uint8_t *)stat_id;
+        if (stat_id->magic == S5_BASE_ID_MAGIC) {
+            for (uint32_t i = 0; i < sizeof(S5BaseIdentity); ++i)
+                lid[i] = sid[i];
+            tbl->base_variant = (uint8_t)stat_id->variant;
+            tbl->base_ver_u16 = (uint16_t)((stat_id->version_u32 >> 8) & 0xFFFFu);
+        } else {
+            for (uint32_t i = 0; i < sizeof(S5BaseIdentity); ++i)
+                lid[i] = 0u;
+            live_id->magic = S5_BASE_ID_MAGIC;
+            live_id->abi_version = S5_MOD_ABI_VERSION;
+            live_id->version_u32 = S5_BASE_VER_PACKED;
+            live_id->variant = S5_BASE_VARIANT_STOCK_ECDSA;
+            live_id->caps_mask = S5_BASE_CAP_ALL_V110;
+            tbl->base_variant = S5_BASE_VARIANT_STOCK_ECDSA;
+            tbl->base_ver_u16 = (uint16_t)((S5_BASE_VER_MAJOR << 8) | S5_BASE_VER_MINOR);
+        }
         telem->abi_ver = (uint16_t)S5_MOD_ABI_VERSION;
         tbl->abi_version = S5_MOD_ABI_VERSION;
         __asm__ volatile("dmb sy" ::: "memory");
         tbl->magic = S5_MOD_TBL_MAGIC;
-        ldr_dcache_range(S5_MOD_TABLE_ADDR, sizeof(S5ModTable) + 0x80u, 0);
+        ldr_dcache_range(S5_MOD_TABLE_ADDR, 0xD0u, 0);
     }
     return tbl;
 }
@@ -157,8 +177,8 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
             hdr.abi_version != S5_MOD_ABI_VERSION ||
             hdr.load_addr != S5_MOD_LOAD_ADDR ||
             hdr.payload_size == 0u ||
-            hdr.payload_size > S5_MOD_MAX_SIZE ||
-            hdr.bss_size > S5_MOD_MAX_SIZE - hdr.payload_size ||
+            hdr.payload_size > S5_MOD_CORE_MAX_SIZE ||
+            hdr.bss_size > S5_MOD_CORE_MAX_SIZE - hdr.payload_size ||
             hdr.entry_addr < S5_MOD_LOAD_ADDR ||
             hdr.entry_addr >= S5_MOD_LOAD_ADDR + hdr.payload_size ||
             !(hdr.entry_addr & 1u)) {
@@ -291,6 +311,8 @@ void ldr_raw_input_hook(uint32_t source, const uint32_t *state) {
         if (ready && !tbl->probed)
             ldr_try_load_mod(tbl);
     }
+    if (tbl->loaded && tbl->abi_version == S5_MOD_ABI_VERSION && tbl->on_raw_input)
+        tbl->on_raw_input(source, state);
     ((orig_raw_fn)(uintptr_t)FN_RAW_INPUT)(source, state);
 }
 
@@ -399,7 +421,7 @@ __attribute__((naked)) void ldr_fn_lut_trampoline(void) {
         "cmp r0, #0\n\t"
         "pop {r0-r3, r4, lr}\n\t"
         "beq 1f\n\t"
-        "ldr pc, =0x0686A0EB\n\t"  /* add sp, #0x1c; pop {r4..fp, lr}; b.w commit_ui */
+        "ldr pc, =0x0686A0E5\n\t"  /* movs r0,#0x53; bl 0x066370fc; clean Fn UI state & exit */
         "1:\n\t"
         "ldr ip, =0x06465A03\n\t"  /* Stock Fn -> LUT Select fallback */
         "blx ip\n\t"

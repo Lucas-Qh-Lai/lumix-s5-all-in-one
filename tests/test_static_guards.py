@@ -130,11 +130,18 @@ def main() -> None:
     for va, hx, name in ttl_sites:
         checks.append(check_bytes(prog, PROG_BASE, va, bytes.fromhex(hx), name))
 
-    # 5. Fn2 preview
-    checks.append(check_bytes(prog, PROG_BASE, 0x866B1244, bytes.fromhex("2de9fc41"), "fn2_dispatch_hook"))
-    checks.append(check_bytes(prog, PROG_BASE, 0x86805A4C, bytes.fromhex("95f8840a"), "fn2_settings_hook"))
-    checks.append(check_bytes(prog, PROG_BASE, 0x867833E6, bytes.fromhex("2de9f041"), "fn2_gate6_guard"))
-    checks.append(check_bytes(prog, PROG_BASE, 0x86410026, bytes.fromhex("08b5eff300800090"), "fn2_icache_routine"))
+    # 5. v1.1.0 New verified V2.90 hook sites (PR #103 playback, AF wobble, PR #111 burst, PR #85 hzoom, SafeFmt, GPS, Fn cleanup)
+    checks.append(check_bytes(prog, PROG_BASE, 0x064335AA, bytes.fromhex("f4f759fc"), "v110_pr103_sd_playback_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0661148E, bytes.fromhex("15f093f9"), "v110_af_wobble_control_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x064A847C, bytes.fromhex("fff7bdfd"), "v110_pr111_eshut_burst_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x065C14B8, bytes.fromhex("07f07cfc"), "v110_pr85_hzoom_lv_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06525B0A, bytes.fromhex("a3f053f9"), "v110_pr85_hzoom_af_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x063EAE94, bytes.fromhex("fff731ff"), "v110_safefmt_format_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x066F0D72, bytes.fromhex("10b5ecb0"), "v110_gps_apply_16b_prologue"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0686A0E4, bytes.fromhex("5320cdf509f8"), "v110_fn_lut_clean_exit"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x066B7898, bytes.fromhex("38b1032805d0072803d0"), "v110_ntsc_fps_admit_5hw"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0677A6E6, bytes.fromhex("a9f06bfe"), "v110_beauty_cdu_path_a"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x064C63F8, bytes.fromhex("0af0bbfd"), "v110_ttl_fast_burst_uart3"))
 
     # 6. MBG3 hooks in 05_postboot1.bin (base 0x07267000) & 03_program tail cave
     mbg_hooks = [

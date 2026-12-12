@@ -15,7 +15,8 @@ import argparse
 import json
 import sys
 
-sys.path.insert(0, "tools")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s5svc as S
 
 

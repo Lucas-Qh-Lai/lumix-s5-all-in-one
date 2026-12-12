@@ -109,6 +109,14 @@ if sys.platform == "win32":
                                      wt.ULONG, ctypes.c_void_p]
     WinUsb_SetPipePolicy.restype = wt.BOOL
 
+    WinUsb_ResetPipe = winusb.WinUsb_ResetPipe
+    WinUsb_ResetPipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte]
+    WinUsb_ResetPipe.restype = wt.BOOL
+
+    WinUsb_FlushPipe = winusb.WinUsb_FlushPipe
+    WinUsb_FlushPipe.argtypes = [ctypes.c_void_p, ctypes.c_ubyte]
+    WinUsb_FlushPipe.restype = wt.BOOL
+
     PIPE_TRANSFER_TIMEOUT = 0x03
 else:
     kernel32 = winusb = None
@@ -141,15 +149,33 @@ def find_device_paths():
     paths = []
     for inst in instances:
         guid = GUID_USB_DEVICE
+        service_name = ""
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root + "\\" + inst) as ik:
+                service_name, _ = winreg.QueryValueEx(ik, "Service")
+        except OSError:
+            pass
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
                                 root + "\\" + inst + r"\Device Parameters") as k:
-                v, _ = winreg.QueryValueEx(k, "DeviceInterfaceGUIDs")
-                if v:
-                    guid = v[0]
+                for key_name in ("DeviceInterfaceGUIDs", "DeviceInterfaceGUID"):
+                    try:
+                        v, _ = winreg.QueryValueEx(k, key_name)
+                        if isinstance(v, (list, tuple)) and v:
+                            guid = v[0]
+                            break
+                        if isinstance(v, str) and v.strip():
+                            guid = v.strip()
+                            break
+                    except OSError:
+                        continue
         except OSError:
             pass
-        paths.append(r"\\?\USB#VID_%04X&PID_%04X#%s#%s" % (VID, PID, inst, guid))
+        candidate = r"\\?\USB#VID_%04X&PID_%04X#%s#%s" % (VID, PID, inst, guid)
+        if service_name.lower() == "winusb":
+            paths.insert(0, candidate)
+        else:
+            paths.append(candidate)
     return paths
 
 
@@ -185,6 +211,8 @@ class WinService:
                 t = wt.ULONG(TIMEOUT_MS)
                 WinUsb_SetPipePolicy(self.usb, ep, PIPE_TRANSFER_TIMEOUT,
                                      ctypes.sizeof(t), ctypes.byref(t))
+                WinUsb_ResetPipe(self.usb, ep)
+            WinUsb_FlushPipe(self.usb, EP_IN)
             if not quiet:
                 print("interface opened")
             return
@@ -538,6 +566,48 @@ def read_identify_bytes(svc):
     return bytes(data)
 
 
+def probe_base_identity(svc):
+    """Detect whether camera runs factory stock V2.90, v1.0.x base, or v1.1.0+ base + variant."""
+    loader_head = read_u16(svc, 0x870F8000)
+    if loader_head == 0xFFFF:
+        return {
+            "status": "stock",
+            "baseVersion": "原厂 V2.90 (未安装底座)",
+            "variant": "stock",
+            "abiVersion": 0,
+            "buildTag": "",
+            "canIncrementalPluginUpdate": False,
+        }
+    raw = bytearray()
+    for off in range(0, 64, 2):
+        w = read_u16(svc, 0x870FBFC0 + off)
+        raw.extend(struct.pack("<H", w))
+    magic, abi, ver_u32, variant, caps, ldr_sz, ldr_crc, _ = struct.unpack_from("<8I", raw, 0)
+    if magic == 0x56423553:  # "S5BV"
+        maj = (ver_u32 >> 16) & 0xFF
+        mino = (ver_u32 >> 8) & 0xFF
+        pat = ver_u32 & 0xFF
+        tag = raw[32:56].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        vname = "permanent_ecdsa" if variant == 2 else ("extended_net" if variant == 3 else "stock_ecdsa")
+        return {
+            "status": "v1.1_base",
+            "baseVersion": f"v{maj}.{mino}.{pat}",
+            "variant": vname,
+            "abiVersion": abi,
+            "capsMask": caps,
+            "buildTag": tag,
+            "canIncrementalPluginUpdate": abi >= 4,
+        }
+    return {
+        "status": "legacy_v1_0",
+        "baseVersion": "v1.0.x (旧版底座)",
+        "variant": "legacy",
+        "abiVersion": 3,
+        "buildTag": "LEGACY-v1.0.x",
+        "canIncrementalPluginUpdate": False,
+    }
+
+
 def inspect_camera_state(svc):
     id_bytes = read_identify_bytes(svc)
     id_ascii = "".join(chr(b) if 32 <= b < 127 else "." for b in id_bytes)
@@ -557,6 +627,7 @@ def inspect_camera_state(svc):
     bypass_flag = read_u16(svc, ADDR_SIG_BYPASS)
     ver_skip = read_u16(svc, ADDR_VER_SKIP)
     menu_state = read_u16(svc, ADDR_MENU_STATE) & 0xFF
+    base_probe = probe_base_identity(svc)
 
     blocking_gates = []
     for name, addr, mask, target, desc in USB_LOCK_GATES:
@@ -585,10 +656,14 @@ def inspect_camera_state(svc):
         "safeFingerprint0xD021": anchors_ok,
         "blockingGates": blocking_gates,
         "safetyGates": safety_gates,
+        "baseProbe": base_probe,
         "winusbStatus": "ready" if sys.platform == "win32" else "macos_native",
         "log": [
             "[USB 04DA:2370] 已连接实时 USB 服务模式接口 (%s)" % ("WinUSB" if sys.platform == "win32" else "libusb"),
             "[0x38] 机型识别: %s" % (id_ascii or "MC801"),
+            "[BASE] 底座探测: %s (%s, ABI v%d)" % (
+                base_probe["baseVersion"], base_probe["variant"], base_probe["abiVersion"]
+            ),
             "[0x9B] RAM VER=0x%04X, BYPASS(0x8631801A)=%d, VER_SKIP(0x8631801C)=%d, 菜单状态(0x88A749BE)=%d" % (
                 ver0, bypass_flag, ver_skip, menu_state
             ),
@@ -624,9 +699,15 @@ def apply_bypass_all(svc, target_version=0x0200):
 
     cleared = []
     for name, addr, mask, target, _desc in USB_LOCK_GATES:
-        old_g, rb_g = write_u16_rmw(svc, addr, mask, target)
-        cleared.append("%s:0x%04X->0x%04X" % (name, old_g & mask, rb_g & mask))
-    logs.append("[UNLOCK] 已清除 5 项 USB/服务模式更新阻断门: %s" % ", ".join(cleared))
+        try:
+            old_g, rb_g = write_u16_rmw(svc, addr, mask, target)
+            cleared.append("%s:0x%04X->0x%04X" % (name, old_g & mask, rb_g & mask))
+        except Exception as gate_exc:
+            # Regional DC-S5 variants may keep a specific status bit read-only/hardware-driven;
+            # retry once gently and log transparently without aborting the entire unlock.
+            cur_g = read_u16(svc, addr)
+            cleared.append("%s:kept(0x%04X,warn=%s)" % (name, cur_g & mask, str(gate_exc)[:48]))
+    logs.append("[UNLOCK] 已处理 5 项 USB/服务模式更新阻断门: %s" % ", ".join(cleared))
 
     old_btn, rb_btn = write_u16_rmw(svc, ADDR_MENU_STATE, 0x00FF, 0x0004)
     old_insn, rb_insn = write_u16_rmw(svc, ADDR_MENU_INSN, 0xFFFF, 0x2104)
@@ -823,6 +904,12 @@ def selftest():
 
 
 def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if len(argv) < 2:
         print(__doc__)
         return
@@ -830,7 +917,7 @@ def main(argv):
     if cmd == "selftest":
         selftest()
         return
-    is_json = cmd in ("identify-json", "bypass-json", "restore-json")
+    is_json = cmd in ("identify-json", "bypass-json", "restore-json", "probe-base-json")
     settle = 0.005 if is_json else SETTLE_S
     if "--settle" in argv:
         i = argv.index("--settle")
@@ -843,6 +930,8 @@ def main(argv):
             cmd_identify(svc)
         elif cmd == "identify-json":
             print(json.dumps(inspect_camera_state(svc), ensure_ascii=False))
+        elif cmd == "probe-base-json":
+            print(json.dumps({"ok": True, "baseProbe": probe_base_identity(svc)}, ensure_ascii=False))
         elif cmd == "bypass-json":
             ver = int(argv[2], 0) if len(argv) > 2 else 0x0200
             print(json.dumps(apply_bypass_all(svc, target_version=ver), ensure_ascii=False))

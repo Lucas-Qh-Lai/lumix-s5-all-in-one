@@ -29,14 +29,32 @@ PB3_ORIGINAL_GETTER = 0x87864ACC
 PB3_STUB_CAVE = 0x879F7900
 
 LOADER_CAVE_LOW = 0x070F8000
+BASE_ID_STATIC_LOW = 0x070FBFC0
 LOADER_TABLE_LOW = 0x070FC000
 LOADER_TABLE_CLEAR_SIZE = 0x1000
 MOD_LOAD_ADDR = 0x07100000
+MOD_CORE_MAX_SIZE = 0x00050000
 MOD_STATE_ADDR = 0x07200000
 MOD_STATE_CLEAR_SIZE = 0x4000
 
 S5_MOD_HDR_MAGIC = 0x444D3553  # "S5MD"
-S5_MOD_ABI_VERSION = 3
+S5_BASE_ID_MAGIC = 0x56423553  # "S5BV"
+S5_PLUGIN_HDR_MAGIC = 0x31503553  # "S5P1"
+S5_MOD_ABI_VERSION = 4
+S5_VERSION_PACKED = 0x00010100  # v1.1.0
+S5_BASE_CAPS_V110 = 0x0000000F  # FN_CLEAN_EXIT | REAR_TOUCH | RAW_CALLBACK | MULTI_PLUGIN
+
+# 8 Independent .S5P plugins linked into non-overlapping slots [0x07150000, 0x071F8000)
+PLUGIN_SPECS = [
+    (0, "p_vid.c",   "S5_VID.S5P",   0x07150000, 0x00018000),
+    (1, "p_af.c",    "S5_AF.S5P",    0x07168000, 0x00010000),
+    (2, "p_photo.c", "S5_PHOTO.S5P", 0x07178000, 0x00014000),
+    (3, "p_color.c", "S5_COLOR.S5P", 0x0718C000, 0x0001C000),
+    (4, "p_live.c",  "S5_LIVE.S5P",  0x071A8000, 0x00014000),
+    (5, "p_flash.c", "S5_FLASH.S5P", 0x071BC000, 0x00010000),
+    (6, "p_mon.c",   "S5_MON.S5P",   0x071CC000, 0x00014000),
+    (7, "p_sys.c",   "S5_SYS.S5P",   0x071E0000, 0x00018000),
+]
 
 # Minimal resident hooks in 03_program.bin (ALL >= 0x064759BE, outside protected [0x06280000, 0x064759BE)!)
 RAW_INPUT_CALLSITE_LOW = 0x064759BE
@@ -160,8 +178,9 @@ def link_obj_split_bss(obj_bytes: bytes, base_addr: int) -> tuple[bytearray, int
         and s["name"].startswith(".bss")
     ]
     order_key = lambda s: (
-        0 if s["name"].startswith(".text") else
-        1 if s["name"].startswith(".rodata") else 2,
+        0 if s["name"] == ".text.entry" else
+        1 if s["name"].startswith(".text") else
+        2 if s["name"].startswith(".rodata") else 3,
         s["idx"],
     )
     for s in sorted(prog_secs, key=order_key):
@@ -249,12 +268,28 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     assert_elf_no_vfp(loader_obj_raw, "s5_loader.o")
     payload, bss_size, syms = link_obj_split_bss(loader_obj_raw, LOADER_CAVE_LOW)
     assert bss_size == 0
-    assert len(payload) <= 0x4000, f"s5_loader exceeds 16 KB window ({len(payload)} B)"
+    assert len(payload) <= 0x3FC0, f"s5_loader exceeds 0x3FC0 window before S5BaseIdentity ({len(payload)} B)"
     (out_dir / "s5_loader_payload.bin").write_bytes(payload)
 
     loader_off = LOADER_CAVE_LOW - PROG_BASE_LOW
     assert prog[loader_off:loader_off + len(payload)] == b"\xff" * len(payload)
     prog[loader_off:loader_off + len(payload)] = payload
+
+    # Write 64-byte static S5BaseIdentity block @ 0x070FBFC0 (readable over USB & runtime)
+    variant_id = 2 if permanent_ecdsa else 1
+    build_tag = (b"AIO-v1.1.0-PERM" if permanent_ecdsa else b"AIO-v1.1.0-SAFE").ljust(24, b"\x00")[:24]
+    ldr_crc = zlib.crc32(payload) & 0xFFFFFFFF
+    id_body = struct.pack(
+        "<8I",
+        S5_BASE_ID_MAGIC, S5_MOD_ABI_VERSION, S5_VERSION_PACKED,
+        variant_id, S5_BASE_CAPS_V110, len(payload), ldr_crc, 0,
+    ) + build_tag
+    id_crc = zlib.crc32(id_body) & 0xFFFFFFFF
+    base_id_blob = id_body + struct.pack("<2I", id_crc, 0)
+    assert len(base_id_blob) == 64
+    id_off = BASE_ID_STATIC_LOW - PROG_BASE_LOW
+    assert prog[id_off:id_off + 64] == b"\xff" * 64
+    prog[id_off:id_off + 64] = base_id_blob
 
     tbl_off = LOADER_TABLE_LOW - PROG_BASE_LOW
     assert prog[tbl_off:tbl_off + LOADER_TABLE_CLEAR_SIZE] == b"\xff" * LOADER_TABLE_CLEAR_SIZE
@@ -373,13 +408,15 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
     assert_elf_no_vfp(mod_obj_raw, "s5_mod_main.o")
     payload, bss_size, syms = link_obj_split_bss(mod_obj_raw, MOD_LOAD_ADDR)
     entry_addr = syms["s5_mod_main"] | 1
-    assert len(payload) + bss_size <= 0x00100000, "S5_MOD.BIN exceeds 1 MB window!"
+    assert len(payload) + bss_size <= MOD_CORE_MAX_SIZE, (
+        f"Core S5_MOD.BIN ({len(payload)}+{bss_size} B) exceeds {MOD_CORE_MAX_SIZE} B core budget!"
+    )
 
     crc = zlib.crc32(payload) & 0xFFFFFFFF
     hdr = struct.pack(
         "<8I",
         S5_MOD_HDR_MAGIC, S5_MOD_ABI_VERSION, MOD_LOAD_ADDR,
-        entry_addr, len(payload), bss_size, crc, 0,
+        entry_addr, len(payload), bss_size, crc, 0x00000110,
     )
     mod_blob = hdr + payload
     mod_out.parent.mkdir(parents=True, exist_ok=True)
@@ -387,6 +424,7 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
     return {
         "file": mod_out.name,
         "abi_version": S5_MOD_ABI_VERSION,
+        "version": "1.1.0",
         "total_bytes": len(mod_blob),
         "load_addr": f"0x{MOD_LOAD_ADDR:08x}",
         "entry_addr": f"0x{entry_addr:08x}",
@@ -395,6 +433,53 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
         "crc32": f"0x{crc:08x}",
         "sha256": sha256(mod_blob),
     }
+
+
+def build_plugins(build_dir: Path, plugins_out_dir: Path) -> list[dict]:
+    plugins_out_dir.mkdir(parents=True, exist_ok=True)
+    obj_dir = build_dir / "plugins_obj"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for pid, src_name, out_name, slot_addr, slot_max in PLUGIN_SPECS:
+        src_path = REPO_ROOT / "plugins" / src_name
+        obj_path = obj_dir / f"{src_path.stem}.o"
+        clang_compile(
+            src_path, obj_path, "-Os",
+            [REPO_ROOT / "loader", REPO_ROOT / "mod", REPO_ROOT / "src", REPO_ROOT / "plugins"],
+        )
+        obj_raw = obj_path.read_bytes()
+        assert_elf_no_vfp(obj_raw, obj_path.name)
+        payload, bss_size, syms = link_obj_split_bss(obj_raw, slot_addr)
+        entry_addr = syms["s5_plugin_entry"] | 1
+        assert len(payload) + bss_size <= slot_max, (
+            f"Plugin {out_name} ({len(payload)}+{bss_size} B) exceeds slot {slot_max} B!"
+        )
+        crc = zlib.crc32(payload) & 0xFFFFFFFF
+        name_bytes = out_name.encode("ascii").ljust(16, b"\x00")[:16]
+        hdr = struct.pack(
+            "<10I16s2I",
+            S5_PLUGIN_HDR_MAGIC, S5_MOD_ABI_VERSION, pid, S5_VERSION_PACKED,
+            slot_addr, slot_max, entry_addr, len(payload), bss_size, crc,
+            name_bytes, 0, 0,
+        )
+        assert len(hdr) == 64
+        blob = hdr + payload
+        (plugins_out_dir / out_name).write_bytes(blob)
+        results.append({
+            "plugin_id": pid,
+            "file": out_name,
+            "source": f"plugins/{src_name}",
+            "version": "1.1.0",
+            "slot_addr": f"0x{slot_addr:08x}",
+            "slot_max_bytes": slot_max,
+            "total_bytes": len(blob),
+            "payload_bytes": len(payload),
+            "bss_bytes": bss_size,
+            "entry_addr": f"0x{entry_addr:08x}",
+            "crc32": f"0x{crc:08x}",
+            "sha256": sha256(blob),
+        })
+    return results
 
 
 def main() -> None:
@@ -413,23 +498,29 @@ def main() -> None:
     args.build_dir.mkdir(parents=True, exist_ok=True)
     args.dist_dir.mkdir(parents=True, exist_ok=True)
 
-    # 2. Build S5_MOD.BIN -> dist/S5_MOD.BIN
+    # 2. Build Core S5_MOD.BIN -> dist/S5_MOD.BIN and 8 independent .S5P plugins -> dist/S5_MODS/
     mod_info = build_sd_mod(args.build_dir, args.dist_dir / "S5_MOD.BIN")
+    plugins_dir = args.dist_dir / "S5_MODS"
+    plugins_info = build_plugins(args.build_dir, plugins_dir)
 
     # 3. Build stock-ECDSA base & permanent-ECDSA base
     variants = [
         ("stock_ecdsa", False, "S5___V30_stock_ecdsa.bin"),
         ("permanent_ecdsa", True, "S5___V30.bin"),
     ]
-    summary = {"s5_mod": mod_info, "bases": {}}
+    summary = {"version": "1.1.0", "abi_version": S5_MOD_ABI_VERSION, "s5_mod": mod_info, "plugins": plugins_info, "bases": {}}
     for label, perm_ecdsa, bin_name in variants:
         v_dir = args.build_dir / label
         v_dir.mkdir(parents=True, exist_ok=True)
         prog_info = build_base_program(args.dec_dir, v_dir, perm_ecdsa)
         pb3_info = build_base_postboot3(args.dec_dir, v_dir)
         osd_info = build_osdover(args.dec_dir, v_dir)
-        # Copy S5_MOD.BIN into variant build dir for QEMU harness convenience
+        # Copy S5_MOD.BIN and S5_MODS/*.S5P into variant build dir for QEMU harness convenience
         (v_dir / "S5_MOD.BIN").write_bytes((args.dist_dir / "S5_MOD.BIN").read_bytes())
+        v_pdir = v_dir / "S5_MODS"
+        v_pdir.mkdir(parents=True, exist_ok=True)
+        for p in plugins_info:
+            (v_pdir / p["file"]).write_bytes((plugins_dir / p["file"]).read_bytes())
 
         if not args.skip_pack:
             out_bin = args.dist_dir / bin_name
@@ -457,7 +548,18 @@ def main() -> None:
     (args.build_dir / "build_manifest.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    print(f"Built S5_MOD.BIN ({mod_info['total_bytes']} B, bss={mod_info['bss_bytes']} B, sha256={mod_info['sha256']})")
+    # Write dist/SHA256SUMS.txt covering Core, 8 plugins, and both base firmware containers
+    sum_lines = [f"{mod_info['sha256']}  S5_MOD.BIN"]
+    for p in plugins_info:
+        sum_lines.append(f"{p['sha256']}  S5_MODS/{p['file']}")
+    for label, info in summary["bases"].items():
+        if info["sha256"]:
+            sum_lines.append(f"{info['sha256']}  {info['bin']}")
+    (args.dist_dir / "SHA256SUMS.txt").write_text("\n".join(sum_lines) + "\n", encoding="utf-8")
+
+    print(f"Built Core S5_MOD.BIN ({mod_info['total_bytes']} B, bss={mod_info['bss_bytes']} B, sha256={mod_info['sha256'][:16]}...)")
+    for p in plugins_info:
+        print(f"  Plugin [{p['plugin_id']}] {p['file']:14s} @ {p['slot_addr']} payload={p['payload_bytes']:6d} B bss={p['bss_bytes']:6d} B crc={p['crc32']}")
 
 
 if __name__ == "__main__":

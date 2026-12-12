@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Aggregate all offline verification reports and dist artifact hashes into reports/verification_summary.json.
-Also sanitizes any absolute repo prefix inside boot_integrity_*.json reports."""
+"""Aggregate all v1.1.0 offline verification reports and dist artifact hashes into
+reports/verification_summary.json. Also sanitizes any absolute repo prefix inside
+boot_integrity_*.json reports."""
 
 from __future__ import annotations
 
@@ -40,26 +41,35 @@ def main() -> None:
     static = load_json("static_audit.json")
     bi_stock = load_json("boot_integrity_stock_ecdsa.json")
     bi_perm = load_json("boot_integrity_permanent_ecdsa.json")
-    video = load_json("video_qemu_report.json")
-    cc = load_json("control_center_qemu_report.json")
-    mbg = load_json("menu_bg_qemu_report.json")
-    coex = load_json("coexistence_qemu_report.json")
-    v2m = load_json("v2_modules_qemu_report.json")
-    ttl = load_json("ttl_unicorn_report.json")
-    fn2 = load_json("fn2_unicorn_report.json")
+    v110_qemu = load_json("v110_full_qemu_report.json")
 
+    artifact_paths = [
+        "S5___V30.bin",
+        "S5___V30_stock_ecdsa.bin",
+        "S5_MOD.BIN",
+        "S5_MODS/S5_VID.S5P",
+        "S5_MODS/S5_AF.S5P",
+        "S5_MODS/S5_PHOTO.S5P",
+        "S5_MODS/S5_COLOR.S5P",
+        "S5_MODS/S5_LIVE.S5P",
+        "S5_MODS/S5_FLASH.S5P",
+        "S5_MODS/S5_MON.S5P",
+        "S5_MODS/S5_SYS.S5P",
+    ]
     artifacts = {}
-    for fname in ("S5___V30.bin", "S5___V30_stock_ecdsa.bin", "S5_MOD.BIN", "MENU_BG.BIN"):
-        fp = DIST_DIR / fname
+    for rel in artifact_paths:
+        fp = DIST_DIR / rel
         if fp.exists():
-            artifacts[fname] = {
+            artifacts[rel] = {
                 "size_bytes": fp.stat().st_size,
                 "sha256": sha256_file(fp),
             }
 
     summary = {
-        "target_hardware": "Panasonic Lumix DC-S5 (MC801 / FW V2.9)",
-        "architecture": "Mode-A Thin Resident Base + Full Runtime Hot-Loading (S5_MOD.BIN)",
+        "version": "1.1.0",
+        "target_hardware": "Panasonic Lumix DC-S5 (MC801 / FW V2.90)",
+        "architecture": "Mode-A Thin Resident Base (ABI v4 + S5BV Probe) + Core S5_MOD.BIN + 8 Independent S5_MODS/*.S5P Plugins (Default ALL-OFF)",
+        "hardware_tested": False,
         "artifacts": artifacts,
         "suites": {
             "static_guards": {
@@ -83,42 +93,11 @@ def main() -> None:
                 "program_regions_official": sum(1 for x in bi_perm["program_regions"] if x["matches_official"]),
                 "program_regions_total": len(bi_perm["program_regions"]),
             },
-            "video_qemu": {
-                "passed": len(video["checks"]) == 5 and all(r.get("valid") == 1 for r in video["native_qid_results"]),
-                "checks": len(video["checks"]),
-                "native_qid_evaluations": len(video["native_qid_results"]),
-                "hardware_tested": bool(video.get("hardware_tested", False)),
-            },
-            "control_center_qemu": {
-                "passed": len(cc["checks"]) == 9,
-                "checks": len(cc["checks"]),
-                "hardware_tested": bool(cc.get("hardware_tested", False)),
-            },
-            "menu_bg_qemu": {
-                "passed": len(mbg["checks"]) == 4,
-                "checks": len(mbg["checks"]),
-                "menu_bg_bytes": mbg["menu_bg_bytes"],
-                "hardware_tested": bool(mbg.get("hardware_tested", False)),
-            },
-            "coexistence_qemu": {
-                "passed": len(coex["checks"]) == 10,
-                "checks": len(coex["checks"]),
-                "hardware_tested": bool(coex.get("hardware_tested", False)),
-            },
-            "v2_modules_qemu": {
-                "passed": len(v2m["checks"]) >= 8,
-                "checks": len(v2m["checks"]),
-                "hardware_tested": bool(v2m.get("hardware_tested", False)),
-            },
-            "ttl_flash120_unicorn": {
-                "passed": ttl["summary"]["failed"] == 0,
-                "passed_count": ttl["summary"]["passed"],
-                "total": ttl["summary"]["total"],
-            },
-            "fn2_preview_unicorn": {
-                "passed": fn2["summary"]["failed"] == 0,
-                "passed_count": fn2["summary"]["passed"],
-                "total": fn2["summary"]["total"],
+            "v110_full_qemu": {
+                "passed": bool(v110_qemu["all_passed"]),
+                "passed_count": v110_qemu["passed"],
+                "total": v110_qemu["total"],
+                "hardware_tested": False,
             },
         },
         "all_passed": False,

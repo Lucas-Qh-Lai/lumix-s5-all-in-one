@@ -81,7 +81,12 @@ def parse_elf32_syms(obj_bytes: bytes, base_addr: int) -> dict[str, int]:
         if (s["flags"] & 0x2) and s["size"] > 0 and s["type"] != 8
         and s["name"].startswith((".text", ".rodata", ".data"))
     ]
-    order_key = lambda s: (0 if s["name"].startswith(".text") else 1 if s["name"].startswith(".rodata") else 2, s["idx"])
+    order_key = lambda s: (
+        0 if s["name"] == ".text.entry" else
+        1 if s["name"].startswith(".text") else
+        2 if s["name"].startswith(".rodata") else 3,
+        s["idx"],
+    )
     for s in sorted(prog_secs, key=order_key):
         align = max(4, s["align"])
         cur = (cur + align - 1) & ~(align - 1)
@@ -347,6 +352,10 @@ class S5QemuHarness:
         self.output_dir = Path(output_dir)
         self.mod_bytes = mod_bytes if mod_bytes is not None else (self.build_dir / "S5_MOD.BIN").read_bytes()
         self.files: dict[str, bytes] = {"A:\\S5_MOD.BIN": self.mod_bytes}
+        s5_mods_dir = self.build_dir / "S5_MODS"
+        if s5_mods_dir.is_dir():
+            for pf in sorted(s5_mods_dir.glob("*.S5P")):
+                self.files[f"A:\\S5_MODS\\{pf.name}"] = pf.read_bytes()
         self.fds: dict[int, list] = {}
         self.fd = 100
         self.readonly = False
