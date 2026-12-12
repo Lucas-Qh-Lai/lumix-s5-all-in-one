@@ -1,11 +1,12 @@
 # Local working artifacts, official firmware & decrypted partitions (never commit)
-work/
-build/
-build_*/
+/work/
+/build/
+/build_*/
 dist/*.bin
 dist/*.BIN
 dist/*.zip
 dist/MENU_BG.BIN
+dist/S5_MODS/
 tools/panasonic-aes5
 .venv/
 __pycache__/
