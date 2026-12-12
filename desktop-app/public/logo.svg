@@ -1,28 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#181C26"/>
-      <stop offset="100%" stop-color="#090B10"/>
+    <!-- Anodized obsidian camera body gradient -->
+    <linearGradient id="bodyBg" x1="56" y1="24" x2="456" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C2230"/>
+      <stop offset="52%" stop-color="#0F131B"/>
+      <stop offset="100%" stop-color="#080A0E"/>
     </linearGradient>
-    <linearGradient id="ring" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F6C36B"/>
-      <stop offset="50%" stop-color="#D4943A"/>
-      <stop offset="100%" stop-color="#5AD0F0"/>
+    <!-- Subtle top studio key-light sheen -->
+    <radialGradient id="topSheen" cx="50%" cy="12%" r="70%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.11"/>
+      <stop offset="58%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Brushed titanium bayonet ring -->
+    <linearGradient id="ringMetal" x1="96" y1="96" x2="416" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" stop-opacity="0.96"/>
+      <stop offset="52%" stop-color="#94A3B8" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#475569" stop-opacity="0.58"/>
     </linearGradient>
-    <linearGradient id="prism" x1="180" y1="160" x2="340" y2="352" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFE09E" stop-opacity="0.95"/>
-      <stop offset="52%" stop-color="#F5A623" stop-opacity="0.88"/>
-      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.92"/>
+    <!-- Sculpted white optical pillar -->
+    <linearGradient id="pillarWhite" x1="196" y1="158" x2="246" y2="346" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
     </linearGradient>
+    <!-- Signature LUMIX studio amber beam -->
+    <linearGradient id="amberBeam" x1="200" y1="300" x2="344" y2="346" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="55%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#FDE047"/>
+    </linearGradient>
+    <!-- Subtle warm ambient glow behind L-prism -->
+    <radialGradient id="innerGlow" cx="52%" cy="60%" r="36%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg)" stroke="#2A3142" stroke-width="6"/>
-  <circle cx="256" cy="256" r="162" stroke="url(#ring)" stroke-width="16" stroke-dasharray="180 28 180 28 180 28"/>
-  <circle cx="256" cy="256" r="126" stroke="#2D3648" stroke-width="4" fill="#0E121B"/>
-  <circle cx="256" cy="104" r="9" fill="#EF4444"/>
-  <polygon points="256,148 352,318 160,318" fill="url(#prism)" stroke="#FFF3D6" stroke-width="4" stroke-linejoin="round"/>
-  <polygon points="256,184 316,296 196,296" fill="#0B0E16" fill-opacity="0.78"/>
-  <line x1="116" y1="256" x2="204" y2="256" stroke="#FDE68A" stroke-width="6" stroke-linecap="round"/>
-  <line x1="308" y1="244" x2="396" y2="212" stroke="#F59E0B" stroke-width="6" stroke-linecap="round"/>
-  <line x1="308" y1="256" x2="402" y2="256" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>
-  <line x1="308" y1="268" x2="396" y2="300" stroke="#34D399" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- 1. Monolithic obsidian camera-body squircle -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bodyBg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#topSheen)"/>
+  <rect x="26" y="26" width="460" height="460" rx="110" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="4"/>
+
+  <!-- Subtle optical depth glow inside mount -->
+  <circle cx="256" cy="256" r="168" fill="url(#innerGlow)"/>
+
+  <!-- 2. Precision L-Mount machined ring (clean 295-degree arc open at top-right notch) -->
+  <path
+    d="M 387.5 190.5 A 147 147 0 1 1 321.5 124.5"
+    stroke="url(#ringMetal)"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+
+  <!-- 3. Signature Leica/LUMIX matte crimson bayonet alignment dot -->
+  <circle cx="360" cy="152" r="19" fill="#E11D48"/>
+
+  <!-- 4. Optically centered sculpted "L" optical light-box monogram -->
+  <path
+    d="M 198 158 L 246 158 L 246 298 L 198 346 Z"
+    fill="url(#pillarWhite)"
+  />
+  <path
+    d="M 246 298 L 342 298 L 342 346 L 198 346 Z"
+    fill="url(#amberBeam)"
+  />
 </svg>

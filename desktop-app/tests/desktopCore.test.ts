@@ -103,7 +103,7 @@ test("2. Module catalog enforces pruned removals (no CinemaScope/Fn2/LiDAR) and 
 });
 
 test("3. Multi-file .S5P incremental SD deploy, probe, and read-back config verification", async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lumideck-test-"));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "lumiprism-test-"));
   const fakeDist = path.join(tmpDir, "dist");
   const fakeSd = path.join(tmpDir, "sd");
   await fs.mkdir(path.join(fakeDist, "S5_MODS"), { recursive: true });
@@ -168,11 +168,11 @@ test("4. Upstream credits completeness & platform release asset matching", () =>
 
   assert.equal(compareSemver("1.1.0", "1.0.1") > 0, true);
   const assets = [
-    { name: "LumiDeck-1.1.0-mac-arm64.dmg", browser_download_url: "https://ex/arm64.dmg" },
-    { name: "LumiDeck-1.1.0-mac-x64.dmg", browser_download_url: "https://ex/x64.dmg" },
-    { name: "LumiDeck-1.1.0-win-x64-Setup.exe", browser_download_url: "https://ex/win.exe" },
+    { name: "LumiPrism-1.1.0-mac-arm64.dmg", browser_download_url: "https://ex/arm64.dmg" },
+    { name: "LumiPrism-1.1.0-mac-x64.dmg", browser_download_url: "https://ex/x64.dmg" },
+    { name: "LumiPrism-1.1.0-win-x64-Setup.exe", browser_download_url: "https://ex/win.exe" },
   ];
-  assert.equal(pickPlatformAsset(assets, "darwin", "x64")?.name, "LumiDeck-1.1.0-mac-x64.dmg");
-  assert.equal(pickPlatformAsset(assets, "darwin", "arm64")?.name, "LumiDeck-1.1.0-mac-arm64.dmg");
-  assert.equal(pickPlatformAsset(assets, "win32", "x64")?.name, "LumiDeck-1.1.0-win-x64-Setup.exe");
+  assert.equal(pickPlatformAsset(assets, "darwin", "x64")?.name, "LumiPrism-1.1.0-mac-x64.dmg");
+  assert.equal(pickPlatformAsset(assets, "darwin", "arm64")?.name, "LumiPrism-1.1.0-mac-arm64.dmg");
+  assert.equal(pickPlatformAsset(assets, "win32", "x64")?.name, "LumiPrism-1.1.0-win-x64-Setup.exe");
 });

@@ -1,5 +1,5 @@
-appId: com.lumixs5.lumideck
-productName: LumiDeck
+appId: com.lumixs5.lumiprism
+productName: LumiPrism
 copyright: "Copyright © 2026 Lucas-Qh-Lai (github.com/Lucas-Qh-Lai) · MIT License"
 directories:
   output: release
@@ -26,8 +26,7 @@ mac:
     - target: dmg
       arch:
         - arm64
-        - x64
-  artifactName: "LumiDeck-${version}-mac-${arch}.${ext}"
+  artifactName: "LumiPrism-${version}-mac-${arch}.${ext}"
   darkModeSupport: true
 win:
   icon: build/icon.ico
@@ -35,7 +34,7 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: "LumiDeck-${version}-win-${arch}-Setup.${ext}"
+  artifactName: "LumiPrism-${version}-win-${arch}-Setup.${ext}"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

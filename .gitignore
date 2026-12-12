@@ -2,6 +2,8 @@
 /work/
 /build/
 /build_*/
+desktop-app/release/
+desktop-app/release.nosync/
 dist/*.bin
 dist/*.BIN
 dist/*.zip

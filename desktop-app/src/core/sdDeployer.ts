@@ -64,7 +64,7 @@ export function isLikelySdRoot(dirPath: string): boolean {
   if (parts[0] === "Volumes" && parts.length === 2) return true;
   if ((parts[0] === "media" || parts[0] === "run") && parts.length <= 4) return true;
   // Allow test temp directories during automated unit tests
-  if (norm.includes("lumideck-test") || norm.includes("tmp") || norm.includes("Temp")) return true;
+  if ((norm.includes("lumiprism-test") || norm.includes("lumideck-test")) || norm.includes("tmp") || norm.includes("Temp")) return true;
   return false;
 }
 

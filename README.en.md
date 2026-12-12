@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="desktop-app/public/logo.svg" width="96" height="96" alt="LumiDeck Logo" />
+  <img src="desktop-app/public/logo.svg" width="96" height="96" alt="LumiPrism Logo" />
 </p>
 
 <h1 align="center">LUMIX S5 All-in-One <code>v1.1.0</code></h1>
 
 <p align="center">
-  <b>Open-Source Modular Plugin Suite &amp; LumiDeck Desktop App for Original Panasonic Lumix DC-S5</b>
+  <b>Open-Source Modular Plugin Suite &amp; LumiPrism Desktop App for Original Panasonic Lumix DC-S5</b>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 > [!IMPORTANT]
 > **For Original Panasonic Lumix DC-S5 (Official Firmware V2.90 baseline) only.** Not compatible with S5II / S5IIX / S5D.
-> In `v1.1.0`, **every enhancement defaults to OFF on first boot** so you can verify each feature one by one on your camera, save your preferred setup, and export/share configuration presets via LumiDeck.
+> In `v1.1.0`, **every enhancement defaults to OFF on first boot** so you can verify each feature one by one on your camera, save your preferred setup, and export/share configuration presets via LumiPrism.
 
 ## What's New in `v1.1.0`
 
@@ -42,23 +42,23 @@
 
 | Category | Plugin File | Highlights (Default OFF, Enable As Needed) |
 |---|---|---|
-| **Video & Audio** | `S5_VID.S5P` | 6K Open Gate / 5.9K / 3K Open Gate 48–60p (without affecting still aspect ratios), unlimited recording time, full True 24.00p suite, Super35 4K 48p, ALL-I 13 formats, 10-bit 4:2:2 S&Q, High-Bitrate HEVC & MP4 Lite, 1.25×/1.65× anamorphic desqueeze, HDMI live enhancements, 24-bit lossless audio, Cinema Mode (0% sharpening & NR), Global 3D NR off |
-| **AF Enhancement** | `S5_AF.S5P` | Video AF-C anti-pulsing damping (reduces background focus hunting while instantly releasing full motor speed when your subject moves), 4 focus profiles, 3 damping levels, optional SD-card subject-detection model |
-| **Photo & Computational** | `S5_PHOTO.S5P` | Handheld 96MP stabilized mode, 60s + extended ISO in high-res, E-Shutter Burst-H speedup, in-camera Live ND2–ND16 electronic ND filter, Time-Lapse AE up to 30s, manual Dual Native ISO lock, 1.00×–3.00× lossless digital zoom, natural portrait skin softening |
-| **Color & Film** | `S5_COLOR.S5P` | Up to 100 SD-card `.cube` real-time LUT slots, 4×4 anti-banding dithering, 4-step intensity, dual-LUT chaining, per-PhotoStyle automatic LUT binding, playback anti-double-LUT protection, Fn quick LUT bar, 8 physical film simulations, Polaroid white border & date stamp |
+| **Video & Audio** | `S5_VID.S5P` | **Native Video Menu Smart Sort & Curated Views** (`6K→5.9K→3K→C4K→4K→FHD`, Cinema/Compact filters), 6K Open Gate (23.98p & 24.00p) / 5.9K (incl. 24.00p) / 3K Open Gate 48–60p (still-aspect safe), unlimited recording time, full True 24.00p suite, Super35 4K 48p, ALL-I 13 formats, 10-bit 4:2:2 S&Q, High-Bitrate HEVC & MP4 Lite, 1.25×/1.65× desqueeze, HDMI live enhancements, 24-bit lossless audio, Cinema Mode (0% sharp/NR), Global 3D NR off |
+| **AF Enhancement** | `S5_AF.S5P` | **Full 9-Hook Video AF-C Engine** (State-2 zero-sludge anti-pulsing + State-2→3 fast transition + State-3 peak anti-overshoot braking & mid-sweep DFD revival + State-4 anti-flicker lock & asymmetric Fast-In/Patient-Out CDNN wake), 4 profiles, 3 damping levels, **multi-pack SD subject-detection model switcher** (Small-Target Eye/Bird, Vehicle/Aviation, Pet/Wildlife + open `tools/s5_cdnn_studio.py` trainer/exporter) |
+| **Photo & Computational** | `S5_PHOTO.S5P` | Handheld 96MP stabilized mode, 60s + extended ISO in high-res, **E-Shutter Burst-H 9.4fps + Bracketing Burst speedup**, in-camera Live ND2–ND16 electronic ND filter, Time-Lapse AE up to 30s, manual Dual Native ISO lock, 1.00×–3.00× lossless digital zoom, natural portrait skin softening |
+| **Color & Film** | `S5_COLOR.S5P` | **Built-in Exact Mathematical ARRI LogC3 / AWG3 (Slot 14) & ARRI K1S1 Rec.709 Monitoring LUT (Slot 15)**, up to 100 SD `.cube` real-time LUT slots, 4×4 anti-banding dithering, 4-step intensity, dual-LUT chaining, per-PhotoStyle binding, playback anti-double-LUT protection, Fn quick LUT bar, 8 physical film simulations, Polaroid white border & date stamp |
 | **Live Photo Studio** | `S5_LIVE.S5P` | **True Live Photos**: active only in Still photo modes (captures 3-second 6K 24p motion clips compatible with iOS / Android / Xiaohongshu), clear on-screen **"Live Mode"** indicator, **never limits normal video recording**, and automatically resets to OFF after reboot; also includes HLG-to-10-bit HEIC and RAW model-tag compatibility |
-| **Flash & Pro Monitoring** | `S5_FLASH.S5P` + `S5_MON.S5P` | TTL pre-flash delay reduction with automatic High-Speed Sync (HSS) safety bypass, 120Hz flash live view, M/TTL fast burst; hardware Waveform & Vectorscope, Cinema frame guides & timer, 10-point battery % & 3-sensor temperature HUD, Synchro Scan anti-flicker, 500Hz Gyroflow motion log, LCD False Color, Focus Map, and **Persistent Shutoff Sensor Protection** |
-| **Storage, System & Link** | `S5_SYS.S5P` | **Up to 3.77× faster playback switching**, SD power budget upgrade (400/600/800 mA) & faster Slot-1 card init, **Safe Format** (keeps plugins & LUTs safe when formatting photos in-camera), 27-language menu unlock, anti-flicker custom menu wallpaper, 28 custom sounds + one-tap AF beep mute, wired USB-C phone monitor mode, external GPS coordinate tagging |
-| **Plugins & Base Info** | Built into Core | Inspect installed base firmware version & variant, enable/disable each of the 8 plugins individually, view live status & hit counts, save/reload SD settings, one-tap Factory Reset |
+| **Flash & Pro Monitoring** | `S5_FLASH.S5P` + `S5_MON.S5P` | **Always-On 120Hz LCD+EVF LiveView (halves shutter cadence from 16.7ms to 8.3ms without a flash!)**, TTL pre-flash delay reduction with automatic HSS safety bypass, M/TTL fast burst; hardware Waveform & Vectorscope, **true hardware LCD False Color**, Peaking/Dual-Zebra, Cinema frame guides & timer, 10-point battery % & 3-sensor temps, Synchro Scan, Focus Map, and **Persistent Shutoff Sensor Protection** |
+| **Storage, System & Link** | `S5_SYS.S5P` | **Up to 3.77× faster playback switching**, SD power budget upgrade (400/600/800 mA) & faster Slot-1 card init, **Safe Format** (keeps plugins & LUTs safe when formatting photos in-camera), 27-language menu unlock, anti-flicker custom menu wallpaper, 28 custom sounds + one-tap AF beep mute, wired USB-C LUMIX Flow monitor mode, external GPS coordinate tagging |
+| **Plugins & Base Info** | Built into Core | Inspect installed base firmware version & variant, **read-only official Camera Info (mechanical shutter count & Samsung/Micron DRAM vendor)**, enable/disable each of the 8 plugins individually, view live status & hit counts, save/reload SD settings, one-tap Factory Reset |
 
 ---
 
 ## Quick Start (3 Minutes for Photographers)
 
-### Option A: Using LumiDeck Desktop App (Recommended)
+### Option A: Using LumiPrism Desktop App (Recommended)
 
-1. Download **LumiDeck (macOS / Windows)** from the [Releases page](https://github.com/System114514/lumix-s5-all-in-one/releases) and launch it (Windows builds work out of the box with built-in driver checks—no Python or developer setup required).
-2. Insert a formatted SD card into your computer and follow the guided steps in LumiDeck:
+1. Download **LumiPrism (macOS / Windows)** from the [Releases page](https://github.com/System114514/lumix-s5-all-in-one/releases) and launch it (Windows builds work out of the box with built-in driver checks—no Python or developer setup required).
+2. Insert a formatted SD card into your computer and follow the guided steps in LumiPrism:
    - **Step 1 (Detect)**: Automatically checks whether your camera is on stock firmware, an older `v1.0.x` base, or `v1.1.0`;
    - **Step 2 (Configure)**: Pick your plugins (all switches start OFF by default for safe step-by-step testing) and optionally add `.cube` LUTs, menu wallpapers, or custom sounds;
    - **Step 3 (Deploy)**: Write to SD card with one click and wait for safe auto-eject.
@@ -82,7 +82,7 @@ python3 -m venv .venv
 .venv/bin/python tools/test_boot_integrity.py -v
 docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine python3 tests/test_v110_full_qemu.py
 
-# Build & test LumiDeck desktop app
+# Build & test LumiPrism desktop app
 cd desktop-app && npm install && npm run typecheck && npm test && npm run build
 ```
 

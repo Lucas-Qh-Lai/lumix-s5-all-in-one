@@ -19,7 +19,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
-import { LumiDeckLogo } from "./components/LumiDeckLogo";
+import { LumiPrismLogo } from "./components/LumiDeckLogo";
 import {
   APP_AUTHOR,
   APP_CN_NAME,
@@ -324,7 +324,7 @@ export const App: React.FC = () => {
       {/* Fixed 38px non-overlapping Topbar */}
       <header className={`app-topbar ${platform === "win32" ? "is-win" : ""}`}>
         <div className="topbar-title">
-          <LumiDeckLogo size={18} />
+          <LumiPrismLogo size={18} />
           <span>
             {APP_NAME} {APP_CN_NAME} v{APP_VERSION} · Lumix DC-S5 All-in-One
           </span>
@@ -343,7 +343,7 @@ export const App: React.FC = () => {
         {/* Sidebar */}
         <aside className="sidebar">
           <div className="brand-box">
-            <LumiDeckLogo size={40} />
+            <LumiPrismLogo size={40} />
             <div>
               <div className="brand-name">
                 {APP_NAME} · {APP_CN_NAME}
@@ -827,8 +827,8 @@ export const App: React.FC = () => {
                   <h1 className="page-title">{isZh ? "安全救砖工具箱与上游开源致谢" : "Rescue Kit & Upstream Credits"}</h1>
                   <p className="page-desc">
                     {isZh
-                      ? `LumiDeck 光匣 v${APP_VERSION} · 作者 @${APP_AUTHOR} · 诚挚致谢每一位为初代 Lumix DC-S5 生态贡献心血的开源作者`
-                      : `LumiDeck v${APP_VERSION} by @${APP_AUTHOR} · Sincere gratitude to every open-source contributor`}
+                      ? `LumiPrism 光棱 v${APP_VERSION} · 作者 @${APP_AUTHOR} · 诚挚致谢每一位为初代 Lumix DC-S5 生态贡献心血的开源作者`
+                      : `LumiPrism v${APP_VERSION} by @${APP_AUTHOR} · Sincere gratitude to every open-source contributor`}
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>

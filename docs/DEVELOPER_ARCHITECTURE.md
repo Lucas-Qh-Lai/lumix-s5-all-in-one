@@ -129,7 +129,7 @@ docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine python3 tools/capture_em
 # 6. 汇总验证报告
 .venv/bin/python tools/gen_verification_summary.py
 
-# 7. LumiDeck 桌面端类型检查、单测与生产构建
+# 7. LumiPrism 桌面端类型检查、单测与生产构建
 cd desktop-app && npm run typecheck && npm test && npm run build
 ```
 

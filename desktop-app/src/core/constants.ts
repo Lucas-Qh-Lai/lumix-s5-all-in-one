@@ -1,5 +1,5 @@
-export const APP_NAME = "LumiDeck";
-export const APP_CN_NAME = "光匣";
+export const APP_NAME = "LumiPrism";
+export const APP_CN_NAME = "光棱";
 export const APP_VERSION = "1.1.0";
 export const APP_AUTHOR = "Lucas-Qh-Lai";
 export const REPO_URL = "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one";

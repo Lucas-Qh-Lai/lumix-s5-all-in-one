@@ -3,7 +3,7 @@
  *
  * v1.1.0 Default ALL-OFF Policy:
  *  - Every feature toggle defaults to 0 (OFF) so users can enable and test features
- *    one-by-one on real hardware, then export S5_CC.CFG / JSON back to LumiDeck.
+ *    one-by-one on real hardware, then export S5_CC.CFG / JSON back to LumiPrism.
  *  - live_photo_mode is NEVER stored in CcDiskCfg (non-persistent by design).
  */
 
@@ -80,6 +80,8 @@ export interface CcDiskCfgV6 {
   gpsInjectEn: number;        // +0x49
   styleLutMap: number[];      // +0x4A..+0x51 (8 bytes)
   sdFname: string;            // +0x52..+0x71 (32 bytes NUL-padded ASCII)
+  videoMenuPreset: number;    // +0x72: 0=stock, 1=smart sort, 2=cinema curated, 3=compact
+  peakingZebraMode: number;   // +0x73: 0=stock, 1=fine peaking, 2=dual zebra, 3=both
 }
 
 export type CcDiskCfgV5 = CcDiskCfgV6;
@@ -154,6 +156,8 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
     gpsInjectEn: 0,
     styleLutMap: [0, 0, 0, 0, 0, 0, 0, 0],
     sdFname: "",
+    videoMenuPreset: 0,
+    peakingZebraMode: 0,
   };
 }
 
@@ -249,6 +253,8 @@ export function encodeCcDiskCfgV6(cfg: CcDiskCfgV6): Uint8Array {
   for (let i = 0; i < fname.length; i++) {
     buf[0x52 + i] = fname.charCodeAt(i) & 0x7f;
   }
+  buf[0x72] = (cfg.videoMenuPreset ?? 0) & 0xff;
+  buf[0x73] = (cfg.peakingZebraMode ?? 0) & 0xff;
 
   const csum = ccCfgChecksumWords(buf, 31);
   view.setUint32(0x7c, csum, true);
@@ -355,13 +361,15 @@ export function decodeCcDiskCfgV6(buf: Uint8Array): CcDiskCfgV6 {
     gpsInjectEn: buf[0x49],
     styleLutMap,
     sdFname,
+    videoMenuPreset: buf[0x72],
+    peakingZebraMode: buf[0x73],
   };
 }
 
 export const decodeCcDiskCfgV5 = decodeCcDiskCfgV6;
 
 export interface ExportedProfileJson {
-  schema: "lumideck-config-v6";
+  schema: "lumiprism-config-v6" | "lumideck-config-v6";
   appVersion: string;
   exportedAt: string;
   note: string;
@@ -373,10 +381,10 @@ export function serializeProfileJson(cfg: CcDiskCfgV6, appVersion = "1.1.0"): st
   const bytes = encodeCcDiskCfgV6(cfg);
   const rawHex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const obj: ExportedProfileJson = {
-    schema: "lumideck-config-v6",
+    schema: "lumiprism-config-v6",
     appVersion,
     exportedAt: new Date().toISOString(),
-    note: "Exported from LumiDeck v1.1.0 (live_photo_mode is intentionally non-persistent).",
+    note: "Exported from LumiPrism v1.1.0 (live_photo_mode is intentionally non-persistent).",
     config: cfg,
     rawHex,
   };
@@ -395,5 +403,5 @@ export function parseProfileJson(text: string): CcDiskCfgV6 {
   if (parsed.config && typeof parsed.config === "object") {
     return { ...createDefaultCcConfigV6(), ...parsed.config };
   }
-  throw new Error("无法识别的配置文件格式（请导入 LumiDeck v1.1.0 导出的 .json 或相机 S5_CC.CFG）");
+  throw new Error("无法识别的配置文件格式（请导入 LumiPrism v1.1.0 导出的 .json 或相机 S5_CC.CFG）");
 }

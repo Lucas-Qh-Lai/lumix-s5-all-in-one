@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="public/logo.svg" width="84" height="84" alt="LumiDeck 光匣 Logo" />
+  <img src="public/logo.svg" width="84" height="84" alt="LumiPrism 光棱 Logo" />
 </p>
 
-<h1 align="center">LumiDeck（「光匣」）<code>v1.1.0</code></h1>
+<h1 align="center">LumiPrism（「光棱」）<code>v1.1.0</code></h1>
 
 <p align="center">
   <b>简体中文</b> | <a href="README.en.md">English</a>
@@ -25,14 +25,17 @@
 4. **素材管理与安全救砖**：支持批量导入管理 `.cube` LUT、自定义壁纸与音效，并提供离线安全恢复指引与只读健康体检。
 5. **内建完整开源社区致谢页**：在应用内「关于与致谢」标签页完整署名致谢所有上游项目与贡献者。
 
-## 开发者本地运行与验证
+## 开发者本地运行与双平台打包
 
 ```bash
-cd desktop-app
 npm install
 npm run typecheck
 npm test
 npm run build
+# macOS Apple Silicon (仅 arm64) DMG:
+npm run dist:mac
+# Windows x64 安装包 (.exe):
+npm run dist:win
 ```
 
-> 更多底层架构与完整上游致谢清单请查看仓库根目录 [README.md](../README.md) 与 [docs/DEVELOPER_ARCHITECTURE.md](../docs/DEVELOPER_ARCHITECTURE.md)。
+> 双仓库配套协议与发版规范详见 [RELEASE_CONTRACT.md](RELEASE_CONTRACT.md)；底层固件架构与完整社区致谢清单请查看主仓库 `lumix-s5-all-in-one`。

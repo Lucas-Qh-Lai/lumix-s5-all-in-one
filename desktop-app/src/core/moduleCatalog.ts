@@ -46,6 +46,16 @@ export interface ModuleItem {
 export const MODULE_CATALOG: ModuleItem[] = [
   /* 0. Video & Audio (S5_VID.S5P) */
   {
+    id: "video_menu_preset",
+    pluginId: 0,
+    category: "video",
+    nameZh: "原生视频菜单智能分类与精简排序",
+    nameEn: "Native Video Menu Smart Sort & Curated Views",
+    summaryZh: "自动将相机原生视频格式列表按 6K→5.9K→3K→C4K→4K→FHD 分组排序，支持电影精选/日常精简视图，选格式更直观快捷。",
+    summaryEn: "Auto-sorts the native REC QUALITY menu (6K→5.9K→3K→C4K→4K→FHD) with Cinema/Compact curated views.",
+    defaultEnabled: false,
+  },
+  {
     id: "video_unlock",
     pluginId: 0,
     category: "video",
@@ -369,6 +379,26 @@ export const MODULE_CATALOG: ModuleItem[] = [
     summaryEn: "Direct USB-C wired phone monitor (LUMIX Flow) without capture card plus GPS coordinate tagging.",
     defaultEnabled: false,
   },
+  {
+    id: "arri_logc3",
+    pluginId: 3,
+    category: "color",
+    nameZh: "ARRI LogC3 / AWG3 与 K1S1 电影色彩",
+    nameEn: "ARRI LogC3 / AWG3 & K1S1 Monitoring LUT",
+    summaryZh: "内置精确数学 V-Log/V-Gamut → ARRI LogC3 (EI 800)/AWG3（槽位 14）与 ARRI K1S1 Rec.709 监看 LUT（槽位 15），拍 10-bit V-Log 可享纯正 ARRI 监看。",
+    summaryEn: "Exact mathematical V-Log → ARRI LogC3 (EI 800)/AWG3 (slot 14) & ARRI K1S1 Rec.709 monitoring LUT (slot 15).",
+    defaultEnabled: false,
+  },
+  {
+    id: "always_on_120hz",
+    pluginId: 5,
+    category: "flash",
+    nameZh: "全时常驻 120Hz LCD+EVF（快门时滞减半）",
+    nameEn: "Always-On 120Hz LCD+EVF (Half Shutter Lag)",
+    summaryZh: "无需插闪光灯即可全局解锁 LCD+EVF 120fps 高刷取景，将快门触发周期从 16.7ms 降至 8.3ms（略增功耗）。",
+    summaryEn: "Unlocks 120fps LiveView on both LCD and EVF without a flash mounted, cutting shutter cadence from 16.7ms to 8.3ms.",
+    defaultEnabled: false,
+  },
 ];
 
 export type ModuleSelection = Record<string, boolean>;
@@ -391,6 +421,7 @@ export function applySelectionToConfigV6(
   cfg.pluginEnableMask = pluginMask & 0xff;
 
   cfg.videoUnlock = sel.video_unlock ? 1 : 0;
+  cfg.videoMenuPreset = sel.video_menu_preset ? 1 : 0;
   cfg.video3kOg = sel.video_3k_og ? 1 : 0;
   cfg.videoTrue24p = sel.video_true24p ? 1 : 0;
   cfg.videoS3548p = sel.video_s35_48p ? 1 : 0;
@@ -421,12 +452,15 @@ export function applySelectionToConfigV6(
   cfg.lutDitherOn = sel.lut_system ? 1 : 0;
   cfg.lutAllStyles = sel.lut_system ? 1 : 0;
   cfg.colorEngineMode = sel.spektrafilm ? 1 : 0;
+  if (sel.arri_logc3) {
+    cfg.lutSlot = 15; // ARRI K1S1 Rec.709 monitoring LUT (slot 14 = LogC3/AWG3)
+  }
 
   cfg.fmtfacHspHeic = sel.fmtfac ? 1 : 0;
   cfg.fmtfacRw2S5m2 = sel.fmtfac ? 1 : 0;
 
   cfg.ttlMode = sel.ttl_flash ? 1 : 0;
-  cfg.flash120Mode = sel.ttl_flash ? 1 : 0;
+  cfg.flash120Mode = sel.always_on_120hz ? 2 : (sel.ttl_flash ? 1 : 0);
   cfg.mburstMode = sel.ttl_flash ? 2 : 0;
 
   cfg.wfmMode = sel.pro_monitor ? 1 : 0;
@@ -454,6 +488,7 @@ export function applySelectionToConfigV6(
 /** Reverse-map a real camera S5_CC.CFG v6 back into UI module toggles! */
 export function configV6ToSelection(cfg: CcDiskCfgV6): ModuleSelection {
   return {
+    video_menu_preset: cfg.videoMenuPreset > 0,
     video_unlock: cfg.videoUnlock > 0,
     video_3k_og: cfg.video3kOg > 0,
     video_true24p: cfg.videoTrue24p > 0,
@@ -477,8 +512,10 @@ export function configV6ToSelection(cfg: CcDiskCfgV6): ModuleSelection {
     beauty: cfg.beautyMode > 0,
     lut_system: cfg.lutHotkey > 0 || cfg.playbackLutFix > 0 || cfg.lutDitherOn > 0 || cfg.lutSlot > 0,
     spektrafilm: cfg.colorEngineMode > 0,
+    arri_logc3: cfg.lutSlot === 14 || cfg.lutSlot === 15,
     fmtfac: cfg.fmtfacHspHeic > 0 || cfg.fmtfacRw2S5m2 > 0,
-    ttl_flash: cfg.ttlMode > 0 || cfg.flash120Mode > 0 || cfg.mburstMode > 0,
+    ttl_flash: cfg.ttlMode > 0 || cfg.flash120Mode === 1 || cfg.mburstMode > 0,
+    always_on_120hz: cfg.flash120Mode >= 2,
     pro_monitor: cfg.wfmMode > 0 || cfg.cinhudMode > 0 || cfg.hwmonMode > 0,
     cinema_assist: cfg.synchroScanEn > 0 || cfg.gyroflowEn > 0 || cfg.falseColorEn > 0 || cfg.dofhudMode > 0,
     shutoff: cfg.shutoffMode > 0,

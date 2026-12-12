@@ -1,10 +1,10 @@
 {
-  "name": "lumideck",
+  "name": "lumiprism",
   "version": "1.1.0",
-  "description": "LumiDeck (光匣) — Native macOS & Windows desktop app for Panasonic Lumix DC-S5 (MC801 V2.90) All-in-One Open Firmware",
+  "description": "LumiPrism (光棱) — Native macOS & Windows desktop app for Panasonic Lumix DC-S5 (MC801 V2.90) All-in-One Open Firmware",
   "main": "dist-electron/electron/main.js",
   "author": "Lucas-Qh-Lai (https://github.com/Lucas-Qh-Lai)",
-  "homepage": "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one",
+  "homepage": "https://github.com/Lucas-Qh-Lai/lumiprism",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json",
     "test": "npx tsx --test tests/*.test.ts",
     "pack": "npm run build && electron-builder --dir",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:mac": "npm run build && electron-builder --mac dmg --arm64 --publish never",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

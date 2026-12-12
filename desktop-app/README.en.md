@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="public/logo.svg" width="84" height="84" alt="LumiDeck Logo" />
+  <img src="public/logo.svg" width="84" height="84" alt="LumiPrism Logo" />
 </p>
 
-<h1 align="center">LumiDeck <code>v1.1.0</code></h1>
+<h1 align="center">LumiPrism <code>v1.1.0</code></h1>
 
 <p align="center">
   <a href="README.md">简体中文</a> | <b>English</b>
@@ -25,14 +25,17 @@
 4. **Media & Rescue Kit**: Manage `.cube` LUTs, custom wallpapers, and sounds alongside read-only health checks and offline recovery guidance.
 5. **Complete Community Credits**: Dedicated in-app About & Credits view acknowledging every upstream open-source project and contributor.
 
-## Local Development & Verification
+## Local Development & Packaging
 
 ```bash
-cd desktop-app
 npm install
 npm run typecheck
 npm test
 npm run build
+# macOS Apple Silicon (arm64 only) DMG:
+npm run dist:mac
+# Windows x64 NSIS Setup EXE:
+npm run dist:win
 ```
 
-See the root [README.en.md](../README.en.md) and [docs/DEVELOPER_ARCHITECTURE.md](../docs/DEVELOPER_ARCHITECTURE.md) for full details and upstream acknowledgments.
+See [RELEASE_CONTRACT.md](RELEASE_CONTRACT.md) for the companion-repository pairing contract with `lumix-s5-all-in-one`.

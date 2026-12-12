@@ -45,7 +45,7 @@ export async function checkLatestRelease(
 ): Promise<ReleaseCheckResult> {
   try {
     const resp = await fetch(RELEASES_API_URL, {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": `LumiDeck/${currentVersion}` },
+      headers: { Accept: "application/vnd.github+json", "User-Agent": `LumiPrism/${currentVersion}` },
     });
     if (!resp.ok) {
       return {

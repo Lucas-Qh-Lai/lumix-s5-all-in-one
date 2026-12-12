@@ -237,7 +237,7 @@ function createWindow(): void {
     height: 820,
     minWidth: 1000,
     minHeight: 700,
-    title: "LumiDeck 光匣 v1.1.0",
+    title: "LumiPrism 光棱 v1.1.0",
     icon: getWindowIconPath(),
     backgroundColor: isEffectiveDark() ? "#0a0c12" : "#f3f5f8",
     titleBarStyle: isMac ? "hiddenInset" : "hidden",
@@ -324,14 +324,14 @@ app.whenReady().then(() => {
   ipcMain.handle("s5:read-sd-cfg", (_ev, sdRoot: string) => readConfigFromSd(sdRoot));
 
   ipcMain.handle("s5:export-cfg", async (_ev, cfg: CcDiskCfgV6, format: "json" | "cfg") => {
-    const defaultName = format === "cfg" ? "S5_CC.CFG" : "lumideck_v1.1.0_profile.json";
+    const defaultName = format === "cfg" ? "S5_CC.CFG" : "lumiprism_v1.1.0_profile.json";
     const res = await dialog.showSaveDialog(mainWindow!, {
-      title: format === "cfg" ? "导出相机二进制配置文件 (S5_CC.CFG)" : "导出 LumiDeck 配置文件 (.json)",
+      title: format === "cfg" ? "导出相机二进制配置文件 (S5_CC.CFG)" : "导出 LumiPrism 配置文件 (.json)",
       defaultPath: defaultName,
       filters:
         format === "cfg"
           ? [{ name: "S5 Binary Config", extensions: ["CFG", "cfg"] }]
-          : [{ name: "LumiDeck JSON Profile", extensions: ["json"] }],
+          : [{ name: "LumiPrism JSON Profile", extensions: ["json"] }],
     });
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };
     if (format === "cfg") {
