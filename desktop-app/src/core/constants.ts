@@ -1,172 +1,195 @@
-export const OFFICIAL_S5_V29_SHA256 =
-  "b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1";
-export const OFFICIAL_S5_V29_SIZE = 90_238_464;
+export const APP_NAME = "LumiDeck";
+export const APP_CN_NAME = "光匣";
+export const APP_VERSION = "1.1.0";
+export const APP_AUTHOR = "Lucas-Qh-Lai";
+export const REPO_URL = "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one";
+export const RELEASES_API_URL =
+  "https://api.github.com/repos/Lucas-Qh-Lai/lumix-s5-all-in-one/releases/latest";
+export const RELEASES_PAGE_URL =
+  "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases";
+export const ZADIG_URL = "https://zadig.akeo.ie/";
+export const PANASONIC_V29_URL =
+  "https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/index4.html";
 
-export const APP_VERSION = "1.0.1";
-export const AUTHOR_GITHUB_NAME = "Lucas-Qh-Lai";
-export const AUTHOR_GITHUB_URL = "https://github.com/Lucas-Qh-Lai";
-export const PROJECT_REPO_SLUG = "Lucas-Qh-Lai/lumix-s5-all-in-one";
-export const PROJECT_REPO_URL = "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one";
-export const PROJECT_RELEASES_URL = "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases";
-
-export const OFFICIAL_S5_V29_DOWNLOAD_URL =
-  "https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5_dl.html";
-export const OFFICIAL_S5_V29_INFO_URL =
-  "https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/ff/dl/s5.html";
-export const PROJECT_README_URL = PROJECT_REPO_URL;
+export const OFFICIAL_V29_SHA256 =
+  "8e569c0d680338275ef4cc72297bb0b2253683f8f7eb55dc3c2a1b4cc3c92820";
+export const OFFICIAL_V29_BYTES = 90_238_464;
+export const OFFICIAL_S5_V29_SHA256 = OFFICIAL_V29_SHA256;
+export const OFFICIAL_S5_V29_SIZE = OFFICIAL_V29_BYTES;
+export const EXPECTED_MOD_ABI = 4;
 
 export interface UpstreamCredit {
-  readonly name: string;
-  readonly author: string;
-  readonly url: string;
-  readonly roleZh: string;
-  readonly roleEn: string;
+  category: "core" | "research" | "companion";
+  project: string;
+  author: string;
+  url: string;
+  contributionZh: string;
+  contributionEn: string;
 }
 
-export const UPSTREAM_CREDITS: readonly UpstreamCredit[] = [
+export const UPSTREAM_CREDITS: UpstreamCredit[] = [
+  /* 核心固件 / 插件 / 工具底座生态 */
   {
-    name: "LumiMod/Luminol",
-    author: "LumiMod",
+    category: "core",
+    project: "LumiMod/Luminol",
+    author: "LumiMod 社区 · LIU-Y-K · Ma8967 · yuntingshanxia · cnpg666 · zwx3143384922 · liull2023 · choedak94 · xibaibaibai 等",
     url: "https://github.com/LumiMod/Luminol",
-    roleZh: "核心开源框架与 6K Open Gate / Cinema Mode / 音频 / LUT 等基础设施研究",
-    roleEn: "Core firmware mod framework, 6K Open Gate, Cinema Mode, audio & LUT architecture",
+    contributionZh: "核心插件架构、视频 v_patch、回放 3.77× 提速 (PR #103)、电子快门连拍 (PR #111)、混合变焦 hzoom (PR #85)、景深焦点图 dofhud (PR #125)、4×4 抖动/双 LUT 预烘焙、81 波长 SpektraFilm、关机合幕、27 国语言、硬件波形图、48kHz 音效与有线手机监视器等主线生态",
+    contributionEn: "Core modular plugin architecture, video v_patch, 3.77x playback speedup (PR #103), e-shutter burst (PR #111), hzoom (PR #85), dofhud (PR #125), 4x4 dithering, dual-LUT pre-bake, SpektraFilm, shutoff, 27-language, WFM, 48kHz SFX & wired monitor",
   },
   {
-    name: "LumiMod/Lumix_Tool",
-    author: "LumiMod",
-    url: "https://github.com/LumiMod/Lumix_Tool",
-    roleZh: "USB 服务模式工具、s5-emulator 仿真环境与清晰直观的相机按键引导参考",
-    roleEn: "USB service mode tooling, s5-emulator, and camera button guide inspiration",
+    category: "core",
+    project: "LumiMod/LumixTool",
+    author: "LumiMod (原 Lumix_Tool / s5-emulator)",
+    url: "https://github.com/LumiMod/LumixTool",
+    contributionZh: "QEMU ARMv7-A 仿真环境、USB 服务模式交互协议与 LUT 同步参考",
+    contributionEn: "QEMU ARMv7-A emulator harness, USB Service Mode protocol & LUT sync reference",
   },
   {
-    name: "CeciliaSong/Luminol-S5D",
-    author: "CeciliaSong",
-    url: "https://github.com/CeciliaSong/Luminol-S5D",
-    roleZh: "S5D / S5 机内控制中心及相册回放/系统增强研究参考",
-    roleEn: "In-camera Control Center, playback optimization & system enhancements reference",
-  },
-  {
-    name: "shejicat/Luminol-FormatFactory",
-    author: "shejicat",
-    url: "https://github.com/shejicat/Luminol-FormatFactory",
-    roleZh: "格调自由替换（FormatFactory）与录制规格扩展设计思路",
-    roleEn: "FormatFactory profile binding & recording format expansion design",
-  },
-  {
-    name: "zhy-666-6/luminol-lut-binding",
-    author: "zhy-666-6",
-    url: "https://github.com/zhy-666-6/luminol-lut-binding",
-    roleZh: "100 槽 SD 卡实时 LUT 绑定与照片格调映射参考",
-    roleEn: "100-slot SD real-time LUT binding & photo-style mapping reference",
-  },
-  {
-    name: "huaimin233/DC-S5-Flash-Delay-Fix",
-    author: "huaimin233",
-    url: "https://github.com/huaimin233/DC-S5-Flash-Delay-Fix",
-    roleZh: "TTL 闪光延迟修复与机顶/机械连拍优化研究",
-    roleEn: "TTL flash delay fix & mechanical burst optimization research",
-  },
-  {
-    name: "rileydeacon/s5-unlocker",
+    category: "core",
+    project: "rileydeacon/s5-unlocker",
     author: "rileydeacon",
     url: "https://github.com/rileydeacon/s5-unlocker",
-    roleZh: "Open Gate 录制模式、手持高像素与传感器码率对照调研",
-    roleEn: "Open Gate, handheld high-res & sensor/bitrate exploration",
+    contributionZh: "3K 片门高帧率、Super35 48p、1.65×/1.25× 变形反挤压、全套 True 24p、全局 3D 降噪关闭、Synchro Scan、Gyroflow 500Hz 与 LCD 伪色监看机制参考",
+    contributionEn: "3K Open Gate high-fps, Super35 48p, 1.65x/1.25x anamorphic desqueeze, full True 24p, 3D NR off, Synchro Scan, Gyroflow 500Hz & False Color reference",
   },
   {
-    name: "williamwu1234/S5-reverse-engineering-core",
+    category: "core",
+    project: "GialliDev/s5-unlocker",
+    author: "GialliDev",
+    url: "https://github.com/GialliDev/s5-unlocker",
+    contributionZh: "MOV 24-bit 48 kHz 无损音频补丁参考",
+    contributionEn: "MOV 24-bit 48 kHz LPCM lossless audio patch reference",
+  },
+  {
+    category: "core",
+    project: "CeciliaSong/Luminol-S5D",
+    author: "CeciliaSong",
+    url: "https://github.com/CeciliaSong/Luminol-S5D",
+    contributionZh: "精密锂电曲线与三路温度监控、安全格式化保护、高画质 Live ND 与控制中心优化参考",
+    contributionEn: "Precision Li-ion battery curve & 3-sensor temps, Safe Format, high-quality Live ND & Control Center reference",
+  },
+  {
+    category: "core",
+    project: "shejicat/Luminol & Luminol-FormatFactory",
+    author: "shejicat",
+    url: "https://github.com/shejicat/Luminol-FormatFactory",
+    contributionZh: "机内格式工坊（HLG→HEIC、RW2→S5M2、实况照片容器封装）与 MP4 Lite 省卡低码率模式参考",
+    contributionEn: "In-camera Format Factory (HLG->HEIC, RW2->S5M2, Live Photo container) & MP4 Lite card-saving bitrate reference",
+  },
+  {
+    category: "core",
+    project: "lifewxy/Luminol",
+    author: "lifewxy",
+    url: "https://github.com/lifewxy/Luminol",
+    contributionZh: "视频 AF-C 抗抽搐与对焦阻尼微调研究 (af_tune)",
+    contributionEn: "Video AF-C anti-pulse & wobble damping tuning research (af_tune)",
+  },
+  {
+    category: "core",
+    project: "DC-S5-Flash-Delay-Fix & S5-Custom-Menu-Background",
+    author: "huaimin233",
+    url: "https://github.com/huaimin233/DC-S5-Flash-Delay-Fix",
+    contributionZh: "TTL 自适应 v4.5 降延迟、MBURST 连拍、FLASH120 120Hz 高刷取景与 MBG3 自定义菜单壁纸",
+    contributionEn: "TTL Adaptive v4.5 lag reduction, MBURST continuous flash, FLASH120 120Hz EVF & MBG3 custom wallpaper",
+  },
+  {
+    category: "core",
+    project: "zhy-666-6/luminol-lut-binding",
+    author: "zhy-666-6",
+    url: "https://github.com/zhy-666-6/luminol-lut-binding",
+    contributionZh: "100 槽 SD 卡实时 LUT 与照片格调自动绑定映射参考",
+    contributionEn: "100-slot SD real-time LUT per-PhotoStyle binding reference",
+  },
+
+  /* 底层逆向、仿真研究与安全规范 */
+  {
+    category: "research",
+    project: "mide233/lumix_s5_research",
+    author: "mide233",
+    url: "https://github.com/mide233/lumix_s5_research",
+    contributionZh: "DC-S5 底层全栈工程手册、硬件安全红线实证（含长期 USB-C 供电硬件风险警示）与 QEMU 外设研究",
+    contributionEn: "DC-S5 full-stack hardware handbook, safety redlines (incl. USB-C power warning) & QEMU peripheral research",
+  },
+  {
+    category: "research",
+    project: "S5-reverse-engineering-core & S5-reverse-engineering",
     author: "williamwu1234",
     url: "https://github.com/williamwu1234/S5-reverse-engineering-core",
-    roleZh: "DC-S5 固件逆向文档、内存地址地图与分析工具链",
-    roleEn: "DC-S5 firmware reverse engineering documentation, memory map & tooling",
+    contributionZh: "初代 S5 核心逆向分析与固件内存布局研究",
+    contributionEn: "DC-S5 core reverse engineering & firmware memory layout research",
   },
   {
-    name: "yis2014/Lumix_Tool",
+    category: "research",
+    project: "yis2014/Lumix_S5",
     author: "yis2014",
-    url: "https://github.com/yis2014/Lumix_Tool",
-    roleZh: "Lumix Tool 社区衍生扩展与固件适配经验",
-    roleEn: "Lumix Tool community extensions & firmware adaptation insights",
+    url: "https://github.com/yis2014/Lumix_S5",
+    contributionZh: "RAM 验签绕过机制与主体识别模型流式加载研究",
+    contributionEn: "RAM signature bypass & streaming subject-detection model research",
   },
-] as const;
+  {
+    category: "research",
+    project: "lumix-gen1-fw-key-guide · lumix-fullframe-reverse · s5-qemu-research",
+    author: "qh7574 · ShaoCI-Hz · Siegfried82 · iampaulc · flickering-star · gavenomix",
+    url: "https://github.com/qh7574/lumix-gen1-fw-key-guide",
+    contributionZh: "松下初代全画幅固件加解密原理、USB 服务模式协议与 QEMU 实验室基础研究",
+    contributionEn: "Panasonic Gen-1 firmware encryption, USB Service Mode protocol & QEMU lab research",
+  },
 
-export const COMMUNITY_CONTRIBUTORS = [
-  "Siegfried82",
-  "qh7574",
-  "ybh8341",
-  "a2972693369-cloud",
-  "lhsheung",
-] as const;
+  /* 温度 / LUT 伴生工具与互联生态 */
+  {
+    category: "companion",
+    project: "RokiCinema/ROKI-TEMP",
+    author: "RokiCinema",
+    url: "https://github.com/RokiCinema/ROKI-TEMP",
+    contributionZh: "机身三路温度传感器 OSD 实时监看参考",
+    contributionEn: "Three-channel body/sensor temperature OSD telemetry reference",
+  },
+  {
+    category: "companion",
+    project: "LUMIX-LUT-Manager · SongxiaImage-lut · S5-LUT-Tag-Converter",
+    author: "lhsheung · ybh8341 · xibaibaibai · John Druzbik",
+    url: "https://github.com/lhsheung/LUMIX-LUT-Manager",
+    contributionZh: "LUT 管理器、格调标签转换工具与色彩匹配 LUT 生态参考",
+    contributionEn: "LUT manager, PhotoStyle tag converter & color-matched LUT ecosystem",
+  },
+  {
+    category: "companion",
+    project: "互联监看与定位生态工具集",
+    author: "sapoepsilon · BorisPatloch · bobelmassri-cpu · SYZ-0319 · velkilllmer · a2972693369-cloud · USER-HFC · tobiasbrummer",
+    url: "https://github.com/SYZ-0319/Lumix-S5-Tether",
+    contributionZh: "涵盖 lumix-remote、lumix-monitor、Lumix-S5-Tether、USB-tether-monitor-android、lumix-sync-modded、moment-s5 与 lux-lat-long-log GPS 工具",
+    contributionEn: "Includes lumix-remote, lumix-monitor, Lumix-S5-Tether, USB-tether-monitor-android, lumix-sync-modded, moment-s5 & lux-lat-long-log GPS",
+  },
+];
 
 export const RESCUE_LEVELS = [
   {
-    level: 1,
-    titleZh: "控制中心一键恢复原厂",
-    titleEn: "Control Center Reset-All",
-    detailZh: "进入相机「控制中心 → 6 系统 → 恢复原厂全撤回」，当场清空全部功能恢复出厂状态。",
-    detailEn: "In-camera Control Center -> Page 6 System -> Reset All: restores stock state instantly.",
+    level: "L1",
+    titleZh: "一键恢复原厂（机内控制中心）",
+    titleEn: "One-Click Factory Reset (In-Camera)",
+    stepsZh: "进入「插件底座」页选择「一键恢复全部原厂状态」，立刻原子撤销全部已加载插件，不删照片与 LUT。",
+    stepsEn: "Open Plugins & Base tab -> Factory Reset to atomically roll back all runtime hooks without deleting photos or LUTs.",
   },
   {
-    level: 2,
-    titleZh: "拔卡无痛退回原厂",
-    titleEn: "SD Card Removal Revert",
-    detailZh: "关机取出卡槽 1 存储卡，删除卡根目录的 S5_MOD.BIN；系统两次启动异常也会自动熔断回原厂。",
-    detailEn: "Power off, remove Slot-1 SD card, delete S5_MOD.BIN (or auto-safe-mode after 2 faults).",
+    level: "L2",
+    titleZh: "安全熔断与拔卡恢复",
+    titleEn: "Safe-Mode Auto-Bypass / Remove SD",
+    stepsZh: "若连续 2 次启动异常将自动熔断退回原厂；或直接拔出 SD 卡/重命名 S5_MOD.BIN 即可 100% 恢复纯原厂。",
+    stepsEn: "Two consecutive boot faults trigger Safe Mode automatically; removing the SD card or renaming S5_MOD.BIN restores 100% stock immediately.",
   },
   {
-    level: 3,
-    titleZh: "USB 服务模式无损重刷官方固件",
-    titleEn: "USB Service Safe Downgrade",
-    detailZh: "按第 2 页图示进入 USB 服务模式并完成连接放行，不关机直接进相机菜单刷回官方 V2.90。",
-    detailEn: "Enter USB service mode via Step 2, apply bypass, keep power on, and update to V2.90.",
+    level: "L3",
+    titleZh: "刷回官方 V2.90 完整固件",
+    titleEn: "Reflash Official V2.90 Firmware",
+    stepsZh: "将官方原版 S5___V29.bin 放入卡根目录，通过相机「版本显示 → 固件更新」直接刷回纯原厂固件。",
+    stepsEn: "Copy official S5___V29.bin to SD root and run Firmware Update from Version Display.",
   },
   {
-    level: 4,
-    titleZh: "通道 4 冷插电池终极盲刷（MC801.upd）",
-    titleEn: "Channel-4 Cold-Battery Blind Flash",
-    detailZh: "极端无法开机时使用：按本页步骤准备 MC801.upd 急救卡并按顺序冷插电池自动恢复官方固件。",
-    detailEn: "Last-resort rescue: build MC801.upd recovery card below and cold-insert battery.",
+    level: "L4",
+    titleZh: "通道 4 底层硬件救砖 (MC801.upd)",
+    titleEn: "Channel-4 Hardware Rescue (MC801.upd)",
+    stepsZh: "本软件内置一键制作 MC801.upd 救砖卡；按住「回放 + AF/AE Lock」拨动开机强制重写全机固件（完整保留所有出厂引导区）。",
+    stepsEn: "Use the built-in Rescue Kit to create MC801.upd on SD root, then hold PLAY + AF/AE Lock while powering on.",
   },
-] as const;
-
-export const TECH_EXCLUSIONS = [
-  {
-    nameZh: "松下 S9 同款 3K 120fps / 6K XPAN 48p",
-    nameEn: "Lumix S9 3K 120fps / 6K XPAN 48p",
-    reasonTypeZh: "硬件不支持",
-    reasonTypeEn: "Hardware Limit",
-    detailZh:
-      "S9 搭载新一代 64 位 L² Venus 引擎与高带宽 ISP/编码管线；初代 S5 为 32 位 Cortex-A7，编码上限被 91 MiB 内存池硬件封顶，无法实现 3K 120fps。",
-    detailEn:
-      "S9 uses a newer 64-bit L2 Venus Engine; original S5 has a 32-bit Cortex-A7 and 91 MiB HEVC pool hardware ceiling.",
-  },
-  {
-    nameZh: "社区 3K Open Gate 48/50/60p (s5-unlocker v2.3)",
-    nameEn: "Community 3K Open Gate 48/50/60p",
-    reasonTypeZh: "深度改写启动分区 · 暂未纳入",
-    reasonTypeEn: "Deep Boot Patch · Omitted",
-    detailZh:
-      "需对 07_postboot3 与传感模式表做 15 处以上深度内联跳转；为保证本版零 Boot 越界篡改与全量 QEMU 验证通过，暂不在固件内置，详见仓库 README。",
-    detailEn:
-      "Requires 15+ inline hooks into 07_postboot3 and sensor tables; omitted to uphold Safe-Updater & QEMU guarantees.",
-  },
-  {
-    nameZh: "5.4K Open Gate / 16 帧手持高像素 (0x502) / SD SDR104 超频",
-    nameEn: "5.4K Open Gate / 0x502 Hi-Res / SDR104 200MHz",
-    reasonTypeZh: "存在死机或写坏危险",
-    reasonTypeEn: "Hang / Corruption Risk",
-    detailZh:
-      "社区实机已证实 5.4K 录影必黑屏挂死、0x502 合成必卡死在 13%、SDR104 缺乏 CMD19 相位校准存在写坏风险，本版永久封禁。",
-    detailEn:
-      "5.4K hangs on record, 0x502 freezes at 13%, and SDR104 lacks CMD19 phase tuning on original S5 — permanently blocked.",
-  },
-  {
-    nameZh: "完整 81 波长 SpektraFilm 胶片光谱 / 无线 DEVKIT_NET / 2x 放大重解码",
-    nameEn: "NEON SpektraFilm / DEVKIT_NET Wi-Fi / 2x Zoom Re-Decode",
-    reasonTypeZh: "架构冲突 / 变砖风险 / 上游缺失",
-    reasonTypeEn: "ABI / Risk / Missing Upstream",
-    detailZh:
-      "SpektraFilm 依赖 NEON 浮点违反零浮点安全铁律；DEVKIT_NET 存在已知死机风险；相册 >2x 模糊源自原厂仅读 1920x1280 预览图，尚无成熟插件。",
-    detailEn:
-      "NEON SpektraFilm breaks zero-VFP rule; DEVKIT_NET carries crash risk; >2x zoom blur reads stock MPF preview.",
-  },
-] as const;
+];

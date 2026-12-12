@@ -1,60 +1,29 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { FirmwareVerifyResult } from "../src/core/firmwareVerifier";
-import type { SelectionMap } from "../src/core/moduleCatalog";
-import type { ReleaseCheckResult } from "../src/core/releaseChecker";
-import type { RescueBuildResult } from "../src/core/rescueKit";
-import type {
-  BaseFirmwareId,
-  BundledBaseInfo,
-  DeployResult,
-  EjectResult,
-} from "../src/core/sdDeployer";
-import type { BypassApplyResult, UsbIdentifyResult } from "../src/core/usbBridge";
 
-export interface S5DesktopBridge {
-  pickFile: (filters?: { name: string; extensions: string[] }[]) => Promise<string | null>;
-  pickDir: () => Promise<string | null>;
-  verifyOfficialV29: (filePath: string) => Promise<FirmwareVerifyResult>;
-  listBundledBases: () => Promise<BundledBaseInfo[]>;
-  getUsbGuidance: () => Promise<{
-    platform: string;
-    arch: string;
-    driverReadyHint: string;
-    requiresZadig: boolean;
-  }>;
-  usbIdentify: () => Promise<UsbIdentifyResult>;
-  usbApplyBypass: () => Promise<BypassApplyResult>;
-  writeBaseSd: (args: { sdRootDir: string; baseId: BaseFirmwareId }) => Promise<DeployResult>;
-  deploySd: (args: {
-    sdRootDir: string;
-    selection: SelectionMap;
-    baseVariant: "stock_ecdsa" | "permanent_ecdsa" | "mod_only";
-  }) => Promise<DeployResult>;
-  ejectSd: (sdRootDir: string) => Promise<EjectResult>;
-  prepareRescueSd: (args: {
-    officialV29Path: string;
-    sdRootDir: string;
-  }) => Promise<RescueBuildResult>;
-  setNativeTheme: (mode: "system" | "dark" | "light") => Promise<boolean>;
-  openExternalUrl: (url: string) => Promise<boolean>;
-  checkGithubUpdate: () => Promise<ReleaseCheckResult>;
-}
-
-const bridge: S5DesktopBridge = {
-  pickFile: (filters) => ipcRenderer.invoke("s5:pick-file", filters),
-  pickDir: () => ipcRenderer.invoke("s5:pick-dir"),
-  verifyOfficialV29: (filePath) => ipcRenderer.invoke("s5:verify-v29", filePath),
-  listBundledBases: () => ipcRenderer.invoke("s5:bundled-bases"),
-  getUsbGuidance: () => ipcRenderer.invoke("s5:usb-guidance"),
-  usbIdentify: () => ipcRenderer.invoke("s5:usb-identify"),
-  usbApplyBypass: () => ipcRenderer.invoke("s5:usb-bypass"),
-  writeBaseSd: (args) => ipcRenderer.invoke("s5:write-base-sd", args),
-  deploySd: (args) => ipcRenderer.invoke("s5:deploy-sd", args),
-  ejectSd: (sdRootDir) => ipcRenderer.invoke("s5:eject-sd", sdRootDir),
-  prepareRescueSd: (args) => ipcRenderer.invoke("s5:prepare-rescue", args),
-  setNativeTheme: (mode) => ipcRenderer.invoke("s5:set-theme", mode),
-  openExternalUrl: (url) => ipcRenderer.invoke("s5:open-external", url),
-  checkGithubUpdate: () => ipcRenderer.invoke("s5:check-update"),
-};
-
-contextBridge.exposeInMainWorld("s5Desktop", bridge);
+contextBridge.exposeInMainWorld("s5Desktop", {
+  getPlatformInfo: () => ipcRenderer.invoke("s5:platform-info"),
+  setTheme: (pref: "system" | "dark" | "light") => ipcRenderer.invoke("s5:set-theme", pref),
+  onNativeThemeUpdated: (cb: (theme: "dark" | "light") => void) => {
+    const listener = (_ev: any, theme: "dark" | "light") => cb(theme);
+    ipcRenderer.on("s5:native-theme-updated", listener);
+    return () => ipcRenderer.removeListener("s5:native-theme-updated", listener);
+  },
+  probeWindowsDriver: () => ipcRenderer.invoke("s5:win-driver-status"),
+  listBundledBases: () => ipcRenderer.invoke("s5:list-bundled-bases"),
+  pickDir: (title: string) => ipcRenderer.invoke("s5:pick-dir", title),
+  pickFiles: (opts: { title: string; extensions: string[]; multi?: boolean }) =>
+    ipcRenderer.invoke("s5:pick-files", opts),
+  verifyOfficialV29: (filePath: string) => ipcRenderer.invoke("s5:verify-v29", filePath),
+  probeSdCard: (sdRoot: string) => ipcRenderer.invoke("s5:probe-sd", sdRoot),
+  readSdConfig: (sdRoot: string) => ipcRenderer.invoke("s5:read-sd-cfg", sdRoot),
+  exportConfig: (cfg: any, format: "json" | "cfg") => ipcRenderer.invoke("s5:export-cfg", cfg, format),
+  importConfig: () => ipcRenderer.invoke("s5:import-cfg"),
+  deployToSd: (req: any) => ipcRenderer.invoke("s5:deploy-sd", req),
+  ejectSdCard: (sdRoot: string) => ipcRenderer.invoke("s5:eject-sd", sdRoot),
+  makeRescueSd: (v29Path: string, sdRoot: string) => ipcRenderer.invoke("s5:make-rescue-sd", v29Path, sdRoot),
+  usbInspectFallback: () => ipcRenderer.invoke("s5:usb-inspect"),
+  usbBypassFallback: (targetVer?: number) => ipcRenderer.invoke("s5:usb-bypass", targetVer),
+  usbRestoreFallback: () => ipcRenderer.invoke("s5:usb-restore"),
+  checkLatestRelease: () => ipcRenderer.invoke("s5:check-release"),
+  openExternal: (url: string) => ipcRenderer.invoke("s5:open-external", url),
+});

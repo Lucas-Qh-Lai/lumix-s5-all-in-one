@@ -1,564 +1,500 @@
-import { createDefaultCcConfigV5, type CcConfigV5 } from "./ccConfigV5";
+import { CcDiskCfgV6, createDefaultCcConfigV6 } from "./ccConfigV5.js";
 
-export type FeatureCategory =
+export type ModuleCategory =
   | "video"
+  | "af"
   | "photo"
   | "color"
+  | "live"
   | "flash"
   | "monitor"
-  | "system"
-  | "experimental";
+  | "system";
 
-export type RiskBadge = "stable" | "experimental" | "warning" | "blocked";
-
-export interface FeatureModuleItem {
-  readonly id: string;
-  readonly page: 1 | 2 | 3 | 4 | 5 | 6 | 7;
-  readonly category: FeatureCategory;
-  readonly titleZh: string;
-  readonly titleEn: string;
-  readonly descZh: string;
-  readonly descEn: string;
-  readonly badge: RiskBadge;
-  readonly defaultEnabled: boolean;
-  readonly lockedBlocked?: boolean;
-  readonly estimatedBytes: number;
-  readonly hookSlots: number;
-  readonly conflictsWith?: readonly string[];
-  readonly safetyNoteZh?: string;
-  readonly safetyNoteEn?: string;
+export interface PluginFileSpec {
+  id: number;
+  filename: string;
+  category: ModuleCategory;
+  nameZh: string;
+  nameEn: string;
+  slotAddr: string;
 }
 
-export const CATEGORY_LABELS: Record<
-  FeatureCategory,
-  { zh: string; en: string; page: number }
-> = {
-  video: { zh: "视频画质增强", en: "Video & Cinema", page: 1 },
-  photo: { zh: "计算摄影 & 语种", en: "Computational Photo", page: 2 },
-  color: { zh: "LUT 与胶片格式", en: "Live LUT & Formats", page: 3 },
-  flash: { zh: "TTL 闪光与预览", en: "Flash & Preview", page: 4 },
-  monitor: { zh: "监看 HUD & 硬件", en: "Monitoring & Hardware", page: 5 },
-  system: { zh: "系统定制 & 资源", en: "System & Media Assets", page: 6 },
-  experimental: { zh: "实验性功能（谨慎启用）", en: "Experimental (Use with Caution)", page: 7 },
-};
+export const PLUGIN_FILES: PluginFileSpec[] = [
+  { id: 0, filename: "S5_VID.S5P",   category: "video",   nameZh: "视频音频插件", nameEn: "Video & Audio",         slotAddr: "0x07150000" },
+  { id: 1, filename: "S5_AF.S5P",    category: "af",      nameZh: "对焦增强插件", nameEn: "AF Enhancement",        slotAddr: "0x07168000" },
+  { id: 2, filename: "S5_PHOTO.S5P", category: "photo",   nameZh: "摄影计算插件", nameEn: "Photo & Computational", slotAddr: "0x07178000" },
+  { id: 3, filename: "S5_COLOR.S5P", category: "color",   nameZh: "色彩胶片插件", nameEn: "Color LUT & Film",      slotAddr: "0x0718C000" },
+  { id: 4, filename: "S5_LIVE.S5P",  category: "live",    nameZh: "实况工坊插件", nameEn: "Live Photo & Formats",  slotAddr: "0x071A8000" },
+  { id: 5, filename: "S5_FLASH.S5P", category: "flash",   nameZh: "闪光优化插件", nameEn: "Flash Optimizer",       slotAddr: "0x071BC000" },
+  { id: 6, filename: "S5_MON.S5P",   category: "monitor", nameZh: "监看合幕插件", nameEn: "Pro Monitor & Shutoff", slotAddr: "0x071CC000" },
+  { id: 7, filename: "S5_SYS.S5P",   category: "system",  nameZh: "存储互联插件", nameEn: "Storage & Connectivity",slotAddr: "0x071E0000" },
+];
 
-export const FEATURE_CATALOG: readonly FeatureModuleItem[] = [
-  // Page 1: Video
+export interface ModuleItem {
+  id: string;
+  pluginId: number;
+  category: ModuleCategory;
+  nameZh: string;
+  nameEn: string;
+  summaryZh: string;
+  summaryEn: string;
+  defaultEnabled: boolean; // v1.1.0: ALWAYS false (clean all-off testing baseline!)
+  warningZh?: string;
+  warningEn?: string;
+}
+
+export const MODULE_CATALOG: ModuleItem[] = [
+  /* 0. Video & Audio (S5_VID.S5P) */
   {
-    id: "video_unlock_v2",
-    page: 1,
+    id: "video_unlock",
+    pluginId: 0,
     category: "video",
-    titleZh: "6K Open Gate / True 24p / 全画幅电影格式解锁",
-    titleEn: "6K Open Gate / True 24.00p / Cinema Formats",
-    descZh: "置顶全传感器 6K、5.9K 与真 24p 电影帧率，解除录制时长与外接监看限制",
-    descEn: "Unlocks 6K Open Gate, 5.9K, True 24p, unlimited recording, and uninterrupted HDMI output",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 12800,
-    hookSlots: 6,
+    nameZh: "6K 片门全开 / 5.9K / 解除 30 分钟限制",
+    nameEn: "6K Open Gate / 5.9K / Unlimited REC",
+    summaryZh: "完整保留全部原厂视频档位，同时新增 6K 片门全开、5.9K 全画幅并解除 30 分钟单段录影上限。",
+    summaryEn: "Unlocks 6K Open Gate, 5.9K Full Frame and unlimited recording while keeping all factory modes.",
+    defaultEnabled: false,
   },
   {
-    id: "cinemascope",
-    page: 1,
+    id: "video_3k_og",
+    pluginId: 0,
     category: "video",
-    titleZh: "2.39:1 宽银幕 CinemaScope 画幅",
-    titleEn: "2.39:1 CinemaScope Widescreen",
-    descZh: "直出超宽电影构图比例，无需后期裁切，画面干净无条纹",
-    descEn: "Native anamorphic widescreen presets isolated cleanly from Open Gate slots",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 4200,
-    hookSlots: 2,
+    nameZh: "3K 片门全开高帧率 (48/50/60p)",
+    nameEn: "3K Open Gate High-FPS (48/50/60p)",
+    summaryZh: "低果冻高帧率全传感器录影，并已修正切换回拍照模式时的画幅比例保护。",
+    summaryEn: "Low rolling-shutter high-fps Open Gate with still-photo aspect ratio protection.",
+    defaultEnabled: false,
   },
   {
-    id: "alli_13",
-    page: 1,
+    id: "video_true24p",
+    pluginId: 0,
     category: "video",
-    titleZh: "ALL-I 帧内高码率编码（最高 400Mbps）",
-    titleEn: "ALL-I Intra-Frame (Up to 400Mbps)",
-    descZh: "开放 4K 400M 与 1080p 200M 高规格帧内编码，大幅提升后期剪辑流畅度与细节",
-    descEn: "Unlocks 4K/C4K 400Mbps and 1080p 200Mbps ALL-I intra-frame presets",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 3600,
-    hookSlots: 2,
+    nameZh: "全套 True 24.00p 电影帧率",
+    nameEn: "Full True 24.00p Cinema Suite",
+    summaryZh: "解锁片门全开、C4K、4K UHD 与 4K 4:3 的真 24.00p 电影帧率，菜单正常亮起不灰显。",
+    summaryEn: "Unlocks true 24.00p across Open Gate, C4K, 4K UHD & 4K 4:3 with proper NTSC menu admission.",
+    defaultEnabled: false,
   },
   {
-    id: "sq_10bit",
-    page: 1,
+    id: "video_s35_48p",
+    pluginId: 0,
     category: "video",
-    titleZh: "S&Q 10-bit 升格慢动作",
-    titleEn: "10-bit S&Q Slow Motion",
-    descZh: "在 NTSC 制式下开启 10-bit 1080p 慢动作，并保留 PAL 原厂配置",
-    descEn: "Enables 10-bit S&Q slow-motion in NTSC while preserving PAL defaults",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 2400,
-    hookSlots: 1,
+    nameZh: "Super35 4K 48p",
+    nameEn: "Super35 4K 48p",
+    summaryZh: "APS-C 裁切下 4K 48p 升格录制，兼顾电影感与长焦视角。",
+    summaryEn: "APS-C / Super35 4K 48p recording mode.",
+    defaultEnabled: false,
   },
   {
-    id: "hevc_265m",
-    page: 1,
+    id: "video_alli",
+    pluginId: 0,
     category: "video",
-    titleZh: "5.9K 高码率强化（最高 265Mbps）",
-    titleEn: "5.9K High Bitrate Boost (Up to 265Mbps)",
-    descZh: "提升 5.9K HEVC 码率上限，6K Open Gate 自动锁稳防溢出安全值",
-    descEn: "Boosts 5.9K HEVC ceiling while keeping 6K Open Gate within safe encoder limits",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 2200,
-    hookSlots: 1,
+    nameZh: "ALL-I 13 档帧内高码率",
+    nameEn: "ALL-I 13 Intra-Frame Modes",
+    summaryZh: "解锁 13 档全帧内编码 MOV 规格，后期剪辑更流畅（建议搭配 V60/V90 存储卡）。",
+    summaryEn: "Unlocks 13 ALL-I intra-frame MOV formats (V60/V90 card recommended).",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_sq10bit",
+    pluginId: 0,
+    category: "video",
+    nameZh: "10-bit 4:2:2 慢动作 S&Q",
+    nameEn: "10-bit 4:2:2 S&Q Slow Motion",
+    summaryZh: "将 1080p S&Q 升格慢动作由 8-bit 升级为 10-bit 4:2:2 色深。",
+    summaryEn: "Upgrades 1080p S&Q slow motion from 8-bit to 10-bit 4:2:2.",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_hevc_boost",
+    pluginId: 0,
+    category: "video",
+    nameZh: "HEVC 250M/265M 高码率突破",
+    nameEn: "HEVC High Bitrate (250/265M)",
+    summaryZh: "在严格保护缓存安全的前提下提升 5.9K 编码码率，画面暗部细节更扎实。",
+    summaryEn: "Safely lifts 5.9K HEVC bitrate while keeping 6K OG within safe buffer ceilings.",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_mp4_lite",
+    pluginId: 0,
+    category: "video",
+    nameZh: "MP4 Lite 省卡低码率模式",
+    nameEn: "MP4 Lite Card-Saving Mode",
+    summaryZh: "大幅节省录制空间与写卡压力，适合长时间会议、花絮与旅行记录（与高码率互斥）。",
+    summaryEn: "Reduces video bitrate safely for long-form shoots (mutually exclusive with High Bitrate).",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_desqueeze",
+    pluginId: 0,
+    category: "video",
+    nameZh: "1.65× / 1.25× 变形镜头实时反挤压",
+    nameEn: "1.65x / 1.25x Anamorphic Desqueeze",
+    summaryZh: "机内实时拉伸变形宽银幕预览画面，设置自动持久保存。",
+    summaryEn: "Persistent in-camera 1.65x / 1.25x anamorphic liveview desqueeze.",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_hdmi",
+    pluginId: 0,
+    category: "video",
+    nameZh: "录影不断流 HDMI & 1080p 兼容输出",
+    nameEn: "Live HDMI & 1080p Output",
+    summaryZh: "6K/5.9K 录影时保持外接监视器画面不断流，兼容仅支持 1080p 的图传与监视器。",
+    summaryEn: "Keeps HDMI live during 6K/5.9K recording with 1080p compatibility.",
+    defaultEnabled: false,
+  },
+  {
+    id: "video_lpcm24",
+    pluginId: 0,
+    category: "video",
+    nameZh: "24-bit 48 kHz 无损音频录制",
+    nameEn: "24-bit 48 kHz Lossless Audio",
+    summaryZh: "在 MOV 录制中为内置与外接 3.5mm 麦克风启用 24-bit 宽动态无损录音。",
+    summaryEn: "Enables 24-bit 48 kHz LPCM audio for internal & 3.5mm mics in MOV.",
+    defaultEnabled: false,
   },
   {
     id: "cinema_mode",
-    page: 1,
+    pluginId: 0,
     category: "video",
-    titleZh: "Cinema Mode 电影级零锐化零降噪",
-    titleEn: "Cinema Mode True-Zero NR & Sharpening",
-    descZh: "彻底去除 V-Log 机内数码锐化与抹平感，保留自然有机电影颗粒",
-    descEn: "Removes in-camera V-Log edge sharpening and noise-reduction smearing",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 1800,
-    hookSlots: 2,
-  },
-  {
-    id: "blocked_54k",
-    page: 1,
-    category: "video",
-    titleZh: "5.4K Open Gate（硬件屏蔽）",
-    titleEn: "5.4K Open Gate (Blocked)",
-    descZh: "实机录影必黑屏死机，已在固件层永久封禁",
-    descEn: "Guaranteed black-screen hang on hardware; permanently disabled",
-    badge: "blocked",
+    nameZh: "Cinema Mode (V-Log 零锐化零降噪) + 3D 降噪关闭",
+    nameEn: "Cinema Mode (0% Sharp/NR) + 3D NR Off",
+    summaryZh: "去除数码味锐化与涂抹降噪，保留纯净胶片质感颗粒。",
+    summaryEn: "Disables artificial sharpening, 2D NR & hardware 3D temporal NR for clean organic footage.",
     defaultEnabled: false,
-    lockedBlocked: true,
-    estimatedBytes: 0,
-    hookSlots: 0,
   },
 
-  // Page 2: Photo
+  /* 1. AF Enhancement (S5_AF.S5P) */
+  {
+    id: "af_enhance",
+    pluginId: 1,
+    category: "af",
+    nameZh: "AF 对焦增强（视频抗抽搐 / 疾速抓拍 / 均衡）",
+    nameEn: "AF Enhancement (Anti-Pulse / Snap / Balanced)",
+    summaryZh: "抑制视频追焦前后细微呼吸与拉风箱，同时在主体真实移动时零延迟果断跟焦，支持 4 种风格即时切换。",
+    summaryEn: "Suppresses video AF-C pulsing/hunting with zero-latency release on real motion; 4 selectable profiles.",
+    defaultEnabled: false,
+  },
+  {
+    id: "af_cdnn_sd",
+    pluginId: 1,
+    category: "af",
+    nameZh: "SD 卡增强主体识别模型加载",
+    nameEn: "SD Streaming Subject-Detection Model",
+    summaryZh: "可选从卡内读取增强版小目标人眼/主体模型，无模型文件时自动无感退回原厂。",
+    summaryEn: "Optionally loads enhanced small-subject model from SD card with automatic stock fallback.",
+    defaultEnabled: false,
+  },
+
+  /* 2. Photo & Computational (S5_PHOTO.S5P) */
   {
     id: "hhrs_96mp",
-    page: 2,
+    pluginId: 2,
     category: "photo",
-    titleZh: "手持 9600 万高像素 + 60 秒长曝光",
-    titleEn: "Handheld 96MP Hi-Res + 60s Long Exposure",
-    descZh: "稳定 8 帧防抖合成，支持最慢 60 秒长曝且避开原厂卡死路径",
-    descEn: "Stable 8-frame handheld high-resolution composite up to 60s shutter",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 6400,
-    hookSlots: 3,
+    nameZh: "手持 9600 万高像素 + 60 秒长曝 / 高 ISO 扩展",
+    nameEn: "Handheld 96MP + 60s Long Exposure / High ISO",
+    summaryZh: "采用稳健 8 帧防抖合成方案，支持手持拍摄 96MP 高分辨率照片，并扩展长曝光至 60 秒与更高 ISO。",
+    summaryEn: "Stable 8-frame handheld 96MP mode plus 60s exposure & ISO 204800 / Auto 51200 extension.",
+    defaultEnabled: false,
+  },
+  {
+    id: "burst_es",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "电子快门 H 档高速连拍突破",
+    nameEn: "E-Shutter Burst-H Speedup",
+    summaryZh: "显著提升电子快门 H 档连拍张数/秒，保留 1000 张热保护上限且不影响机械快门。",
+    summaryEn: "Boosts Electronic Shutter Burst-H fps (~7.15 -> ~9.4 fps) with 1000-shot safety guard.",
+    defaultEnabled: false,
   },
   {
     id: "live_nd",
-    page: 2,
+    pluginId: 2,
     category: "photo",
-    titleZh: "机内 Live ND 电子减光 + 30 秒延时 AE",
-    titleEn: "Electronic Live ND (ND2-ND16) + 30s Timelapse AE",
-    descZh: "免外挂滤镜直出 ND2~ND16 慢门流水；延时自动曝光慢门开放至 30 秒",
-    descEn: "In-camera ND2-ND16 long-exposure effect plus 30s auto timelapse shutter range",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 7200,
-    hookSlots: 3,
+    nameZh: "高画质高速机内 Live ND (ND2–ND16)",
+    nameEn: "High-Quality In-Camera Live ND (ND2–ND16)",
+    summaryZh: "免外挂减光镜直接拍出丝滑水流与拉丝云彩，采用随机舍入高精度 14-bit RAW 合成。",
+    summaryEn: "Built-in electronic ND2..ND16 via stochastic-rounded 14-bit Bayer RAW averaging.",
+    defaultEnabled: false,
+  },
+  {
+    id: "timelapse_ae",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "延时摄影 AE 优先扩展至 30 秒",
+    nameEn: "Time-Lapse AE Priority (up to 30s)",
+    summaryZh: "日转夜大光比延时拍摄自动平稳过渡曝光，最长支持 30 秒快门。",
+    summaryEn: "Smooth day-to-night holy-grail time-lapse auto-exposure down to 30 seconds.",
+    defaultEnabled: false,
   },
   {
     id: "dual_iso",
-    page: 2,
+    pluginId: 2,
     category: "photo",
-    titleZh: "双原生 ISO 手动锁定（低增益 / 高增益）",
-    titleEn: "Manual Dual Native ISO Lock (LCG / HCG)",
-    descZh: "自由锁定高/低原生电路增益，避免拍摄时噪点或动态范围突然跳变",
-    descEn: "Manually lock Low or High Native ISO base circuit for consistent noise & DR",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 3100,
-    hookSlots: 2,
+    nameZh: "手动双原生 ISO 安全锁定",
+    nameEn: "Manual Dual Native ISO Lock",
+    summaryZh: "按需手动锁定低增益或高增益电路，纯内存原子切换不擦写机身芯片。",
+    summaryEn: "Manually locks Low or High native ISO gain circuit safely in RAM.",
+    defaultEnabled: false,
   },
   {
-    id: "cn_lang_27",
-    page: 2,
+    id: "hzoom",
+    pluginId: 2,
     category: "photo",
-    titleZh: "全区域 27 国菜单语言解锁",
-    titleEn: "All-Region 27 Menu Languages",
-    descZh: "日版或海外水货机身无需拆改即可切换完整简体/繁体中文并持久化保存",
-    descEn: "Unlocks all 27 Panasonic menu languages safely in runtime memory",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 2800,
-    hookSlots: 3,
+    nameZh: "1.00×–3.00× 无级裁切与混合变焦",
+    nameEn: "1.00x–3.00x Stepless Hybrid Crop Zoom",
+    summaryZh: "定焦镜头也能实现 1.00×–3.00× 顺滑变焦，自动写入真实等效焦距 EXIF，按确定键可快捷归位。",
+    summaryEn: "Stepless 1.00x–3.00x crop zoom with accurate equivalent focal length EXIF & quick reset.",
+    defaultEnabled: false,
+  },
+  {
+    id: "beauty",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "机内人像美肤 / 去瑕疵",
+    nameEn: "In-Camera Portrait Beauty Retouch",
+    summaryZh: "保留自然皮肤纹理的轻度人像修饰，支持自然/柔肤/精修三档，关闭即释放内存。",
+    summaryEn: "Texture-preserving skin retouch in 3 levels with on-demand memory release.",
+    defaultEnabled: false,
   },
 
-  // Page 3: Color
+  /* 3. Color LUT & Film (S5_COLOR.S5P) */
   {
-    id: "live_lut_100",
-    page: 3,
+    id: "lut_system",
+    pluginId: 3,
     category: "color",
-    titleZh: "100 个实时 LUT 直出 + 纯黑快捷选色栏",
-    titleEn: "100 Live 3D LUTs + Native Quick Bar",
-    descZh: "支持 0~100% 混合强度、按格调独立绑定、机身按键呼出，并修复回放偏色过曝",
-    descEn: "100 .cube/.vlt LUTs with blending strength, per-style binding, and playback exposure fix",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 18500,
-    hookSlots: 5,
-    conflictsWith: ["spektrafilm"],
-  },
-  {
-    id: "fmtfac",
-    page: 3,
-    category: "color",
-    titleZh: "机内实况照片（3 秒）与格式转换",
-    titleEn: "In-Camera 3s Live Photo & Format Converter",
-    descZh: "相机直接生成兼容苹果 / 小红书 / 安卓相册的 3 秒实况照片或 10-bit HEIC",
-    descEn: "Saves 3-second motion photos and 10-bit HEIC directly in camera",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 8400,
-    hookSlots: 4,
+    nameZh: "100 枚 SD 实时 LUT + 4×4 抗断层抖动 + 防双叠 + Fn 快捷栏",
+    nameEn: "100 SD LUTs + 4x4 Dithering + Anti-Double-LUT + Fn Bar",
+    summaryZh: "高精度三维网格插值、消除天空皮肤色阶断层、支持按格调绑定与双 LUT 预烘焙，已彻底修复 Fn 快捷栏退出失灵。",
+    summaryEn: "High-precision 3D LUTs with 4x4 Bayer anti-banding, per-style binding, dual-LUT chain & fixed Fn quick bar.",
+    defaultEnabled: false,
   },
   {
     id: "spektrafilm",
-    page: 3,
+    pluginId: 3,
     category: "color",
-    titleZh: "经典胶片日期水印（与实时 LUT 互斥）",
-    titleEn: "Retro Film Date Stamp (Mutex with Live LUT)",
-    descZh: "按机身时钟在成片角落直印胶片风日期，启用时自动暂停实时 LUT 避免冲突",
-    descEn: "Stamps YYYY.MM.DD date cleanly onto JPEGs; suspends Live LUT while active",
-    badge: "warning",
+    nameZh: "81 波长 SpektraFilm 物理胶片模拟 + 拍立得画框与日期",
+    nameEn: "81-Wavelength SpektraFilm + Polaroid Frame & Date",
+    summaryZh: "8 款经典物理胶片色彩与复古拍立得白边/4:5 竖框/日期水印，菜单内可直接与实时 LUT 无感切换无需重启。",
+    summaryEn: "8 physical film simulations & Polaroid white/4:5 frames with quartz date, switchable in-menu without reboot.",
     defaultEnabled: false,
-    estimatedBytes: 6200,
-    hookSlots: 3,
-    conflictsWith: ["live_lut_100"],
-    safetyNoteZh: "启用日期水印模式时，将自动暂时关闭实时 LUT。",
-    safetyNoteEn: "Enabling date stamp automatically pauses Live 3D LUT mode.",
   },
 
-  // Page 4: Flash
+  /* 4. Live Photo & Format Factory (S5_LIVE.S5P) */
   {
-    id: "ttl_v45",
-    page: 4,
-    category: "flash",
-    titleZh: "TTL 闪光降延迟与旧灯兼容",
-    titleEn: "Fast TTL Pre-Flash & Legacy Strobe Compat",
-    descZh: "将 TTL 闪光按下快门延迟降至毫秒级；使用高速同步（HSS）前请在机内切回关闭",
-    descEn: "Reduces TTL pre-flash shutter lag dramatically (turn OFF before using HSS)",
-    badge: "warning",
-    defaultEnabled: true,
-    estimatedBytes: 5100,
-    hookSlots: 4,
-    safetyNoteZh: "使用高速同步（HSS）闪光时，请先在机内将 TTL 优化切回原厂关闭。",
-    safetyNoteEn: "Turn TTL optimization OFF in-camera before using High-Speed Sync (HSS).",
-  },
-  {
-    id: "mburst_v14",
-    page: 4,
-    category: "flash",
-    titleZh: "M 档闪光全速连拍不降速（6.66 fps）",
-    titleEn: "Full-Speed Manual Flash Burst (6.66 fps)",
-    descZh: "解除外接闪光灯下 M 档机械快门被限速的问题，恢复满血连拍体验",
-    descEn: "Restores full 6.66 fps mechanical burst speed when using manual flash",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 4200,
-    hookSlots: 8,
-  },
-  {
-    id: "flash120_fn2",
-    page: 4,
-    category: "flash",
-    titleZh: "插灯 120Hz 高刷取景 + Fn2 环境光预览",
-    titleEn: "120fps Flash Viewfinder + Fn2 Ambient Preview",
-    descZh: "外闪下保持 120fps 顺滑取景与追焦，按下 Fn2 即可实时对比现场环境光线",
-    descEn: "Keeps 120fps EVF & tracking responsive with flash; adds instant Fn2 ambient preview",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 5800,
-    hookSlots: 6,
+    id: "fmtfac",
+    pluginId: 4,
+    category: "live",
+    nameZh: "真·实况照片工坊 + HLG 转 10-bit HEIC + RW2 兼容标识",
+    nameEn: "True Live Photo + HLG->HEIC + RW2 Compatibility",
+    summaryZh: "拍照模式可开启 6K 24p 3 秒实况照片（屏幕显示「实况模式」、重启自动关闭，绝不影响正常录像时长），并支持 HLG 转 HEIC 与 RW2 兼容。",
+    summaryEn: "Still-mode 6K 24p 3s Live Photo (auto-OFF on reboot, zero impact on normal video), plus HLG->HEIC & RW2 S5M2 tag.",
+    defaultEnabled: false,
   },
 
-  // Page 5: Monitor & Hardware
+  /* 5. Flash & Pro Monitoring (S5_FLASH.S5P & S5_MON.S5P) */
   {
-    id: "wfm_cinhud",
-    page: 5,
+    id: "ttl_flash",
+    pluginId: 5,
+    category: "flash",
+    nameZh: "TTL 预闪降延迟 + 副厂兼容 + 120Hz 取景 + M/TTL 全速连拍",
+    nameEn: "TTL Lag Fix + 3rd-Party Compat + 120Hz EVF + Fast Burst",
+    summaryZh: "大幅缩短外闪快门延迟、插灯自动 120Hz 高刷取景、M 档与 TTL 外闪高速连拍（含开启前 HSS 安全警告）。",
+    summaryEn: "Cuts TTL lag, auto 120Hz EVF with flash, M/TTL continuous flash burst with automatic HSS safety warning.",
+    defaultEnabled: false,
+    warningZh: "使用高速同步 (HSS) 拍摄前请务必关闭 TTL 预闪降延迟优化，以免画面过曝。",
+    warningEn: "Always disable TTL lag optimization before shooting High-Speed Sync (HSS) to avoid overexposure.",
+  },
+  {
+    id: "pro_monitor",
+    pluginId: 6,
     category: "monitor",
-    titleZh: "波形图 / 矢量示波器 + 电影监看安全框",
-    titleEn: "Waveform / Vectorscope + Cinema Guides",
-    descZh: "支持 3 档透明度调节、角落停靠、2.39:1 / 9:16 安全框与主板实时温度显示",
-    descEn: "Adjustable WFM/VSC overlays, 3 opacity levels, aspect frame guides, and live body temp",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 9400,
-    hookSlots: 6,
+    nameZh: "硬件波形图 / 矢量图 / 电影 HUD / 5 档安全框 / 电量三温面板",
+    nameEn: "Hardware WFM/VSC + Cinema HUD + 5 Guides + Battery/Temp",
+    summaryZh: "四角可停靠硬件示波器、全套 5 种安全框（含 16:9 与 4:5）、非线性真实电量百分比与三路机身/传感器温度。",
+    summaryEn: "Hardware waveform/vectorscope, all 5 frame guides (incl. 16:9 & 4:5), true Li-ion % & 3-sensor temperatures.",
+    defaultEnabled: false,
   },
   {
-    id: "sd_600ma_fix",
-    page: 5,
+    id: "cinema_assist",
+    pluginId: 6,
     category: "monitor",
-    titleZh: "SD 卡/相册回放卡顿修复 + 关机合幕防尘",
-    titleEn: "SD/Album Playback Lag Fix + Dust-Shutter Guard",
-    descZh: "解除开机 SD 卡功耗限流并优化寻址缓存以缓解相册卡顿；安全电压下关机自动合幕",
-    descEn: "Removes SD boot power throttling & laggy probe cache to smooth playback; auto-closes shutter safely",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 4600,
-    hookSlots: 4,
+    nameZh: "同步扫描 ±0.1Hz + Gyroflow 500Hz + LCD 伪色 + 景深焦点图",
+    nameEn: "Synchro Scan +-0.1Hz + Gyroflow 500Hz + False Color + Focus Map",
+    summaryZh: "消除灯光频闪条纹、随片生成 Gyroflow 防抖运动轨迹、仅 LCD 生效的纯净伪色监看以及直观色带景深焦点图。",
+    summaryEn: "Eliminates flicker via +-0.1Hz Synchro Scan, 500Hz Gyroflow logs, LCD-only False Color & visual Focus Map.",
+    defaultEnabled: false,
+  },
+  {
+    id: "shutoff",
+    pluginId: 6,
+    category: "monitor",
+    nameZh: "每次关机自动闭合快门帘护尘",
+    nameEn: "Persistent Shutter Close on Power-Off",
+    summaryZh: "彻底修复旧版只关一次的问题，支持「仅下次关机」与「每次关机自动合幕」，换镜头有效防尘。",
+    summaryEn: "Fixed warm-reboot re-arm bug; reliably closes mechanical shutter on every power-off to protect the sensor.",
+    defaultEnabled: false,
   },
 
-  // Page 6: System & Assets
+  /* 6. Storage, System & Connectivity (S5_SYS.S5P) */
   {
-    id: "menu_bg_sfx",
-    page: 6,
+    id: "sd_speed_pb",
+    pluginId: 7,
     category: "system",
-    titleZh: "自定义菜单壁纸与对焦/开关机音效",
-    titleEn: "Custom Menu Wallpaper & Camera Sounds",
-    descZh: "写入 SD 卡自定义菜单底图与 28 组音效文件，支持机内静音对焦提示音",
-    descEn: "Includes custom menu background artwork and 28 sound slots for SD deployment",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 14800,
-    hookSlots: 2,
+    nameZh: "相册回放 3.77× 极速加速 + SD 供电提速 + 安全格式化保护",
+    nameEn: "3.77x Playback Speedup + SD Power Boost + Safe Format",
+    summaryZh: "彻底消除进相册与切图卡顿，加速存储卡读写，并在机内误点格式化时保护插件、配置与 100 个 LUT 不丢失。",
+    summaryEn: "Eliminates playback lag (3.77x faster), boosts SD power safely, and protects mods/LUTs from accidental format.",
+    defaultEnabled: false,
   },
   {
-    id: "pack_sd_luts",
-    page: 6,
+    id: "lang_theme_sfx",
+    pluginId: 7,
     category: "system",
-    titleZh: "创建 SD 卡 LUT 文件夹与索引清单",
-    titleEn: "Create LUT Folder & Index on SD Card",
-    descZh: "在存储卡根目录自动准备好 LUT 目录模板，拖入 .cube 文件即可直接加载",
-    descEn: "Initializes LUT/ directory and index ready for drag-and-drop .cube LUT files",
-    badge: "stable",
-    defaultEnabled: true,
-    estimatedBytes: 4096,
-    hookSlots: 0,
-  },
-
-  // Page 7: Dedicated Experimental Menu
-  {
-    id: "af_boost",
-    page: 7,
-    category: "experimental",
-    titleZh: "AI 对焦追焦增强 [实验·谨慎]",
-    titleEn: "AI AF Tracking Boost [Experimental]",
-    descZh: "尝试强化连续追踪对焦灵敏度；尚未完成全镜头实机标定，默认安全关闭",
-    descEn: "Experimental AF tracking tuning; uncalibrated across all lenses, default off",
-    badge: "experimental",
+    nameZh: "27 国语言 + 自定义壁纸（防闪烁）+ 28 组音效重采样 + 静音",
+    nameEn: "27 Languages + Anti-Flicker Wallpaper + 48kHz SFX + Mute",
+    summaryZh: "无缝解锁全区域菜单语言、支持自定义菜单壁纸防单拍闪烁、任意常用采样率 WAV 提示音自动适配。",
+    summaryEn: "Unlocks 27 menu languages, anti-flicker custom wallpaper, auto-resampled 48kHz WAV sounds & one-touch mute.",
     defaultEnabled: false,
-    estimatedBytes: 3400,
-    hookSlots: 2,
-    safetyNoteZh: "实验性功能，默认关闭，尚未完成全量实机标定，启用风险自负。",
-    safetyNoteEn: "Experimental feature; disabled by default, use at your own risk.",
   },
   {
-    id: "lidareye",
-    page: 7,
-    category: "experimental",
-    titleZh: "DJI LiDAR 激光跟焦支持 [实验]",
-    titleEn: "DJI LiDAR Focus Bridge [Experimental]",
-    descZh: "面向外接大疆如影 LiDAR 跟焦器的测试支持，未经真机雷达上电验证，默认关闭",
-    descEn: "Experimental external DJI LiDAR focus support; untested on real LiDAR units, default off",
-    badge: "experimental",
+    id: "usb_flow_gps",
+    pluginId: 7,
+    category: "system",
+    nameZh: "有线手机监视器 (USB-C) + 外设 GPS 经纬度写入",
+    nameEn: "Wired USB-C Phone Monitor + External GPS Tagging",
+    summaryZh: "免采集卡直接用 USB-C 线连接官方手机监看软件，支持写入相片 GPS 经纬度与时钟同步。",
+    summaryEn: "Direct USB-C wired phone monitor (LUMIX Flow) without capture card plus GPS coordinate tagging.",
     defaultEnabled: false,
-    estimatedBytes: 2900,
-    hookSlots: 7,
-    safetyNoteZh: "明确标注未经雷达实机验证，默认关闭。",
-    safetyNoteEn: "Untested on real LiDAR hardware; disabled by default.",
-  },
-  {
-    id: "wifi_uhs2",
-    page: 7,
-    category: "experimental",
-    titleZh: "Wi-Fi 开启时保持 UHS-II 高速传图 [实验]",
-    titleEn: "Keep UHS-II SD Speed Over Wi-Fi [Experimental]",
-    descZh: "阻止连接无线图传时将卡槽 1 自动降速，可能略微增加机身发热或影响无线吞吐",
-    descEn: "Prevents Slot-1 downclocking during Wi-Fi; may slightly affect Wi-Fi throughput or thermals",
-    badge: "experimental",
-    defaultEnabled: false,
-    estimatedBytes: 1600,
-    hookSlots: 1,
-    safetyNoteZh: "实验性选项，默认关闭，无线传输稳定性请自测。",
-    safetyNoteEn: "Experimental toggle; disabled by default.",
   },
 ];
 
-export type SelectionMap = Record<string, boolean>;
+export type ModuleSelection = Record<string, boolean>;
 
-export function createDefaultSelection(): SelectionMap {
-  const map: SelectionMap = {};
-  for (const item of FEATURE_CATALOG) {
-    map[item.id] = item.defaultEnabled;
+/** v1.1.0 Default Selection: STRICTLY ALL OFF for clean逐项实测 baseline */
+export function createDefaultSelection(): ModuleSelection {
+  const sel: ModuleSelection = {};
+  for (const m of MODULE_CATALOG) {
+    sel[m.id] = false;
   }
-  return map;
+  return sel;
 }
 
-export function disableAllExperimental(current: SelectionMap): SelectionMap {
-  const next: SelectionMap = { ...current };
-  for (const item of FEATURE_CATALOG) {
-    if (item.category === "experimental") {
-      next[item.id] = false;
-    }
-  }
-  return next;
-}
+export function applySelectionToConfigV6(
+  sel: ModuleSelection,
+  pluginMask: number,
+  baseCfg?: CcDiskCfgV6
+): CcDiskCfgV6 {
+  const cfg: CcDiskCfgV6 = baseCfg ? { ...baseCfg, styleLutMap: [...baseCfg.styleLutMap] } : createDefaultCcConfigV6();
+  cfg.pluginEnableMask = pluginMask & 0xff;
 
-export interface PruneSummary {
-  enabledCount: number;
-  totalSelectableCount: number;
-  activeHookSlots: number;
-  trimmedModPayloadBytes: number;
-  stockPayloadBytes: number;
-  savedBytes: number;
-  deployMenuBg: boolean;
-  deployLutDir: boolean;
-  deploySoundsDir: boolean;
-  warnings: string[];
-  configV5: CcConfigV5;
-}
-
-const BASE_LOADER_MOD_BYTES = 18600; // Core CcUI + Control Center framework
-
-export function toggleFeatureWithMutex(
-  current: SelectionMap,
-  featureId: string,
-  nextValue: boolean,
-  lang: "zh" | "en" = "zh",
-): { next: SelectionMap; notices: string[] } {
-  const item = FEATURE_CATALOG.find((x) => x.id === featureId);
-  if (!item || item.lockedBlocked) {
-    return { next: { ...current }, notices: [] };
-  }
-  const next: SelectionMap = { ...current, [featureId]: nextValue };
-  const notices: string[] = [];
-
-  if (nextValue && item.conflictsWith) {
-    for (const conflictId of item.conflictsWith) {
-      if (next[conflictId]) {
-        next[conflictId] = false;
-        const other = FEATURE_CATALOG.find((x) => x.id === conflictId);
-        if (other) {
-          notices.push(
-            lang === "zh"
-              ? `互斥联动：已自动取消「${other.titleZh}」以避免与「${item.titleZh}」冲突`
-              : `Mutex rule: automatically disabled "${other.titleEn}" to prevent conflict with "${item.titleEn}".`,
-          );
-        }
-      }
-    }
-  }
-  if (nextValue && (item.safetyNoteZh || item.safetyNoteEn)) {
-    notices.push(lang === "zh" ? item.safetyNoteZh! : item.safetyNoteEn!);
-  }
-  return { next, notices };
-}
-
-export function evaluateSelection(
-  sel: SelectionMap,
-  lang: "zh" | "en" = "zh",
-): PruneSummary {
-  const cfg = createDefaultCcConfigV5();
-  const warnings: string[] = [];
-  let enabledCount = 0;
-  let totalSelectableCount = 0;
-  let activeHookSlots = 0;
-  let trimmedModPayloadBytes = BASE_LOADER_MOD_BYTES;
-  let stockPayloadBytes = BASE_LOADER_MOD_BYTES;
-
-  for (const item of FEATURE_CATALOG) {
-    if (item.lockedBlocked) continue;
-    totalSelectableCount += 1;
-    stockPayloadBytes += item.estimatedBytes;
-    if (sel[item.id]) {
-      enabledCount += 1;
-      activeHookSlots += item.hookSlots;
-      trimmedModPayloadBytes += item.estimatedBytes;
-    }
-  }
-
-  // Map selection flags onto CcConfigV5 byte-for-byte
-  cfg.videoUnlock = sel.video_unlock_v2 ? 1 : 0;
-  cfg.videoUnlockV2 = sel.video_unlock_v2 ? 2 : 0;
-  cfg.cinemascopeMode = sel.cinemascope ? 1 : 0;
-  cfg.alliEnable = sel.alli_13 ? 1 : 0;
-  cfg.sq10bitEnable = sel.sq_10bit ? 1 : 0;
-  cfg.hevcBitrate = sel.hevc_265m ? 2 : 0;
+  cfg.videoUnlock = sel.video_unlock ? 1 : 0;
+  cfg.video3kOg = sel.video_3k_og ? 1 : 0;
+  cfg.videoTrue24p = sel.video_true24p ? 1 : 0;
+  cfg.videoS3548p = sel.video_s35_48p ? 1 : 0;
+  cfg.videoAlli = sel.video_alli ? 1 : 0;
+  cfg.videoSq10bit = sel.video_sq10bit ? 1 : 0;
+  // Mutually exclusive: MP4 Lite vs HEVC High Bitrate
+  cfg.videoHevcMode = sel.video_mp4_lite ? 2 : sel.video_hevc_boost ? 1 : 0;
+  cfg.videoDesqueeze = sel.video_desqueeze ? 2 : 0;
+  cfg.videoHdmiMode = sel.video_hdmi ? 2 : 0;
+  cfg.videoLpcm24 = sel.video_lpcm24 ? 1 : 0;
   cfg.cinemaMode = sel.cinema_mode ? 1 : 0;
+  cfg.video3dnrOff = sel.cinema_mode ? 1 : 0;
 
-  cfg.hhrsEnable = sel.hhrs_96mp ? 1 : 0;
-  cfg.lvcndStops = sel.live_nd ? 2 : 0;
-  cfg.timelapsAe = sel.live_nd ? 1 : 0;
-  cfg.dualisoMode = sel.dual_iso ? 0 : 0;
-  cfg.cnLangMode = sel.cn_lang_27 ? 1 : 0;
-  cfg.afBoostEnable = sel.af_boost ? 1 : 0;
-  cfg.lidareyeEnable = sel.lidareye ? 1 : 0;
+  cfg.afEnhanceMode = sel.af_enhance ? 3 : 0;
+  cfg.afCdnnSdEn = sel.af_cdnn_sd ? 1 : 0;
 
-  if (sel.spektrafilm) {
-    cfg.filmDecoMode = 1;
-    cfg.lutHotkey = 0;
-    cfg.playbackLutFix = sel.live_lut_100 ? 1 : 0;
-  } else {
-    cfg.filmDecoMode = 0;
-    cfg.lutHotkey = sel.live_lut_100 ? 1 : 0;
-    cfg.playbackLutFix = sel.live_lut_100 ? 1 : 0;
-  }
-  cfg.fmtfacMode = sel.fmtfac ? 3 : 0;
+  cfg.hhrsMode = sel.hhrs_96mp ? 1 : 0;
+  cfg.hhrsExtExp = sel.hhrs_96mp ? 1 : 0;
+  cfg.burstEsMode = sel.burst_es ? 1 : 0;
+  cfg.livendMode = sel.live_nd ? 2 : 0;
+  cfg.timelapseAe = sel.timelapse_ae ? 1 : 0;
+  cfg.dualisoMode = sel.dual_iso ? 1 : 0;
+  cfg.hzoomStep = sel.hzoom ? 5 : 0;
+  cfg.beautyMode = sel.beauty ? 1 : 0;
 
-  cfg.ttlMode = sel.ttl_v45 ? 1 : 0;
-  cfg.ttlCompat = sel.ttl_v45 ? 1 : 0;
-  cfg.mburstEnable = sel.mburst_v14 ? 1 : 0;
-  cfg.flash120Mode = sel.flash120_fn2 ? 1 : 0;
-  cfg.fn2Preview = sel.flash120_fn2 ? 1 : 0;
+  cfg.lutHotkey = sel.lut_system ? 1 : 0;
+  cfg.playbackLutFix = sel.lut_system ? 1 : 0;
+  cfg.lutDitherOn = sel.lut_system ? 1 : 0;
+  cfg.lutAllStyles = sel.lut_system ? 1 : 0;
+  cfg.colorEngineMode = sel.spektrafilm ? 1 : 0;
 
-  cfg.wfmMode = sel.wfm_cinhud ? 1 : 0;
-  cfg.wfmOpacityIdx = 0; // Default 75% (SET in Control Center cycles 75%/100%/50%)
-  cfg.cinhudMode = sel.wfm_cinhud ? 2 : 0;
-  cfg.cinhudAspect = sel.wfm_cinhud ? 1 : 0;
-  cfg.sdFixMode = sel.sd_600ma_fix ? 2 : 0;
-  cfg.shutoffEnable = sel.sd_600ma_fix ? 1 : 0;
-  cfg.wifiUhs2Keep = sel.wifi_uhs2 ? 1 : 0;
+  cfg.fmtfacHspHeic = sel.fmtfac ? 1 : 0;
+  cfg.fmtfacRw2S5m2 = sel.fmtfac ? 1 : 0;
 
-  cfg.menuBg = sel.menu_bg_sfx ? 1 : 0;
-  cfg.soundMode = sel.menu_bg_sfx ? 2 : 0;
+  cfg.ttlMode = sel.ttl_flash ? 1 : 0;
+  cfg.flash120Mode = sel.ttl_flash ? 1 : 0;
+  cfg.mburstMode = sel.ttl_flash ? 2 : 0;
 
-  if (sel.ttl_v45) {
-    warnings.push(
-      lang === "zh"
-        ? "提醒：已启用 TTL 自适应 v4.5；使用高速同步（HSS）闪光前请先切回原厂关闭。"
-        : "Note: Adaptive TTL v4.5 is active; switch it OFF before using High-Speed Sync (HSS).",
-    );
-  }
-  if (sel.af_boost || sel.lidareye || sel.wifi_uhs2) {
-    warnings.push(
-      lang === "zh"
-        ? "免责声明：已启用第 7 页 [实验性功能] 开关，尚未完成全量实机标定，请谨慎评估风险。"
-        : "Disclaimer: Experimental Page-7 toggles enabled; uncalibrated on full hardware, use at your own risk.",
-    );
-  }
+  cfg.wfmMode = sel.pro_monitor ? 1 : 0;
+  cfg.cinhudMode = sel.pro_monitor ? 2 : 0;
+  cfg.hwmonMode = sel.pro_monitor ? 1 : 0;
+  cfg.synchroScanEn = sel.cinema_assist ? 1 : 0;
+  cfg.gyroflowEn = sel.cinema_assist ? 1 : 0;
+  cfg.falseColorEn = sel.cinema_assist ? 1 : 0;
+  cfg.dofhudMode = sel.cinema_assist ? 1 : 0;
+  cfg.shutoffMode = sel.shutoff ? 2 : 0;
 
+  cfg.sdPlaybackFix = sel.sd_speed_pb ? 1 : 0;
+  cfg.sdPowerMode = sel.sd_speed_pb ? 3 : 0;
+  cfg.sdSlot1Fast = sel.sd_speed_pb ? 1 : 0;
+  cfg.sdSafefmtEn = sel.sd_speed_pb ? 1 : 0;
+  cfg.langUnlock = sel.lang_theme_sfx ? 1 : 0;
+  cfg.menuBgEn = sel.lang_theme_sfx ? 1 : 0;
+  cfg.customSfxEn = sel.lang_theme_sfx ? 1 : 0;
+  cfg.usbFlowMonitor = sel.usb_flow_gps ? 1 : 0;
+  cfg.gpsInjectEn = sel.usb_flow_gps ? 1 : 0;
+
+  return cfg;
+}
+
+/** Reverse-map a real camera S5_CC.CFG v6 back into UI module toggles! */
+export function configV6ToSelection(cfg: CcDiskCfgV6): ModuleSelection {
   return {
-    enabledCount,
-    totalSelectableCount,
-    activeHookSlots,
-    trimmedModPayloadBytes,
-    stockPayloadBytes,
-    savedBytes: Math.max(0, stockPayloadBytes - trimmedModPayloadBytes),
-    deployMenuBg: Boolean(sel.menu_bg_sfx),
-    deployLutDir: Boolean(sel.pack_sd_luts && sel.live_lut_100),
-    deploySoundsDir: Boolean(sel.menu_bg_sfx),
-    warnings,
-    configV5: cfg,
+    video_unlock: cfg.videoUnlock > 0,
+    video_3k_og: cfg.video3kOg > 0,
+    video_true24p: cfg.videoTrue24p > 0,
+    video_s35_48p: cfg.videoS3548p > 0,
+    video_alli: cfg.videoAlli > 0,
+    video_sq10bit: cfg.videoSq10bit > 0,
+    video_hevc_boost: cfg.videoHevcMode === 1,
+    video_mp4_lite: cfg.videoHevcMode === 2,
+    video_desqueeze: cfg.videoDesqueeze > 0,
+    video_hdmi: cfg.videoHdmiMode > 0,
+    video_lpcm24: cfg.videoLpcm24 > 0,
+    cinema_mode: cfg.cinemaMode > 0 || cfg.video3dnrOff > 0,
+    af_enhance: cfg.afEnhanceMode > 0,
+    af_cdnn_sd: cfg.afCdnnSdEn > 0,
+    hhrs_96mp: cfg.hhrsMode > 0 || cfg.hhrsExtExp > 0,
+    burst_es: cfg.burstEsMode > 0,
+    live_nd: cfg.livendMode > 0,
+    timelapse_ae: cfg.timelapseAe > 0,
+    dual_iso: cfg.dualisoMode > 0,
+    hzoom: cfg.hzoomStep > 0,
+    beauty: cfg.beautyMode > 0,
+    lut_system: cfg.lutHotkey > 0 || cfg.playbackLutFix > 0 || cfg.lutDitherOn > 0 || cfg.lutSlot > 0,
+    spektrafilm: cfg.colorEngineMode > 0,
+    fmtfac: cfg.fmtfacHspHeic > 0 || cfg.fmtfacRw2S5m2 > 0,
+    ttl_flash: cfg.ttlMode > 0 || cfg.flash120Mode > 0 || cfg.mburstMode > 0,
+    pro_monitor: cfg.wfmMode > 0 || cfg.cinhudMode > 0 || cfg.hwmonMode > 0,
+    cinema_assist: cfg.synchroScanEn > 0 || cfg.gyroflowEn > 0 || cfg.falseColorEn > 0 || cfg.dofhudMode > 0,
+    shutoff: cfg.shutoffMode > 0,
+    sd_speed_pb: cfg.sdPlaybackFix > 0 || cfg.sdPowerMode > 0 || cfg.sdSafefmtEn > 0,
+    lang_theme_sfx: cfg.langUnlock > 0 || cfg.menuBgEn > 0 || cfg.customSfxEn > 0 || cfg.beepMuted > 0,
+    usb_flow_gps: cfg.usbFlowMonitor > 0 || cfg.gpsInjectEn > 0,
   };
 }
 
-export function buildTrimmedManifestText(sel: SelectionMap): string {
-  const lines = [
-    "# S5_MODS.LST - Trimmed module manifest generated by LumiDeck",
-    "# Mode: Runtime selective activation paired with S5_CC.CFG v5",
-  ];
-  for (const item of FEATURE_CATALOG) {
-    if (item.lockedBlocked) continue;
-    lines.push(`${sel[item.id] ? "ON " : "OFF"} ${item.id} page=${item.page} hooks=${item.hookSlots}`);
+export function evaluateSelectionConflicts(sel: ModuleSelection): string[] {
+  const warnings: string[] = [];
+  if (sel.video_hevc_boost && sel.video_mp4_lite) {
+    warnings.push("「HEVC 高码率」与「MP4 Lite 省卡模式」互斥，写卡时将优先采用 MP4 Lite。");
   }
-  return lines.join("\n") + "\n";
+  if (sel.ttl_flash) {
+    warnings.push("提示：开启 TTL 预闪降延迟后，使用高速同步 (HSS) 前请先关闭该选项。");
+  }
+  return warnings;
 }

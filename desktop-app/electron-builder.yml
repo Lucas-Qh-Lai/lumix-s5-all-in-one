@@ -12,6 +12,7 @@ extraResources:
     to: dist
     filter:
       - "S5_MOD.BIN"
+      - "S5_MODS/*.S5P"
       - "MENU_BG.BIN"
       - "S5___V30_stock_ecdsa.bin"
       - "S5___V30.bin"
@@ -30,14 +31,14 @@ mac:
   darkModeSupport: true
 win:
   icon: build/icon.ico
-  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
         - x64
   artifactName: "LumiDeck-${version}-win-${arch}-Setup.${ext}"
 nsis:
-  oneClick: true
+  oneClick: false
+  allowToChangeInstallationDirectory: true
   perMachine: false
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
