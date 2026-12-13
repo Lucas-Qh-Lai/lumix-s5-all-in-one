@@ -33,6 +33,14 @@ import {
 } from "../core/constants";
 import { CcDiskCfgV6, createDefaultCcConfigV6 } from "../core/ccConfigV5";
 import {
+  buildOfficialVideoMask,
+  countStarredVideoFormats,
+  isVideoFormatStarred,
+  toggleVideoFormatStar,
+  VIDEO_FORMAT_CATALOG,
+  VIDEO_GROUPS,
+} from "../core/videoCatalog";
+import {
   applySelectionToConfigV6,
   configV6ToSelection,
   createDefaultSelection,
@@ -637,6 +645,93 @@ export const App: React.FC = () => {
                   );
                 })}
               </div>
+
+              {catTab === "video" && (
+                <div className="card" style={{ marginTop: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                    <div>
+                      <strong>
+                        {isZh
+                          ? `原机视频规格收藏与显示/隐藏管理器 (${countStarredVideoFormats(rawCfg.vidFavMask)}/40 已收藏)`
+                          : `Native Video Format Favorites & Visibility (${countStarredVideoFormats(rawCfg.vidFavMask)}/40)`}
+                      </strong>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                        {isZh
+                          ? "开发阶段默认只显示官方原厂规格；勾选你常用的规格并把菜单模式设为「仅显示收藏」即可在原机菜单只显示收藏项，并随 S5_CC.CFG 导出同步。"
+                          : "Defaults to official-only. Star your preferred formats and switch menu mode to Favorites-Only."}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          setRawCfg((prev) => ({ ...prev, vidFavMask: buildOfficialVideoMask() }))
+                        }
+                      >
+                        {isZh ? "仅勾选官方规格" : "Official Only"}
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          setRawCfg((prev) => ({ ...prev, vidFavMask: [0xff, 0xff, 0xff, 0xff, 0xff, 0x00] }))
+                        }
+                      >
+                        {isZh ? "全部收藏" : "Star All"}
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          setRawCfg((prev) => ({ ...prev, vidFavMask: [0, 0, 0, 0, 0, 0] }))
+                        }
+                      >
+                        {isZh ? "清空收藏" : "Clear"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {VIDEO_GROUPS.map((grp) => {
+                      const items = VIDEO_FORMAT_CATALOG.filter((e) => e.group === grp.id);
+                      return (
+                        <div key={grp.id} style={{ borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent)", marginBottom: 6 }}>
+                            {isZh ? grp.titleZh : grp.titleEn}
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
+                            {items.map((item) => {
+                              const starred = isVideoFormatStarred(rawCfg.vidFavMask, item.bit);
+                              return (
+                                <button
+                                  key={item.bit}
+                                  type="button"
+                                  className="btn"
+                                  style={{
+                                    justifyContent: "space-between",
+                                    padding: "7px 10px",
+                                    fontSize: 12,
+                                    borderColor: starred ? "var(--accent)" : undefined,
+                                    background: starred ? "rgba(245, 158, 11, 0.14)" : undefined,
+                                  }}
+                                  title={`${item.qidHex} · ${item.detailZh}`}
+                                  onClick={() => {
+                                    setRawCfg((prev) => ({
+                                      ...prev,
+                                      vidFavMask: toggleVideoFormatStar(prev.vidFavMask, item.bit),
+                                    }));
+                                  }}
+                                >
+                                  <span>{starred ? "★ " : "☆ "}{isZh ? item.labelZh : item.labelEn}</span>
+                                  <span style={{ opacity: 0.65, fontSize: 11 }}>{item.official ? "官方" : "解锁"}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </>
           )}
 

@@ -80,8 +80,12 @@ export interface CcDiskCfgV6 {
   gpsInjectEn: number;        // +0x49
   styleLutMap: number[];      // +0x4A..+0x51 (8 bytes)
   sdFname: string;            // +0x52..+0x71 (32 bytes NUL-padded ASCII)
-  videoMenuPreset: number;    // +0x72: 0=stock, 1=smart sort, 2=cinema curated, 3=compact
-  peakingZebraMode: number;   // +0x73: 0=stock, 1=fine peaking, 2=dual zebra, 3=both
+  videoMenuPreset: number;    // +0x72: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated
+  afAfsMode: number;          // +0x73 bits[1:0]: 0=stock, 1=AF-S Fast, 2=AF-S Precision, 3=Fast+Precision
+  afTouchTrackEn?: number;    // +0x73 bits[5:4]: 0=auto(AI mode), 1=always AI box+touch select, 2=+Tap-to-Track arbitrary
+  vidFavMask: number[];       // +0x74..+0x79: 6 bytes (48-bit favorite/visibility mask)
+  burstAfcMode: number;       // +0x7A: 0=stock, 1=AF-C 2VD (~6.3fps), 2=AF-C 1VD (~6.8fps), 3=12bit ES (~12fps)
+  burst6kBoost: number;       // +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost
 }
 
 export type CcDiskCfgV5 = CcDiskCfgV6;
@@ -157,7 +161,11 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
     styleLutMap: [0, 0, 0, 0, 0, 0, 0, 0],
     sdFname: "",
     videoMenuPreset: 0,
-    peakingZebraMode: 0,
+    afAfsMode: 0,
+    afTouchTrackEn: 0,
+    vidFavMask: [0, 0, 0, 0, 0, 0],
+    burstAfcMode: 0,
+    burst6kBoost: 0,
   };
 }
 
@@ -254,7 +262,12 @@ export function encodeCcDiskCfgV6(cfg: CcDiskCfgV6): Uint8Array {
     buf[0x52 + i] = fname.charCodeAt(i) & 0x7f;
   }
   buf[0x72] = (cfg.videoMenuPreset ?? 0) & 0xff;
-  buf[0x73] = (cfg.peakingZebraMode ?? 0) & 0xff;
+  buf[0x73] = ((cfg.afAfsMode ?? 0) & 0x03) | (((cfg.afTouchTrackEn ?? 0) & 0x03) << 4);
+  for (let i = 0; i < 6; i++) {
+    buf[0x74 + i] = (cfg.vidFavMask?.[i] ?? 0) & 0xff;
+  }
+  buf[0x7a] = (cfg.burstAfcMode ?? 0) & 0xff;
+  buf[0x7b] = (cfg.burst6kBoost ?? 0) & 0xff;
 
   const csum = ccCfgChecksumWords(buf, 31);
   view.setUint32(0x7c, csum, true);
@@ -362,7 +375,11 @@ export function decodeCcDiskCfgV6(buf: Uint8Array): CcDiskCfgV6 {
     styleLutMap,
     sdFname,
     videoMenuPreset: buf[0x72],
-    peakingZebraMode: buf[0x73],
+    afAfsMode: buf[0x73] & 0x03,
+    afTouchTrackEn: (buf[0x73] >> 4) & 0x03,
+    vidFavMask: [buf[0x74], buf[0x75], buf[0x76], buf[0x77], buf[0x78], buf[0x79]],
+    burstAfcMode: buf[0x7a],
+    burst6kBoost: buf[0x7b],
   };
 }
 

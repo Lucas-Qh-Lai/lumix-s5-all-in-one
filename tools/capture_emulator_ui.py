@@ -69,16 +69,24 @@ def capture_in_qemu() -> None:
         for r in (0, 2, 4, 10):
             h.e.write_mem(STATE_ADDR + 0x05, bytes([0, r]))
             h.gui_key(7)
-        # Page 1: AF Video Anti-Pulse
+        # Page 1: AF Video Anti-Pulse + AF-S Fast+Precision
         h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))
         h.gui_key(7)
-        # Page 2: HHRS 96MP, Live ND4, HZOOM 1.20x
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
+        h.gui_key(7)
+        h.gui_key(7)
+        h.gui_key(7)
+        # Page 2: HHRS 96MP (0), AF-C Burst (3), 6K Photo 260M (4), Live ND4 (5), HZOOM 1.20x (8)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
         h.gui_key(7)
         h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
         h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))
         h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([6]))
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([5]))
+        h.gui_key(7)
+        h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([8]))
         h.gui_key(7)
         # Page 3: LUT VLog->709 + Dither + Playback guard + LUT Hotkey
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
@@ -121,7 +129,8 @@ def capture_in_qemu() -> None:
 
         egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
 
-        def render_one(tag: str, vis: int, page: int, cursor: int, sw: int = 960, sh: int = 640) -> None:
+        def render_one(tag: str, vis: int, page: int, cursor: int, sw: int = 960, sh: int = 640, evf: int = 0) -> None:
+            h.e.write_mem(0x08C98790, struct.pack("<I", evf))
             h.e.write_mem(STATE_ADDR + 0x04, bytes([vis, page, cursor, 0]))
             rects: list[list] = []
             cur_rgba = [0.0, 0.0, 0.0, 1.0]
@@ -175,7 +184,12 @@ def capture_in_qemu() -> None:
             h.e.write_mem(STATE_ADDR + 0x53, bytes([90 if p == 4 else 0]))
             render_one(f"cc_page{p + 1}", 1, p, sel_rows[p], 960, 640)
         h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
-        render_one("cc_evf_1024x768", 1, 0, 0, 1024, 768)
+        # Pre-star representative favorites so Video Favorites Manager preview looks informative
+        h.e.write_mem(STATE_ADDR + 0x94, bytes([0x3F, 0x10, 0x45, 0x48, 0x00, 0x00]))
+        h.e.write_mem(STATE_ADDR + 0x9A, bytes([2, 0]))  # vid_fav_cursor=2 (5.9K 29.97p), scroll=0
+        render_one("cc_disp_help", 5, 0, 0, 960, 640)
+        render_one("cc_vid_favorites", 6, 0, 13, 960, 640)
+        render_one("cc_evf_1024x768", 1, 0, 0, 1024, 768, evf=1)
         render_one("cc_lut_bar", 2, 3, 0, 960, 640)
         render_one("cc_hud_overlay", 0, 0, 0, 960, 640)
 

@@ -188,13 +188,33 @@ export const MODULE_CATALOG: ModuleItem[] = [
     defaultEnabled: false,
   },
   {
+    id: "af_afs_enhance",
+    pluginId: 1,
+    category: "af",
+    nameZh: "AF-S 单次对焦极速精准（微步细化 + 防假绿框）",
+    nameEn: "AF-S Fast & Precision (Micro-Step + Anti-False-Lock)",
+    summaryZh: "远距加速粗跳、近峰细化 25% 微步长提升大光圈精度，高信噪比快锁且暗光抑制假合焦。",
+    summaryEn: "Boosts long-defocus jump, refines near-peak micro-step by 25% for fast primes & prevents dim false-locks.",
+    defaultEnabled: false,
+  },
+  {
     id: "af_cdnn_sd",
     pluginId: 1,
     category: "af",
-    nameZh: "SD 卡增强主体识别模型加载",
-    nameEn: "SD Streaming Subject-Detection Model",
-    summaryZh: "可选从卡内读取增强版小目标人眼/主体模型，无模型文件时自动无感退回原厂。",
-    summaryEn: "Optionally loads enhanced small-subject model from SD card with automatic stock fallback.",
+    nameZh: "AI 对焦主体自由分类（11 档：人/动物/鸟/车/摩/飞机/火车）",
+    nameEn: "11-Mode AI Subject Selector (Person/Animal/Bird/Car/Moto/Plane/Train)",
+    summaryZh: "自由选择 11 档对焦主体分类，照片与视频取景实时框选主体并支持触摸点选切换，非人类分类自动屏蔽路人人脸。",
+    summaryEn: "11 selectable subject categories with live Photo+Video boxes, touch subject selection & HW face suppression.",
+    defaultEnabled: false,
+  },
+  {
+    id: "af_touch_track",
+    pluginId: 1,
+    category: "af",
+    nameZh: "照片/视频全能 AI 框选 + 点触任意目标自适应跟踪 AF",
+    nameEn: "Live Photo/Video AI Boxes + Arbitrary Tap-to-Track Auto-Extent AF",
+    summaryZh: "多目标可触摸任意白框切换主对焦；无 AI 识别目标时轻点屏幕任意物体，自动沿边缘估算主体范围并持续跟踪对焦。",
+    summaryEn: "Tap any detected box to switch focus, or tap any non-AI object to auto-estimate its silhouette extent and track continuously.",
     defaultEnabled: false,
   },
 
@@ -213,10 +233,30 @@ export const MODULE_CATALOG: ModuleItem[] = [
     id: "burst_es",
     pluginId: 2,
     category: "photo",
-    nameZh: "电子快门 H 档高速连拍突破",
-    nameEn: "E-Shutter Burst-H Speedup",
-    summaryZh: "显著提升电子快门 H 档连拍张数/秒，保留 1000 张热保护上限且不影响机械快门。",
-    summaryEn: "Boosts Electronic Shutter Burst-H fps (~7.15 -> ~9.4 fps) with 1000-shot safety guard.",
+    nameZh: "拨盘 II 专属 H+ 高速电快连拍（完整保留原厂 H）",
+    nameEn: "Dial-II Dedicated H+ E-Shutter Burst (Stock H Preserved)",
+    summaryZh: "拨盘 I 100% 保留原厂 H；拨盘 II(H) 自动切入静默 12-bit 电子快门 + 0 等待 (~12fps) 并显示 H+ 角标。",
+    summaryEn: "Keeps Drive Dial I 100% stock H; Dial II (H) engages silent 12-bit E-Shutter (~12 fps) with live H+ badge.",
+    defaultEnabled: false,
+  },
+  {
+    id: "burst_afc_12bit",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "AF-C 连拍提速 (~6.3–6.8fps) & 原生 12-bit 电快 (~12fps)",
+    nameEn: "AF-C Burst Speedup (~6.5fps) & 12-bit E-Shutter (~12fps)",
+    summaryZh: "缩减 AF-C 帧间 50ms 保持等待，并可选切原生标定 12-bit Mode 2（零偏色，不触碰机械快门安全延时）。",
+    summaryEn: "Reduces AF-C inter-frame 50ms hold and optionally enables calibrated 12-bit Mode 2 (~12 fps, zero color cast).",
+    defaultEnabled: false,
+  },
+  {
+    id: "burst_6k_boost",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "普通拍照模式预连拍开关（6 帧 RAW / 12 帧 JPG / +6K 双强）",
+    nameEn: "Normal-Photo Pre-Burst Switch (6f RAW / 12f JPG / +6K Boost)",
+    summaryZh: "直接在 P/A/S/M 普通拍照模式启用半按快门静默 12-bit 预连拍缓冲，全按即存（可选同步增强 6K 照片 260M/GOP3）。",
+    summaryEn: "Enables half-shutter silent 12-bit Pre-Burst buffering directly in P/A/S/M still modes (optional 6K 260M boost).",
     defaultEnabled: false,
   },
   {
@@ -417,11 +457,13 @@ export function applySelectionToConfigV6(
   pluginMask: number,
   baseCfg?: CcDiskCfgV6
 ): CcDiskCfgV6 {
-  const cfg: CcDiskCfgV6 = baseCfg ? { ...baseCfg, styleLutMap: [...baseCfg.styleLutMap] } : createDefaultCcConfigV6();
+  const cfg: CcDiskCfgV6 = baseCfg
+    ? { ...baseCfg, styleLutMap: [...baseCfg.styleLutMap], vidFavMask: [...(baseCfg.vidFavMask ?? [0, 0, 0, 0, 0, 0])] }
+    : createDefaultCcConfigV6();
   cfg.pluginEnableMask = pluginMask & 0xff;
 
   cfg.videoUnlock = sel.video_unlock ? 1 : 0;
-  cfg.videoMenuPreset = sel.video_menu_preset ? 1 : 0;
+  cfg.videoMenuPreset = sel.video_menu_preset ? (baseCfg?.videoMenuPreset || 1) : 0;
   cfg.video3kOg = sel.video_3k_og ? 1 : 0;
   cfg.videoTrue24p = sel.video_true24p ? 1 : 0;
   cfg.videoS3548p = sel.video_s35_48p ? 1 : 0;
@@ -436,11 +478,15 @@ export function applySelectionToConfigV6(
   cfg.video3dnrOff = sel.cinema_mode ? 1 : 0;
 
   cfg.afEnhanceMode = sel.af_enhance ? 3 : 0;
+  cfg.afAfsMode = sel.af_afs_enhance ? 3 : 0;
   cfg.afCdnnSdEn = sel.af_cdnn_sd ? 1 : 0;
+  cfg.afTouchTrackEn = sel.af_touch_track ? 2 : 0;
 
   cfg.hhrsMode = sel.hhrs_96mp ? 1 : 0;
   cfg.hhrsExtExp = sel.hhrs_96mp ? 1 : 0;
-  cfg.burstEsMode = sel.burst_es ? 1 : 0;
+  cfg.burstEsMode = sel.burst_es ? 3 : 0;
+  cfg.burstAfcMode = sel.burst_afc_12bit ? 3 : 0;
+  cfg.burst6kBoost = sel.burst_6k_boost ? 1 : 0;
   cfg.livendMode = sel.live_nd ? 2 : 0;
   cfg.timelapseAe = sel.timelapse_ae ? 1 : 0;
   cfg.dualisoMode = sel.dual_iso ? 1 : 0;
@@ -502,9 +548,13 @@ export function configV6ToSelection(cfg: CcDiskCfgV6): ModuleSelection {
     video_lpcm24: cfg.videoLpcm24 > 0,
     cinema_mode: cfg.cinemaMode > 0 || cfg.video3dnrOff > 0,
     af_enhance: cfg.afEnhanceMode > 0,
+    af_afs_enhance: (cfg.afAfsMode ?? 0) > 0,
     af_cdnn_sd: cfg.afCdnnSdEn > 0,
+    af_touch_track: (cfg.afTouchTrackEn ?? 0) > 0,
     hhrs_96mp: cfg.hhrsMode > 0 || cfg.hhrsExtExp > 0,
     burst_es: cfg.burstEsMode > 0,
+    burst_afc_12bit: (cfg.burstAfcMode ?? 0) > 0,
+    burst_6k_boost: (cfg.burst6kBoost ?? 0) > 0,
     live_nd: cfg.livendMode > 0,
     timelapse_ae: cfg.timelapseAe > 0,
     dual_iso: cfg.dualisoMode > 0,

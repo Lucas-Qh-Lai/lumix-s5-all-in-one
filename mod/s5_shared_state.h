@@ -14,6 +14,11 @@
 #define CC_VIS_LUT_BAR     2u
 #define CC_VIS_RESET_CONF  3u
 #define CC_VIS_HSS_WARN    4u
+#define CC_VIS_HELP_POPUP  5u  /* DISP (0x09) detailed option explanation overlay */
+#define CC_VIS_VID_FAV     6u  /* Video format favorites & visibility manager */
+
+#define CC_VID_FAV_BYTES   6u  /* 48-bit favorite/visibility mask for canonical MOV QIDs */
+#define CC_VID_CAT_COUNT   40u /* 40 canonical official + unlocked MOV video formats */
 
 #define CC_MAX_SD_LUTS     100u
 #define CC_NAME_LEN        32u
@@ -130,9 +135,17 @@ typedef struct {
     uint32_t frame_ticks;        /* +0x84 */
     uint32_t active_surf_w;      /* +0x88: last observed EGL surface width */
     uint32_t active_surf_h;      /* +0x8C: last observed EGL surface height */
-    uint8_t  video_menu_preset;  /* +0x90: 0=stock, 1=smart sort, 2=cinema curated, 3=compact everyday */
-    uint8_t  peaking_zebra_mode; /* +0x91: 0=stock, 1=fine peaking, 2=V-Log dual zebra, 3=both */
-    uint8_t  pad_ext[2];         /* +0x92..+0x93 */
+    uint8_t  video_menu_preset;  /* +0x90: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated */
+    uint8_t  af_afs_mode;        /* +0x91: 0=stock, 1=AF-S Fast, 2=AF-S Precision, 3=Fast+Precision */
+    uint8_t  burst_afc_mode;     /* +0x92: 0=stock, 1=AF-C Fast(2VD), 2=AF-C Max(1VD), 3=AF-C+12bit ES */
+    uint8_t  burst_6k_boost;     /* +0x93: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost */
+    uint8_t  vid_fav_mask[CC_VID_FAV_BYTES]; /* +0x94..+0x99: 48-bit favorite/show mask */
+    uint8_t  vid_fav_cursor;     /* +0x9A: cursor in CC_VIS_VID_FAV sub-screen */
+    uint8_t  vid_fav_scroll;     /* +0x9B: scroll top in CC_VIS_VID_FAV sub-screen */
+    uint8_t  anim_phase;         /* +0x9C: UI transition animation countdown (0..6) */
+    uint8_t  prev_page;          /* +0x9D: previous page index for smooth transition */
+    uint8_t  af_touch_track_en;  /* +0x9E: 0=auto(AI mode), 1=always AI box+touch select, 2=+Tap-to-Track arbitrary */
+    uint8_t  pad_ext[1];         /* +0x9F */
 } CcState;
 
 _Static_assert(sizeof(CcState) <= 256, "CcState exceeds 256B reserved before CC_LUT_LIST_ADDR");
@@ -211,9 +224,11 @@ typedef struct {
     uint8_t  gps_inject_en;      /* +0x49 */
     uint8_t  style_lut_map[8];   /* +0x4A..+0x51 */
     char     sd_fname[CC_NAME_LEN]; /* +0x52..+0x71 */
-    uint8_t  video_menu_preset;  /* +0x72: 0=stock, 1=smart sort, 2=cinema curated, 3=compact */
-    uint8_t  peaking_zebra_mode; /* +0x73: 0=stock, 1=fine peaking, 2=dual zebra, 3=both */
-    uint8_t  reserved[8];        /* +0x74..+0x7B */
+    uint8_t  video_menu_preset;  /* +0x72: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated */
+    uint8_t  af_afs_mode;        /* +0x73: bits[1:0]=af_afs_mode(0..3), bits[5:4]=af_touch_track_en(0..2) */
+    uint8_t  vid_fav_mask[CC_VID_FAV_BYTES]; /* +0x74..+0x79: 48-bit video format favorites mask */
+    uint8_t  burst_afc_mode;     /* +0x7A: 0=stock, 1=AF-C Fast(2VD), 2=AF-C Max(1VD), 3=AF-C+12bit ES */
+    uint8_t  burst_6k_boost;     /* +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost */
     uint32_t checksum;           /* +0x7C..+0x7F */
 } CcDiskCfg;
 
@@ -230,6 +245,52 @@ typedef struct {
 } S5PluginStatusTable;
 
 _Static_assert(sizeof(S5PluginStatusTable) <= 0x1000, "Plugin status table fits in 4KB");
+
+/* Lock-free Live AF Subject Overlay & Tap-to-Track Bus @ 0x071F9000 (reserved 4KB after status table).
+ * Shared between S5_AF.S5P (producer of live boxes & consumer of touch taps) and
+ * Core Control Center (Photo+Video LiveView renderer & rear touch interceptor). */
+#define S5_AF_LIVE_BUS_ADDR 0x071F9000u
+#define S5_AF_LIVE_MAGIC    0x42464135u /* "5AFB" */
+#define S5_AF_MAX_BOXES     12u
+
+#define S5_AF_BFLAG_ACTIVE  (1u << 0)   /* Primary focus target */
+#define S5_AF_BFLAG_USERSEL (1u << 1)   /* Explicitly tapped/locked by user */
+#define S5_AF_BFLAG_COAST   (1u << 2)   /* Brief occlusion coasting */
+
+#define S5_AF_TCMD_NONE     0u
+#define S5_AF_TCMD_TAP      1u          /* Tap at (tap_x, tap_y): select AI box or start arbitrary track */
+#define S5_AF_TCMD_CLEAR    2u          /* Cancel manual subject lock / arbitrary visual track */
+
+typedef struct {
+    uint16_t x1, y1, x2, y2; /* Coordinates in img_w x img_h (e.g. 384x256) */
+    uint8_t  class_id;       /* 1..6 CDNN slot, 7=Arbitrary Tap-to-Track target */
+    uint8_t  group_id;       /* 0..3 DSP group, 4=Visual Tap-to-Track */
+    uint8_t  flags;          /* S5_AF_BFLAG_* */
+    uint8_t  conf_u8;        /* 0..255 confidence */
+} S5AfLiveBox;
+
+typedef struct {
+    uint32_t    magic;
+    uint32_t    seq;
+    uint32_t    last_ts_ms;
+    uint16_t    img_w;
+    uint16_t    img_h;
+    uint8_t     box_cnt;
+    uint8_t     mode_state;      /* 0=idle, 1=AI auto, 2=AI user-tapped lock, 3=Tap-to-Track arbitrary */
+    uint8_t     pack_idx;        /* 0=stock, 1=ALL, 2=SMALL_EYE, 3=VEHICLE, 4=WILDLIFE */
+    uint8_t     pad0;
+    S5AfLiveBox boxes[S5_AF_MAX_BOXES];
+    uint32_t    tap_seq;         /* Incremented by rear touch hook */
+    uint16_t    tap_x;
+    uint16_t    tap_y;
+    uint8_t     tap_cmd;         /* S5_AF_TCMD_* */
+    uint8_t     pad1[3];
+    uint32_t    touch_select_hits;
+    uint32_t    tap_track_starts;
+    uint32_t    tap_track_frames;
+} S5AfLiveBus;
+
+_Static_assert(sizeof(S5AfLiveBus) <= 0x400, "S5AfLiveBus fits in 1KB");
 
 static inline uint32_t cc_cfg_checksum_words(const uint32_t *w, uint32_t count) {
     uint32_t sum = 0x5A5A1234u;

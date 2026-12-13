@@ -10,7 +10,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SRC_C = REPO_ROOT / "src" / "control_center.c"
+SRC_FILES = [
+    REPO_ROOT / "src" / "control_center.c",
+    REPO_ROOT / "src" / "cc_help_zh.h",
+    REPO_ROOT / "mod" / "s5_vid_catalog.h",
+]
 OUT_H = REPO_ROOT / "src" / "cc_font_zh.h"
 
 # Prefer heavier, cleaner sans-serif CJK fonts to prevent broken strokes at 24px
@@ -53,15 +57,18 @@ def load_font(candidates: list[tuple[str, int]], size: int) -> tuple[ImageFont.F
     raise FileNotFoundError(f"No suitable font found in {candidates}")
 
 
-def extract_cjk_chars(source_path: Path) -> list[str]:
-    text = source_path.read_text(encoding="utf-8")
-    no_comments = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    no_comments = re.sub(r"//[^\n]*", "", no_comments)
+def extract_cjk_chars(source_paths: list[Path]) -> list[str]:
     chars: set[str] = set()
-    for lit in re.findall(r'"([^"\n]*)"', no_comments):
-        for ch in lit:
-            if 0x80 <= ord(ch) <= 0xFFFF:
-                chars.add(ch)
+    for source_path in source_paths:
+        if not source_path.is_file():
+            continue
+        text = source_path.read_text(encoding="utf-8")
+        no_comments = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+        no_comments = re.sub(r"//[^\n]*", "", no_comments)
+        for lit in re.findall(r'"([^"\n]*)"', no_comments):
+            for ch in lit:
+                if 0x80 <= ord(ch) <= 0xFFFF:
+                    chars.add(ch)
     return sorted(chars)
 
 
@@ -115,7 +122,7 @@ def rasterize_glyph(
 def main() -> None:
     cjk_font, cjk_name = load_font(CJK_FONT_CANDIDATES, CJK_PT * SUPERSAMPLE)
     asc_font, asc_name = load_font(ASCII_FONT_CANDIDATES, ASCII_PT * SUPERSAMPLE)
-    chars = extract_cjk_chars(SRC_C)
+    chars = extract_cjk_chars(SRC_FILES)
     baseline_y = 20  # Unified baseline at y=20 inside 24px cell for crisp CJK + ASCII alignment
 
     lines: list[str] = [

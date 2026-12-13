@@ -1,6 +1,6 @@
 {
-  "guards_count": 122,
-  "guards_passed": 122,
+  "guards_count": 147,
+  "guards_passed": 147,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -474,6 +474,181 @@
       "va": "0x06faf8f4",
       "expected": "3c000000",
       "actual": "3c000000",
+      "passed": true
+    },
+    {
+      "name": "v110_afc_hold_bl",
+      "va": "0x067360e8",
+      "expected": "e9f742fc",
+      "actual": "e9f742fc",
+      "passed": true
+    },
+    {
+      "name": "v110_burst_commit_eshut_bl",
+      "va": "0x067360b6",
+      "expected": "72f507f8",
+      "actual": "72f507f8",
+      "passed": true
+    },
+    {
+      "name": "v110_still_preburst_enq_bl",
+      "va": "0x065c2d0c",
+      "expected": "96f1cffd",
+      "actual": "96f1cffd",
+      "passed": true
+    },
+    {
+      "name": "v110_es_12bit_sensor_bl",
+      "va": "0x064a812c",
+      "expected": "78f0b5fb",
+      "actual": "78f0b5fb",
+      "passed": true
+    },
+    {
+      "name": "v110_afs_step_bl",
+      "va": "0x0661154c",
+      "expected": "fff725ff",
+      "actual": "fff725ff",
+      "passed": true
+    },
+    {
+      "name": "v110_afs_confirm_bl",
+      "va": "0x065ff0ba",
+      "expected": "fdf703fa",
+      "actual": "fdf703fa",
+      "passed": true
+    },
+    {
+      "name": "v110_afc_hist_bl",
+      "va": "0x06602560",
+      "expected": "fff7d1fe",
+      "actual": "fff7d1fe",
+      "passed": true
+    },
+    {
+      "name": "v110_af_dsp_out_bl",
+      "va": "0x067f3720",
+      "expected": "75f71efb",
+      "actual": "75f71efb",
+      "passed": true
+    },
+    {
+      "name": "v110_af_dsp_submit_bl",
+      "va": "0x067f380c",
+      "expected": "49f7a2f9",
+      "actual": "49f7a2f9",
+      "passed": true
+    },
+    {
+      "name": "v110_af_hw_face_bl",
+      "va": "0x06702ba0",
+      "expected": "fff7effb",
+      "actual": "fff7effb",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_1_bl",
+      "va": "0x06702478",
+      "expected": "00f0c6fe",
+      "actual": "00f0c6fe",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_2_bl",
+      "va": "0x06702bdc",
+      "expected": "00f014fb",
+      "actual": "00f014fb",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_3_bl",
+      "va": "0x06701824",
+      "expected": "01f0f0fc",
+      "actual": "01f0f0fc",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_4_bl",
+      "va": "0x06701840",
+      "expected": "01f0e2fc",
+      "actual": "01f0e2fc",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_5_bl",
+      "va": "0x06701860",
+      "expected": "01f0d2fc",
+      "actual": "01f0d2fc",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_6_bl",
+      "va": "0x066f9ca2",
+      "expected": "09f0b1fa",
+      "actual": "09f0b1fa",
+      "passed": true
+    },
+    {
+      "name": "v110_af_anm_en_7_bl",
+      "va": "0x06703188",
+      "expected": "00f03ef8",
+      "actual": "00f03ef8",
+      "passed": true
+    },
+    {
+      "name": "v110_6kphoto_200m_rec0",
+      "va": "0x06a077e8",
+      "expected": "00c2eb0b",
+      "actual": "00c2eb0b",
+      "passed": true
+    },
+    {
+      "name": "v110_6kphoto_gop_rec0",
+      "va": "0x06a0780c",
+      "expected": "0f000000",
+      "actual": "0f000000",
+      "passed": true
+    },
+    {
+      "name": "v110_6kphoto_200m_rec1",
+      "va": "0x06a079b8",
+      "expected": "00c2eb0b",
+      "actual": "00c2eb0b",
+      "passed": true
+    },
+    {
+      "name": "v110_6kphoto_gop_rec1",
+      "va": "0x06a079dc",
+      "expected": "0f000000",
+      "actual": "0f000000",
+      "passed": true
+    },
+    {
+      "name": "v110_jt_00ae",
+      "va": "0x067e7088",
+      "expected": "fa030000",
+      "actual": "fa030000",
+      "passed": true
+    },
+    {
+      "name": "v110_jt_00af",
+      "va": "0x067e708c",
+      "expected": "fa030000",
+      "actual": "fa030000",
+      "passed": true
+    },
+    {
+      "name": "v110_jt_00b4",
+      "va": "0x067e70a0",
+      "expected": "fa030000",
+      "actual": "fa030000",
+      "passed": true
+    },
+    {
+      "name": "v110_jt_00d4",
+      "va": "0x067e7120",
+      "expected": "fa030000",
+      "actual": "fa030000",
       "passed": true
     },
     {

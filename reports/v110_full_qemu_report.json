@@ -1,7 +1,7 @@
 {
   "version": "1.1.0",
-  "total": 18,
-  "passed": 18,
+  "total": 20,
+  "passed": 20,
   "all_passed": true,
   "tests": {
     "base_identity_stock_ecdsa": {
@@ -21,12 +21,33 @@
       "loaded_plugins": 8,
       "active_hooks_on_boot": 0
     },
-    "dual_dials_and_half_shutter_instant_exit": {
+    "dual_dials_disp_help_and_half_shutter_instant_exit": {
       "passed": true
     },
-    "bug1_video_unlock_no_grey_no_54k": {
+    "bug1_video_unlock_favorites_c4k60_no_54k": {
       "passed": true,
-      "ntsc_wl_ptr": "0x87150f30"
+      "ntsc_wl_ptr": "0x87151ae0"
+    },
+    "af_live_box_bus_and_touch_multi_subject_select": {
+      "passed": true,
+      "selected_box": [
+        220,
+        60,
+        320,
+        190
+      ]
+    },
+    "af_tap_to_track_auto_extent_and_moving_lock": {
+      "passed": true,
+      "auto_extent_wh": [
+        88,
+        76
+      ],
+      "tracked_center": [
+        184,
+        122
+      ],
+      "conf": 254
     },
     "p15_af_enhance_anti_pulse_and_release": {
       "passed": true,
@@ -44,13 +65,15 @@
       "passed": true,
       "cfg_bytes": 128
     },
-    "bug5_evf_1024x768_and_lcd_960x640_zero_bleed": {
-      "passed": true
+    "bug5_lcd_evf_viewport_2drle_speed_and_slide_touch": {
+      "passed": true,
+      "lcd_vg_clear_calls": 3087,
+      "lcd_vg_setfv_calls": 95
     },
     "bug7_persistent_shutoff_mode2": {
       "passed": true
     },
-    "p_photo_all_engines_hooked": {
+    "p_photo_all_engines_and_burst_6k_hooked": {
       "passed": true
     },
     "p_color_arri_logc3_dither_bind_playback_guard": {

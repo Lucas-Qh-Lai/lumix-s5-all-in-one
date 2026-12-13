@@ -21,6 +21,13 @@ import {
   MODULE_CATALOG,
   PLUGIN_FILES,
 } from "../src/core/moduleCatalog.js";
+import {
+  buildOfficialVideoMask,
+  countStarredVideoFormats,
+  isVideoFormatStarred,
+  toggleVideoFormatStar,
+  VIDEO_FORMAT_CATALOG,
+} from "../src/core/videoCatalog.js";
 import { UPSTREAM_CREDITS, APP_VERSION } from "../src/core/constants.js";
 import {
   deployToSdCard,
@@ -38,6 +45,11 @@ test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/impo
   assert.equal(def.shutoffMode, 0);
   assert.equal(def.ttlMode, 0);
   assert.equal(def.lutHotkey, 0);
+  assert.equal(def.videoMenuPreset, 0); // Dev default: official formats only
+  assert.equal(def.afAfsMode, 0);
+  assert.equal(def.burstAfcMode, 0);
+  assert.equal(def.burst6kBoost, 0);
+  assert.deepEqual(def.vidFavMask, [0, 0, 0, 0, 0, 0]);
 
   const encoded = encodeCcDiskCfgV6(def);
   assert.equal(encoded.byteLength, CC_CFG_SIZE);
@@ -45,12 +57,24 @@ test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/impo
   assert.equal(view.getUint32(0, true), CC_CFG_MAGIC);
   assert.equal(view.getUint32(4, true), CC_CFG_VERSION);
 
+  let favMask = buildOfficialVideoMask();
+  assert.equal(VIDEO_FORMAT_CATALOG.length, 40);
+  assert.equal(isVideoFormatStarred(favMask, 0), false); // 6K OG is unlocked, not official
+  favMask = toggleVideoFormatStar(favMask, 0);
+  assert.equal(isVideoFormatStarred(favMask, 0), true);
+  assert.ok(countStarredVideoFormats(favMask) >= 16);
+
   const custom = {
     ...def,
     videoUnlock: 1,
     video3kOg: 1,
+    videoMenuPreset: 1,
     afEnhanceMode: 1,
     afDampingLvl: 2,
+    afAfsMode: 3,
+    burstAfcMode: 3,
+    burst6kBoost: 1,
+    vidFavMask: favMask,
     sdPlaybackFix: 1,
     shutoffMode: 2,
     synchroHzOff: -15,

@@ -96,61 +96,252 @@ def run_suite() -> dict:
             "active_hooks_on_boot": active_hooks,
         }
 
-        # 2. Open Control Center & test Front/Rear Dual Dials + Half-Press Shutter Instant Exit!
+        # 2. Open Control Center & test REAL S5 Front/Rear Dual Dials + Key-Release Filter + DISP Help Popup + Half-Press Shutter Instant Exit!
         assert h.open_control_center() == 1
         assert h.state_byte(0x04) == 1  # CC_VIS_MENU
         assert h.state_byte(0x05) == 0  # page 0
 
-        # Front dial CW (0x0F) switches to page 1 (AF Enhancement), CCW (0x0E) returns to page 0
-        h.gui_key(0x0F)
-        assert h.state_byte(0x05) == 1, "Front dial CW did not switch to Page 1"
-        h.gui_key(0x0E)
-        assert h.state_byte(0x05) == 0, "Front dial CCW did not return to Page 0"
+        # Key-release events ((2<<16)|key) MUST be ignored (no double trigger!)
+        h.gui_key((2 << 16) | 0x1F)
+        assert h.state_byte(0x05) == 0, "Key-release event should be ignored!"
 
-        # Rear dial CW (0x2D) scrolls cursor down
-        h.gui_key(0x2D)
-        assert h.state_byte(0x06) == 1, "Rear dial CW did not move cursor down"
-        h.gui_key(0x2C)
-        assert h.state_byte(0x06) == 0, "Rear dial CCW did not move cursor up"
+        # Real S5 Front Dial CW (0x1F) & Rear Top Dial CW (0x11) BOTH switch category pages!
+        h.gui_key(0x1F)
+        assert h.state_byte(0x05) == 1, "Real S5 Front Dial CW (0x1F) did not switch to Page 1"
+        h.gui_key(0x1E)
+        assert h.state_byte(0x05) == 0, "Real S5 Front Dial CCW (0x1E) did not return to Page 0"
+        h.gui_key(0x11)
+        assert h.state_byte(0x05) == 1, "Real S5 Rear Top Dial CW (0x11) did not switch to Page 1"
+        h.gui_key(0x10)
+        assert h.state_byte(0x05) == 0, "Real S5 Rear Top Dial CCW (0x10) did not return to Page 0"
+
+        # Real S5 Rear Control Wheel (0x0F/0x0E) & D-Pad Down/Up (6/5) move cursor Up/Down!
+        h.gui_key(0x0F)
+        assert h.state_byte(0x06) == 1, "Rear Control Wheel CW (0x0F) did not move cursor down"
+        h.gui_key(6)
+        assert h.state_byte(0x06) == 2, "D-Pad Down (6) did not move cursor down"
+        h.gui_key(5)
+        assert h.state_byte(0x06) == 1, "D-Pad Up (5) did not move cursor up"
+        h.gui_key(0x0E)
+        assert h.state_byte(0x06) == 0, "Rear Control Wheel CCW (0x0E) did not move cursor up"
+
+        # Real S5 D-Pad Right (4) / Left (3) adjust / toggle option value (NOT move cursor)!
+        h.gui_key(4)
+        assert h.state_byte(0x06) == 0 and h.state_byte(0x0C) == 1, "D-Pad Right (4) did not toggle row 0"
+        h.gui_key(3)
+        assert h.state_byte(0x06) == 0 and h.state_byte(0x0C) == 0, "D-Pad Left (3) did not restore row 0"
+
+        # DISP (0x09) opens detailed Chinese help popup (CC_VIS_HELP_POPUP = 5), DISP/BACK closes cleanly
+        h.gui_key(0x09)
+        assert h.state_byte(0x04) == 5, f"DISP (0x09) failed to open Help Popup, got vis={h.state_byte(0x04)}"
+        h.gui_key(0x09)
+        assert h.state_byte(0x04) == 1, "Second DISP failed to close Help Popup"
 
         # Half-press shutter (gui_key=1) MUST close menu AND pass through to stock camera!
         stock_before = len(h.stock)
         h.gui_key(1)
         assert h.state_byte(0x04) == 0, "Half-press shutter failed to close menu!"
         assert len(h.stock) == stock_before + 1, "Half-press shutter was consumed instead of passing to camera!"
-        results["dual_dials_and_half_shutter_instant_exit"] = {"passed": True}
+        results["dual_dials_disp_help_and_half_shutter_instant_exit"] = {"passed": True}
 
-        # 3. Bug 1: Enable Video features + Native Menu Smart Sort -> verify unlocked tables, True 24p (incl. 0xEE/0xF2), NO 0xEF/0xF0
+        # 3. Bug 1 + Video Format Favorites Manager:
+        #    Dev default video_menu_preset MUST be 0 (Official formats only), then test Favorites (1) & Smart Sort (2)!
         assert h.open_control_center() == 1
-        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Sort)
+        assert h.state_byte(0x90) == 0, "Dev default video_menu_preset MUST be 0 (official only)!"
+
+        # Open Video Format Favorites Manager via Page 0 Row 13 (SET -> CC_VIS_VID_FAV = 6)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([13]))
+        h.gui_key(7)
+        assert h.state_byte(0x04) == 6, f"Page 0 Row 13 failed to open Video Favorites, vis={h.state_byte(0x04)}"
+        # Star item 0 (6K OG 23.98p 0x00ED) and item 2 (5.9K 29.97p 0x00F4)
+        h.gui_key(7)        # star bit 0
+        h.gui_key(6)        # Real S5 DOWN (6) -> bit 1
+        h.gui_key(6)        # Real S5 DOWN (6) -> bit 2
+        h.gui_key(7)        # star bit 2
+        assert (h.state_byte(0x94) & 0x05) == 0x05, f"vid_fav_mask bits 0,2 not starred: {hex(h.state_byte(0x94))}"
+        h.gui_key(10)       # BACK returns to CC_VIS_MENU
+        assert h.state_byte(0x04) == 1
+
+        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Mode -> 1=Favorites)
         for r in (0, 1, 2, 4, 10, 11, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)  # SET
         assert h.state_byte(0x0C) == 1 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
-        assert h.state_byte(0x90) == 1, "video_menu_preset not enabled"
+        assert h.state_byte(0x90) == 1, "video_menu_preset not switched to 1 (Favorites Only)"
         assert h.e.read_mem(0x06693104, 4) != bytes.fromhex("bef73bff"), "Native video menu_copy hook missing"
+        # Check jump table patches for 4K-A / True 24p (0x03FA -> 0x03FC)
+        assert struct.unpack("<I", h.e.read_mem(0x067E7088, 4))[0] == 0x03FC, "JT 0x00AE not unlocked"
+        assert struct.unpack("<I", h.e.read_mem(0x067E7120, 4))[0] == 0x03FC, "JT 0x00D4 not unlocked"
         # Check NTSC FPS admission patch 0x066B7898 == 0x219B & Cinema 0x06514FBC == 0xE006
         assert struct.unpack("<H", h.e.read_mem(0x066B7898, 2))[0] == 0x219B
         assert struct.unpack("<H", h.e.read_mem(0x06514FBC, 2))[0] == 0xE006
-        # Verify pointer redirected to S5_VID.S5P aligned table (has 0x00ED, 0x00EE, 0x00F2; NO 0x00EF/0x00F0)
+        # Verify pointer redirected to S5_VID.S5P aligned table (has 0x00ED, 0x00EE, 0x00F2, C4K 60p 0x008B; NO 0x00EF/0x00F0)
         ntsc_wl_ptr = struct.unpack("<I", h.e.read_mem(0x06462C34, 4))[0]
         assert ntsc_wl_ptr != 0x06F15E30
         wl_words = struct.unpack("<64H", h.e.read_mem(ntsc_wl_ptr & 0x7FFFFFFF, 128))
-        assert 0x00ED in wl_words and 0x00EE in wl_words and 0x00F2 in wl_words
+        assert 0x00ED in wl_words and 0x00EE in wl_words and 0x00F2 in wl_words and 0x008B in wl_words
         assert 0x00EF not in wl_words and 0x00F0 not in wl_words
-        results["bug1_video_unlock_no_grey_no_54k"] = {"passed": True, "ntsc_wl_ptr": hex(ntsc_wl_ptr)}
+        results["bug1_video_unlock_favorites_c4k60_no_54k"] = {"passed": True, "ntsc_wl_ptr": hex(ntsc_wl_ptr)}
 
-        # 4. P15 AF Enhancement: Enable Video Anti-Pulse on Page 1 & verify ALL 9 AF-C hooks + pulse damping + 3-vote release!
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0
+        # 4. P15 AF-C + AF-S + 11-Mode AI Subject Category Filter: verify ALL 21 AF hooks + orphan G3->G2 promotion!
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0 = AF-C mode
         h.gui_key(7)  # SET -> mode=1 (Video Anti-Pulse)
         assert h.state_byte(0x18) == 1
-        # Verify ALL 9 AF-C State-2 / State-3 / State-4 hooks are installed!
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))     # Page 1, Row 2 = AF-S mode
+        h.gui_key(7)  # 1=Fast
+        h.gui_key(7)  # 2=Precision
+        h.gui_key(7)  # 3=Fast+Precision
+        assert h.state_byte(0x91) == 3, f"af_afs_mode expected 3, got {h.state_byte(0x91)}"
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))     # Page 1, Row 3 = AI Subject Category (cycle -> 7=Moto Only, mask 0x08)
+        for _ in range(7):
+            h.gui_key(7)
+        assert h.state_byte(0x1A) == 7, f"af_cdnn_sd_en expected 7 (Moto Only), got {h.state_byte(0x1A)}"
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))     # Page 1, Row 4 = Live AI Box + Touch Select + Arbitrary Tap-to-Track
+        h.gui_key(7)  # 1 = Always AI Box + Touch Select
+        h.gui_key(7)  # 2 = Full: AI Box + Touch Select + Arbitrary Tap-to-Track
+        assert h.state_byte(0x9E) == 2, f"af_touch_track_en expected 2, got {h.state_byte(0x9E)}"
+        # Verify ALL 10 AF-C + 2 AF-S + 10 ARM Subject Filter / Live Y-Plane Submit hooks are installed!
         for af_va, orig_hex in (
-            (0x0661148E, "15f093f9"), (0x0660257E, "fff73efc"), (0x0660276A, "fff748fb"),
-            (0x065FEF2E, "24f021fc"), (0x066115DE, "fff7dcfe"), (0x065FE542, "fff759fd"),
+            (0x0661148E, "15f093f9"), (0x06602560, "fff7d1fe"), (0x0660257E, "fff73efc"),
+            (0x0660276A, "fff748fb"), (0x065FEF2E, "24f021fc"), (0x066115DE, "fff7dcfe"),
+            (0x0661154C, "fff725ff"), (0x065FF0BA, "fdf703fa"), (0x065FE542, "fff759fd"),
             (0x065FE57E, "fff73bfd"), (0x065FE5BC, "fff71cfd"), (0x06606A18, "f7f752fc"),
+            (0x067F3720, "75f71efb"), (0x067F380C, "49f7a2f9"), (0x06702BA0, "fff7effb"),
+            (0x06702478, "00f0c6fe"), (0x06702BDC, "00f014fb"), (0x06701824, "01f0f0fc"),
+            (0x06701840, "01f0e2fc"), (0x06701860, "01f0d2fc"), (0x066F9CA2, "09f0b1fa"),
+            (0x06703188, "00f03ef8"),
         ):
-            assert h.e.read_mem(af_va, 4) != bytes.fromhex(orig_hex), f"AF-C hook @ {hex(af_va)} missing!"
+            assert h.e.read_mem(af_va, 4) != bytes.fromhex(orig_hex), f"AF hook @ {hex(af_va)} missing!"
+
+        # Helper to decode Thumb-2 BL target
+        def decode_bl(site_va: int) -> int:
+            hw1_d, hw2_d = struct.unpack("<HH", h.e.read_mem(site_va, 4))
+            sd_b = (hw1_d >> 10) & 1
+            j1_d, j2_d = (hw2_d >> 13) & 1, (hw2_d >> 11) & 1
+            disp_d = (sd_b << 24) | (((j1_d ^ 1) ^ sd_b) << 23) | (((j2_d ^ 1) ^ sd_b) << 22) | ((hw1_d & 0x3FF) << 12) | ((hw2_d & 0x7FF) << 1)
+            if sd_b:
+                disp_d -= (1 << 25)
+            return (site_va + 4 + disp_d) & 0xFFFFFFFF
+
+        dsp_hook_fn = decode_bl(0x067F3720)
+        submit_hook_fn = decode_bl(0x067F380C)
+        h.e.breakpoint_add(0x06768D60)
+        h.e.breakpoint_add(0x0673CB54)
+
+        def call_dsp_out(hdr_va: int) -> None:
+            h.e.write_reg(0, hdr_va)
+            h.e.write_reg("sp", 0x0A002FF0)
+            h.e.write_reg("lr", 0x0A003F00 | 1)
+            h.e.write_reg("cpsr", 0x600001D3)
+            h.jump(dsp_hook_fn | 1)
+            while True:
+                h.e.resume(timeout=10)
+                pc = h.e.read_reg("pc")
+                if pc == 0x0A003F00:
+                    break
+                if pc == 0x06768D60:
+                    h.ret()
+                else:
+                    h.handle(pc)
+
+        def call_dsp_submit(req_va: int) -> None:
+            h.e.write_reg(0, req_va)
+            h.e.write_reg(1, 0)
+            h.e.write_reg("sp", 0x0A002FF0)
+            h.e.write_reg("lr", 0x0A003F00 | 1)
+            h.e.write_reg("cpsr", 0x600001D3)
+            h.jump(submit_hook_fn | 1)
+            while True:
+                h.e.resume(timeout=15)
+                pc = h.e.read_reg("pc")
+                if pc == 0x0A003F00:
+                    break
+                if pc == 0x0673CB54:
+                    h.ret(0)
+                else:
+                    h.handle(pc)
+
+        # 6b. Execute af_dsp_out_filter_hook live: verify Person(1) & Car(3) masked out AND 2 orphan Motos promoted to G2 + published to S5AfLiveBus!
+        hdr_va, dets_va = 0x0A001000, 0x0A001100
+        AF_LIVE_BUS = 0x071F9000
+        dets_buf = bytearray(40 * 16)
+        struct.pack_into("<BBHHHHHI", dets_buf, 0 * 16, 1, 0, 10, 10, 80, 180, 0, 0x3F666666)    # G0[0]: Person (cls 1 -> masked)
+        struct.pack_into("<BBHHHHHI", dets_buf, 20 * 16, 3, 0, 100, 50, 200, 150, 0, 0x3F4CCCCD) # G2[0]: Car (cls 3 -> masked)
+        struct.pack_into("<BBHHHHHI", dets_buf, 30 * 16, 4, 0, 40, 60, 120, 160, 0, 0x3F59999A)  # G3[0]: Moto #1
+        struct.pack_into("<BBHHHHHI", dets_buf, 31 * 16, 4, 0, 220, 60, 320, 190, 0, 0x3F500000) # G3[1]: Moto #2
+        h.e.write_mem(dets_va, bytes(dets_buf))
+        h.e.write_mem(hdr_va, struct.pack("<IIHHI", 1, 100, 384, 256, dets_va))
+        call_dsp_out(hdr_va)
+        out_dets = h.e.read_mem(dets_va, 40 * 16)
+        assert out_dets[0 * 16] == 0, "Person (slot 1) was NOT masked out in Moto-Only mode!"
+        assert out_dets[20 * 16] == 4 and out_dets[21 * 16] == 4, "Both orphan Motos were NOT promoted to Group 2!"
+        assert out_dets[30 * 16] == 0, "Promoted Motos were not cleared from Group 3!"
+        bus_hdr = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        assert bus_hdr[0] == 0x42464135 and bus_hdr[5] == 2 and bus_hdr[6] == 1, f"S5AfLiveBus mismatch: {bus_hdr}"
+
+        # 6c. Touchscreen Multi-Subject Selection in LiveView: close menu, tap Moto #2 @ (270, 125) -> verify Moto #2 promoted to slot 0!
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([0]))     # CC_VIS_OFF (LiveView shooting!)
+        h.e.write_mem(0x0B392E98, struct.pack("<I", 0x1001))  # LiveView OSD screen
+        h.e.write_mem(0x08AA0CA7, bytes([0]))            # Not Playback
+        h.e.write_mem(0x08C98790, struct.pack("<I", 0))  # Real S5 EVF flag = 0 (LCD active)
+        tap_x_640 = (270 * 640) // 384
+        tap_y_480 = (125 * 480) // 256
+        h.rear_touch(tap_x_640, tap_y_480, event=1)
+        # Next DSP frame with both Motos: Moto #2 MUST win slot 0 & mode_state == 2 (User-Selected)!
+        h.e.write_mem(dets_va, bytes(dets_buf))
+        call_dsp_out(hdr_va)
+        sel_dets = h.e.read_mem(dets_va, 40 * 16)
+        sel_cls, _, sx1, sy1, sx2, sy2 = struct.unpack_from("<BBHHHH", sel_dets, 20 * 16)
+        assert sel_cls == 4 and sx1 == 220 and sx2 == 320, f"Tapped Moto #2 did not lock to slot 0: {(sel_cls, sx1, sy1, sx2, sy2)}"
+        bus_hdr2 = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        assert bus_hdr2[6] == 2, f"Expected mode_state=2 (User-Selected AI), got {bus_hdr2[6]}"
+        results["af_live_box_bus_and_touch_multi_subject_select"] = {"passed": True, "selected_box": [sx1, sy1, sx2, sy2]}
+
+        # 6d. Arbitrary Non-AI Tap-to-Track + Auto Subject-Extent Estimation + Moving Object Tracking!
+        # Feed empty AI frame so no AI boxes exist, then tap an arbitrary bright object at (170, 115) in live 384x256 Y-plane!
+        empty_dets = bytes(40 * 16)
+        h.e.write_mem(dets_va, empty_dets)
+        call_dsp_out(hdr_va)
+        y_va, req_va = 0x0A010000, 0x0A001800
+
+        def build_synth_y(obj_x1: int, obj_y1: int, obj_x2: int, obj_y2: int) -> bytes:
+            buf = bytearray([40] * (384 * 256))
+            for yy in range(obj_y1, obj_y2):
+                row_off = yy * 384
+                for xx in range(obj_x1, obj_x2):
+                    # High-contrast textured object (Y ~ 195..225) against dark background (Y=40)
+                    buf[row_off + xx] = 200 + (((xx - obj_x1) ^ (yy - obj_y1)) & 0x1F)
+            return bytes(buf)
+
+        h.e.write_mem(y_va, build_synth_y(130, 80, 210, 150))  # 80x70 object centered at (170, 115)
+        h.e.write_mem(req_va, struct.pack("<IIHHIIIIIII3I", 1, 0, 384, 256, 0, y_va, 384, 0, 0, 384, 256, 0, 0, 0))
+        # Tap right on the arbitrary object at (170, 115)
+        h.rear_touch((170 * 640) // 384, (115 * 480) // 256, event=1)
+        call_dsp_submit(req_va)
+        bus_trk1 = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        b1 = struct.unpack("<HHHHBBBB", h.e.read_mem(AF_LIVE_BUS + 20, 12))
+        assert bus_trk1[6] == 3 and b1[4] == 7, f"Arbitrary Tap-to-Track failed to start: hdr={bus_trk1}, box={b1}"
+        est_w, est_h = b1[2] - b1[0], b1[3] - b1[1]
+        assert 55 <= est_w <= 115 and 48 <= est_h <= 105, f"Auto extent estimation out of range: w={est_w}, h={est_h} (true 80x70)"
+        # Frame 2 & 3: move the object by (+16, +8) -> new center (186, 123)!
+        h.e.write_mem(y_va, build_synth_y(146, 88, 226, 158))
+        call_dsp_submit(req_va)
+        call_dsp_submit(req_va)
+        b2 = struct.unpack("<HHHHBBBB", h.e.read_mem(AF_LIVE_BUS + 20, 12))
+        trk_cx, trk_cy = (b2[0] + b2[2]) // 2, (b2[1] + b2[3]) // 2
+        assert 178 <= trk_cx <= 194 and 117 <= trk_cy <= 130, f"Visual tracker failed to follow (+16,+8) move: cx={trk_cx}, cy={trk_cy}, box={b2}"
+        # Verify DSP-out hook injects tracked arbitrary object directly into Group 2[0] + AF_CDNN_BOX_VA!
+        h.e.write_mem(dets_va, empty_dets)
+        call_dsp_out(hdr_va)
+        inj_cls, _, ix1, iy1, ix2, iy2 = struct.unpack_from("<BBHHHH", h.e.read_mem(dets_va, 40 * 16), 20 * 16)
+        cdnn_box = struct.unpack("<IIIIB", h.e.read_mem(0x090C663C, 17))
+        assert inj_cls == 3 and cdnn_box[4] == 1 and cdnn_box[0] == ix1, f"Tap-to-Track HW AF injection failed: {(inj_cls, ix1, iy1, ix2, iy2)} vs {cdnn_box}"
+        results["af_tap_to_track_auto_extent_and_moving_lock"] = {
+            "passed": True, "auto_extent_wh": [est_w, est_h], "tracked_center": [trk_cx, trk_cy], "conf": b2[7],
+        }
+        # Restore OSD screen & re-open Control Center menu for remaining tests
+        h.e.write_mem(0x0B392E98, struct.pack("<I", 0))
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))
         af_bl_now = h.e.read_mem(0x0661148E, 4)
         # Break at AF_WOBBLE_ORIG_FN (0x066267B8) to return cleanly while testing our hook logic
         h.e.breakpoint_add(0x066267B8)
@@ -251,15 +442,18 @@ def run_suite() -> dict:
         assert struct.unpack_from("<I", saved_cfg, 0x7C)[0] == cc_checksum_128(saved_cfg)
         results["bug6_live_photo_isolation_and_cfg_v6"] = {"passed": True, "cfg_bytes": len(saved_cfg)}
 
-        # 8. Bug 5 (EVF 1024x768 & LCD 960x640 full-surface zero bleed-through!)
+        # 8. Bug 5 + Real S5 LCD Top-Left 960x640 vs EVF Centered 1024x768 + 2D-RLE Speedup + Continuous Slide Touch!
         vg_geti, vg_seti, vg_setfv, vg_clear, egl_query = (
             0x065D9450, 0x065D93D6, 0x065D93F2, 0x065D9B0C, 0x064C2180
         )
         for a in (vg_geti, vg_seti, vg_setfv, vg_clear, egl_query):
             h.e.breakpoint_add(a)
         egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
-        for surf_w, surf_h in ((960, 640), (1024, 768)):
-            first_rect = None
+
+        def render_frame_probe(surf_w: int, surf_h: int, evf_active: int) -> tuple[list[tuple[int, int, int, int]], int]:
+            h.e.write_mem(0x08C98790, struct.pack("<I", evf_active))
+            rects_seen: list[tuple[int, int, int, int]] = []
+            setfv_cnt = 0
             h.e.write_reg(0, 1)
             h.e.write_reg(1, 1)
             h.e.write_reg("sp", 0x0A002FF0)
@@ -277,18 +471,57 @@ def run_suite() -> dict:
                     h.ret(1)
                 elif pc == vg_geti:
                     h.ret(1)
-                elif pc in (vg_seti, vg_setfv):
+                elif pc == vg_seti:
+                    h.ret()
+                elif pc == vg_setfv:
+                    setfv_cnt += 1
                     h.ret()
                 elif pc == vg_clear:
-                    if first_rect is None:
-                        first_rect = (h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2), h.e.read_reg(3))
+                    rects_seen.append((h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2), h.e.read_reg(3)))
                     h.ret()
                 else:
                     h.handle(pc)
-            assert first_rect == (0, 0, surf_w, surf_h), (
-                f"Surface {surf_w}x{surf_h} first vgClear did not cover full screen: {first_rect}"
-            )
-        results["bug5_evf_1024x768_and_lcd_960x640_zero_bleed"] = {"passed": True}
+            return rects_seen, setfv_cnt
+
+        # 8a. Real S5 Rear LCD on 1024x768 surface (EVF=0): full 1024x768 clear + UI pinned at top-left (x=0, y_top=0 -> vg_y=712)!
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([0, 0]))  # Page 0
+        lcd_rects, lcd_setfv = render_frame_probe(1024, 768, 0)
+        assert lcd_rects[0] == (0, 0, 1024, 768), f"LCD full-surface clear failed: {lcd_rects[0]}"
+        assert lcd_rects[1] == (0, 768 - 56, 960, 56), f"LCD header not top-left aligned (0,0,960,56): {lcd_rects[1]}"
+        assert len(lcd_rects) < 3400, f"2D-RLE speedup regression: {len(lcd_rects)} vgClear calls (expected <3400)"
+
+        # 8b. Real S5 EVF on 1024x768 surface (EVF=1): full 1024x768 clear + UI centered (pad_x=32, pad_y=64 -> vg_y=648)!
+        evf_rects, _ = render_frame_probe(1024, 768, 1)
+        assert evf_rects[0] == (0, 0, 1024, 768), f"EVF full-surface clear failed: {evf_rects[0]}"
+        assert evf_rects[1] == (32, 768 - 64 - 56, 960, 56), f"EVF header not centered (32,64): {evf_rects[1]}"
+
+        # 8c. Re-render LCD frame so touch regions match LCD (0,0,960,640), then verify continuous finger-slide (event=3)!
+        render_frame_probe(1024, 768, 0)
+        # Touch Sidebar Tab 0 (x=60/960*640=40, y=80/640*480=60), then SLIDE down without lifting to Tab 3 (y=280/640*480=210)!
+        h.rear_touch(40, 60, event=1)
+        assert h.state_byte(0x05) == 0
+        h.rear_touch(40, 210, event=3)
+        assert h.state_byte(0x05) == 3, f"Continuous sidebar slide failed: page={h.state_byte(0x05)} (expected 3)"
+        h.rear_touch(40, 210, event=2)  # lift finger
+        # Re-render Page 3, then press Value Pill on Row 1 (lut_slot) & scrub right (event=3, dx=+60px) -> lut_slot steps!
+        render_frame_probe(1024, 768, 0)
+        slot_before = h.state_byte(0x23)
+        # Row 1 value pill is at x ~ 750/960*640=500, y ~ 178/640*480=134
+        h.rear_touch(500, 134, event=1)
+        slot_after_tap = h.state_byte(0x23)
+        h.rear_touch(540, 134, event=3)
+        slot_after_slide = h.state_byte(0x23)
+        h.rear_touch(540, 134, event=2)
+        assert slot_after_tap != slot_before and slot_after_slide != slot_after_tap, (
+            f"Value pill tap+slide scrub failed: {slot_before} -> {slot_after_tap} -> {slot_after_slide}"
+        )
+        # Restore Page 3 lut_slot=0 for deterministic downstream tests
+        h.e.write_mem(STATE_ADDR + 0x23, bytes([0]))
+        results["bug5_lcd_evf_viewport_2drle_speed_and_slide_touch"] = {
+            "passed": True,
+            "lcd_vg_clear_calls": len(lcd_rects),
+            "lcd_vg_setfv_calls": lcd_setfv,
+        }
 
         # 9. Bug 7 (Persistent Shutoff mode=2: verifies S4/S6 BL hooks installed)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 15]))  # Page 5, Row 15 = shutoff_mode
@@ -299,25 +532,40 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x066C113C, 4) != bytes.fromhex("78f161fd")
         results["bug7_persistent_shutoff_mode2"] = {"passed": True}
 
-        # 9b. S5_PHOTO.S5P deep verification (HHRS 0x501, PR #111 E-Shutter, Live ND16, TL-AE, HZOOM, Beauty)
+        # 9b. S5_PHOTO.S5P deep verification (HHRS 0x501, Dial-II H+ E-Shutter, AF-C Burst + 12-bit ES, Normal Pre-Burst + 6K 260M, Live ND16, TL-AE, HZOOM, Beauty)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
-        for r in (0, 2, 3, 4, 6, 7):
+        for r in (0, 2, 3, 4, 5, 6, 8, 9):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
+        # Step burst_afc_mode (row 3) from 1 -> 3 & preburst_mode (row 4) from 1 -> 3 (Normal+6K Dual Boost)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
+        h.gui_key(7)  # 2
+        h.gui_key(7)  # 3
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))
+        h.gui_key(7)  # 2 = Normal 12f JPG
+        h.gui_key(7)  # 3 = Normal + 6K 260M Dual Boost
         assert h.state_byte(0x1B) == 1  # hhrs_mode (0x501 8-frame)
-        assert h.state_byte(0x1D) == 1  # burst_es_mode (PR #111)
+        assert h.state_byte(0x1D) == 1  # burst_es_mode (1 = Dial-II Dedicated H+, Dial-I stock H!)
+        assert h.state_byte(0x92) == 3  # burst_afc_mode (AF-C Max + 12-bit ES)
+        assert h.state_byte(0x93) == 3  # burst_6k_boost (3 = Normal Pre-Burst + 6K 260M short-GOP)
         assert h.state_byte(0x1E) == 1  # livend_mode (ND2)
         assert h.state_byte(0x1F) == 1  # timelapse_ae (30s)
         assert h.state_byte(0x21) == 1  # hzoom_step (1.10x)
         assert h.state_byte(0x22) == 1  # beauty_mode (natural)
+        assert h.e.read_mem(0x067360B6, 4) != bytes.fromhex("72f507f8"), "Dial-II H+ auto E-Shutter commit hook missing"
+        assert h.e.read_mem(0x065C2D0C, 4) != bytes.fromhex("96f1cffd"), "Normal-Photo Pre-Burst enqueue hook missing"
         assert h.e.read_mem(0x064A847C, 4) != bytes.fromhex("fff7bdfd"), "PR #111 E-Shutter hook missing"
+        assert h.e.read_mem(0x067360E8, 4) != bytes.fromhex("e9f742fc"), "AF-C inter-frame hold hook missing"
+        assert h.e.read_mem(0x064A812C, 4) != bytes.fromhex("78f0b5fb"), "12-bit calibrated E-shutter hook missing"
+        assert struct.unpack("<I", h.e.read_mem(0x06A077E8, 4))[0] == 260000000, "6K Photo 260M bitrate patch missing"
+        assert struct.unpack("<I", h.e.read_mem(0x06A0780C, 4))[0] == 3, "6K Photo GOP=3 patch missing"
         assert h.e.read_mem(0x06794B3E, 4) != bytes.fromhex("fff734ff"), "Live ND hook missing"
         assert h.e.read_mem(0x0671051A, 4) != bytes.fromhex("fff75bf9"), "Time-Lapse AE hook missing"
         assert h.e.read_mem(0x065C14B8, 4) != bytes.fromhex("07f07cfc"), "HZOOM hook missing"
         assert h.e.read_mem(0x0677A6E6, 4) != bytes.fromhex("a9f06bfe"), "Portrait Beauty CDU hook missing"
         photo_rec = h.e.read_mem(PLUGIN_STAT + 2 * 44, 16)
         assert photo_rec[2] == 2, f"Expected S5_PHOTO ACTIVE (2), got {photo_rec[2]}"
-        results["p_photo_all_engines_hooked"] = {"passed": True}
+        results["p_photo_all_engines_and_burst_6k_hooked"] = {"passed": True}
 
         # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 Slot 14 / K1S1 Slot 15 + Dither + Dual-LUT + PhotoStyle bind + Playback guard)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
@@ -393,12 +641,12 @@ def run_suite() -> dict:
         (out_dir / "S5_CC_rich_v6.CFG").write_bytes(rich_cfg)
         results["exported_rich_cfg_v6_for_ts_verify"] = {"passed": True, "size": len(rich_cfg)}
 
-        # 10. Rear Touch EVF eye-sensor anti-mistouch guard + Atomic Factory Reset -> 0 hooks!
-        h.e.write_mem(0x0B14BFC0, struct.pack("<I", 1))  # Eye at EVF
+        # 10. Rear Touch EVF eye-sensor anti-mistouch guard (verified 0x08C98790) + Atomic Factory Reset -> 0 hooks!
+        h.e.write_mem(0x08C98790, struct.pack("<I", 1))  # EVF active
         page_before = h.state_byte(0x05)
-        h.rear_touch(50, 100, event=1)
-        assert h.state_byte(0x05) == page_before, "EVF eye sensor failed to block rear touch!"
-        h.e.write_mem(0x0B14BFC0, struct.pack("<I", 0))  # Eye away
+        h.rear_touch(40, 60, event=1)
+        assert h.state_byte(0x05) == page_before, "EVF active flag (0x08C98790) failed to block rear touch!"
+        h.e.write_mem(0x08C98790, struct.pack("<I", 0))  # Back to Rear LCD
 
         # Factory Reset (Page 7, Row 11 -> SET opens modal -> SET confirms)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([7, 11]))
@@ -407,12 +655,27 @@ def run_suite() -> dict:
         h.gui_key(7)  # Confirm Reset All
         hooks_after = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
         assert hooks_after == 0, f"Factory Reset left {hooks_after} hooks active!"
-        # Verify patched sites are 100% back to factory bytes (including all 9 AF-C hooks & Always-On 120Hz)!
+        # Verify patched sites are 100% back to factory bytes (including all 12 AF hooks, Burst, 6K Photo, JT, & Always-On 120Hz)!
         assert h.e.read_mem(0x06514FBC, 2) == struct.pack("<H", 0xD006)
         assert h.e.read_mem(0x06693104, 4) == bytes.fromhex("bef73bff")
+        assert struct.unpack("<I", h.e.read_mem(0x067E7088, 4))[0] == 0x03FA
+        assert struct.unpack("<I", h.e.read_mem(0x067E7120, 4))[0] == 0x03FA
         assert h.e.read_mem(0x0661148E, 4) == bytes.fromhex("15f093f9")
+        assert h.e.read_mem(0x06602560, 4) == bytes.fromhex("fff7d1fe")
         assert h.e.read_mem(0x0660257E, 4) == bytes.fromhex("fff73efc")
+        assert h.e.read_mem(0x0661154C, 4) == bytes.fromhex("fff725ff")
+        assert h.e.read_mem(0x065FF0BA, 4) == bytes.fromhex("fdf703fa")
         assert h.e.read_mem(0x06606A18, 4) == bytes.fromhex("f7f752fc")
+        assert h.e.read_mem(0x067F3720, 4) == bytes.fromhex("75f71efb")
+        assert h.e.read_mem(0x067F380C, 4) == bytes.fromhex("49f7a2f9")
+        assert h.e.read_mem(0x06702BA0, 4) == bytes.fromhex("fff7effb")
+        assert h.e.read_mem(0x06702478, 4) == bytes.fromhex("00f0c6fe")
+        assert h.e.read_mem(0x067360B6, 4) == bytes.fromhex("72f507f8")
+        assert h.e.read_mem(0x065C2D0C, 4) == bytes.fromhex("96f1cffd")
+        assert h.e.read_mem(0x067360E8, 4) == bytes.fromhex("e9f742fc")
+        assert h.e.read_mem(0x064A812C, 4) == bytes.fromhex("78f0b5fb")
+        assert struct.unpack("<I", h.e.read_mem(0x06A077E8, 4))[0] == 200000000
+        assert struct.unpack("<I", h.e.read_mem(0x06A0780C, 4))[0] == 15
         assert h.e.read_mem(0x064335AA, 4) == bytes.fromhex("f4f759fc")
         assert h.e.read_mem(0x066C0D9C, 4) == bytes.fromhex("78f131ff")
         assert struct.unpack("<I", h.e.read_mem(0x06FAF7F8 + 0x0C, 4))[0] == 60
