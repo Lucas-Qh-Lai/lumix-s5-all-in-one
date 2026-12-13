@@ -1,15 +1,9 @@
 {
   "version": "1.1.0",
-  "total": 20,
-  "passed": 20,
+  "total": 19,
+  "passed": 19,
   "all_passed": true,
   "tests": {
-    "base_identity_stock_ecdsa": {
-      "passed": true,
-      "tag": "AIO-v1.1.0-SAFE",
-      "abi": 4,
-      "variant": 1
-    },
     "base_identity_permanent_ecdsa": {
       "passed": true,
       "tag": "AIO-v1.1.0-PERM",
@@ -26,7 +20,7 @@
     },
     "bug1_video_unlock_3kog_2880x1920_favorites_no_54k": {
       "passed": true,
-      "ntsc_wl_ptr": "0x871535c0"
+      "ntsc_wl_ptr": "0x87153600"
     },
     "af_live_box_bus_and_touch_multi_subject_select": {
       "passed": true,

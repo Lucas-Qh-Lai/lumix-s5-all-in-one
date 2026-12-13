@@ -174,7 +174,6 @@ export async function listBundledBases(distDir: string): Promise<BundledBaseInfo
     /* optional */
   }
   const defs: Array<{ variant: BaseVariantId; filename: string }> = [
-    { variant: "stock_ecdsa", filename: "S5___V30_stock_ecdsa.bin" },
     { variant: "permanent_ecdsa", filename: "S5___V30.bin" },
   ];
   const out: BundledBaseInfo[] = [];
@@ -451,7 +450,7 @@ export async function deployToSdCard(req: DeployRequest): Promise<DeployResult> 
 
     // 4. Optional full base container (only when user chooses full_with_base!)
     if (req.deployMode === "full_with_base") {
-      const baseFile = req.baseVariant === "permanent_ecdsa" ? "S5___V30.bin" : "S5___V30_stock_ecdsa.bin";
+      const baseFile = "S5___V30.bin";
       const baseSrc = path.join(req.distDir, baseFile);
       const baseDst = path.join(req.sdRoot, "S5___V30.bin");
       const baseRes = await copyFileAndVerify(baseSrc, baseDst);

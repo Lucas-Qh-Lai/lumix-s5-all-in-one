@@ -1,6 +1,8 @@
+> **简体中文** | [English](./DEVELOPER_ARCHITECTURE.en.md)
+
 # LUMIX S5 All-in-One `v1.1.0` — 开发者技术架构与逆向工程手册
 
-> 本文档面向固件逆向研究员、ARMv7-A 底层开发者及希望扩展插件的贡献者。普通摄影师请直接阅读简洁无术语的 [README.md](../README.md) 与 [实机使用与验收指南](REAL_CAMERA_TEST_GUIDE.md)。
+> 本文档面向固件逆向研究员、ARMv7-A 底层开发者及希望扩展插件的贡献者。普通摄影师请直接阅读简洁的 [README.md](../README.md) 与 [安装与升级指南](INSTALL_GUIDE.md)。
 
 ---
 
@@ -18,7 +20,7 @@
 1. **禁止静态写入 NAND 保护区与硬锁分区**：
    - `03_program.bin` 的 `[0x06280000, 0x064759BE)` 区间禁止任何静态修改（特别是 **`0x063C1982`** 绝不可动）。
    - `00_loader1.bin`、`01_loader2.bin`、`02_loader3.bin` 以及 23 个硬锁校准/引导分区必须保持与官方字节逐位一致。
-   - 默认安全底座（`S5___V30_stock_ecdsa.bin` / `S5___V30.bin`）严禁改动 `[30] rootfs1`、`[31] rootfs2`、`05_postboot1`、`09_postboot5`；所有 Linux / SSH / CPU3 无线实验代码已物理隔离在 [`extras/net-devkit/`](../extras/net-devkit/)，绝不进入默认构建。
+   - 统一底座（`S5___V30.bin`）严禁改动 `[30] rootfs1`、`[31] rootfs2`、`05_postboot1`、`09_postboot5`；所有 Linux / SSH / CPU3 无线实验代码已物理隔离在 [`extras/net-devkit/`](../extras/net-devkit/)，绝不进入默认构建。
 2. **禁止修改物理按键叶子函数 `0x066BFD22`**：
    - 处于待机小栈上下文；物理按键挂接仅允许使用非叶子调用点 `0x06642F5C`，且待机期间禁止重型 SD I/O。
 3. **永久封禁的硬件死机/损坏路径**：
@@ -101,25 +103,24 @@
 ```
 
 输出位于 `dist/`：
-- `S5___V30_stock_ecdsa.bin`（标准安全底座，含 `S5BV` 印记）
-- `S5___V30.bin`（永久免绕过底座，含 `S5BV` 印记）
-- `S5_MOD.BIN`（核心控制中心 + 插件管理器 + 24px 中文字库）
+- `S5___V30.bin`（统一常驻底座，含 `S5BV` 印记）
+- `S5_MOD.BIN`（核心控制中心 + 插件管理器 + 24px 抗锯齿中文字库）
 - `S5_MODS/S5_{VID,AF,PHOTO,COLOR,LIVE,FLASH,MON,SYS}.S5P`（8 个独立插件）
 - `SHA256SUMS.txt`
 
 ### 4.2 强制验证门禁
 
 ```bash
-# 1. 静态字节指纹守卫（111 项）+ Code Cave 边界校验（9 项）
+# 1. 静态字节指纹守卫（156 项）+ Code Cave 边界校验（9 项）
 .venv/bin/python tests/test_static_guards.py
 
-# 2. 双底座 Boot 完整性与 7 项篡改注入自检
+# 2. Boot 完整性与 7 项篡改注入自检
 .venv/bin/python tools/test_boot_integrity.py -v
 
 # 3. USB 服务模式协议自检
 .venv/bin/python tools/s5svc.py selftest
 
-# 4. Docker QEMU ARMv7-A 18 项端到端全插件仿真（真实双别名 MMU）
+# 4. Docker QEMU ARMv7-A 20 项端到端全插件仿真（真实双别名 MMU）
 docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine python3 tests/test_v110_full_qemu.py
 
 # 5. QEMU OpenVG 抓帧 + 视觉渲染（LCD 960x640 8页 + EVF 1024x768 + LUT栏 + HUD）

@@ -40,7 +40,7 @@ typedef struct {
     uint8_t  dirty;              /* +0x0B: unsaved config changes */
 
     /* Page 0: Video & Audio (S5_VID.S5P) */
-    uint8_t  video_unlock;       /* +0x0C: 0=off, 1=6K OG + 5.9K + No 30m limit */
+    uint8_t  video_unlock;       /* +0x0C: 0=off, 1=6K OG + 5.9K + C4K 60p + FHD 120/100p w/ audio */
     uint8_t  video_3k_og;        /* +0x0D: 0=off, 1=48p(NTSC), 2=60p/50p, 3=all 48/50/60p (2880x1920 3:2) */
     uint8_t  video_true24p;      /* +0x0E: 0=off, 1=True 24.00p full suite */
     uint8_t  video_s35_48p;      /* +0x0F: 0=off, 1=Super35 4K 48p */
@@ -149,7 +149,7 @@ typedef struct {
     uint8_t  burst_hplus_dial2;  /* +0xA0: 0=off, 1=Dial-II dedicated H+ high-speed E-Shutter (keeps Dial-I stock H) */
     uint8_t  burst_bracket_fast; /* +0xA1: 0=off, 1=Exposure/Focus bracketing speedup (5VD -> 1VD) */
     uint8_t  burst_eshut_sound;  /* +0xA2: 0=stock silent, 1=audible electronic shutter click during H+/E-Shutter burst */
-    uint8_t  pad_ext[1];         /* +0xA3 */
+    uint8_t  video_unlimit_rec;  /* +0xA3: 0=stock 30m limit, 1=standalone unlimited video recording time */
 } CcState;
 
 _Static_assert(sizeof(CcState) <= 256, "CcState exceeds 256B reserved before CC_LUT_LIST_ADDR");
@@ -162,7 +162,7 @@ typedef struct {
     uint32_t version;            /* +0x04: 6 */
     uint8_t  theme;              /* +0x08 */
     uint8_t  plugin_enable_mask; /* +0x09 */
-    uint8_t  video_unlock;       /* +0x0A */
+    uint8_t  video_unlock;       /* +0x0A: bit0=video_unlock(6K/5.9K/FHD120), bit4=video_unlimit_rec */
     uint8_t  video_3k_og;        /* +0x0B */
     uint8_t  video_true24p;      /* +0x0C */
     uint8_t  video_s35_48p;      /* +0x0D */

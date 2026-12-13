@@ -267,12 +267,12 @@ static const uint8_t k_page_plugin_id[CC_PAGE_COUNT] = {
     S5_PID_LIVE,  S5_PID_MONITOR, S5_PID_SYSTEM, 0xFFu
 };
 
-/* Row counts per page (cleanly split independent options on Page 1 & Page 2!) */
+/* Row counts per page */
 static const uint8_t k_page_rows[CC_PAGE_COUNT] = {
-    14u, /* Page 0: Video & Audio (+ Native Menu Filter & 40-Spec Favorites) */
-     6u, /* Page 1: AF & AI (AF-C, Damping, AF-S, AI Model Hot-Swap, Box OSD, Touch AF Mode) */
-    13u, /* Page 2: Photo & Burst (ALL 6 burst/pre-burst options independently combinable!) */
-    12u, /* Page 3: Color LUT & Film (+ ARRI LogC3 / K1S1) */
+    15u, /* Page 0: Video & Audio (incl. standalone Unlimited REC + 44-Spec Favorites) */
+     6u, /* Page 1: AF & AI */
+    12u, /* Page 2: Photo & Burst (portrait beauty moved to Page 3 Color & Film) */
+    13u, /* Page 3: Color LUT, Film & Portrait Beauty */
      4u, /* Page 4: Live Photo & Format Factory */
     16u, /* Page 5: Flash & Pro Monitoring */
     10u, /* Page 6: Storage, System & Connectivity */
@@ -301,7 +301,8 @@ static void cc_state_to_disk(const volatile CcState *st, CcDiskCfg *cfg) {
     cfg->version            = CC_CFG_VERSION;
     cfg->theme              = st->theme;
     cfg->plugin_enable_mask = st->plugin_enable_mask;
-    cfg->video_unlock       = st->video_unlock;
+    cfg->video_unlock       = (uint8_t)((st->video_unlock ? 1u : 0u) |
+                                        ((st->video_unlimit_rec ? 1u : 0u) << 4));
     cfg->video_3k_og        = st->video_3k_og;
     cfg->video_true24p      = st->video_true24p;
     cfg->video_s35_48p      = st->video_s35_48p;
@@ -383,8 +384,9 @@ static void cc_state_to_disk(const volatile CcState *st, CcDiskCfg *cfg) {
 static void cc_disk_to_state(const CcDiskCfg *cfg, volatile CcState *st) {
     st->theme              = cfg->theme % 3u;
     st->plugin_enable_mask = cfg->plugin_enable_mask;
-    st->video_unlock       = cfg->video_unlock ? 1u : 0u;
-    st->video_3k_og        = cfg->video_3k_og ? 1u : 0u;
+    st->video_unlock       = (cfg->video_unlock & 1u) ? 1u : 0u;
+    st->video_unlimit_rec  = (cfg->video_unlock & (1u << 4)) ? 1u : 0u;
+    st->video_3k_og        = cfg->video_3k_og % 4u;
     st->video_true24p      = cfg->video_true24p ? 1u : 0u;
     st->video_s35_48p      = cfg->video_s35_48p ? 1u : 0u;
     st->video_alli         = cfg->video_alli ? 1u : 0u;
@@ -565,20 +567,21 @@ static void cc_adjust_item(volatile CcState *st, uint8_t page, uint8_t row, int 
     int step = (delta == 0) ? 1 : delta;
     if (page == 0u) {
         switch (row) {
-            case 0u: st->video_unlock   ^= 1u; break;
-            case 1u: st->video_3k_og     = (uint8_t)((st->video_3k_og + 4 + step) % 4); break;
-            case 2u: st->video_true24p  ^= 1u; break;
-            case 3u: st->video_s35_48p  ^= 1u; break;
-            case 4u: st->video_alli     ^= 1u; break;
-            case 5u: st->video_sq10bit  ^= 1u; break;
-            case 6u: st->video_hevc_mode = (uint8_t)((st->video_hevc_mode + 3 + step) % 3); break;
-            case 7u: st->video_desqueeze = (uint8_t)((st->video_desqueeze + 3 + step) % 3); break;
-            case 8u: st->video_hdmi_mode = (uint8_t)((st->video_hdmi_mode + 3 + step) % 3); break;
-            case 9u: st->video_lpcm24   ^= 1u; break;
-            case 10u: st->cinema_mode   ^= 1u; break;
-            case 11u: st->video_3dnr_off ^= 1u; break;
-            case 12u: st->video_menu_preset = (uint8_t)((st->video_menu_preset + 4 + step) % 4); break;
-            case 13u:
+            case 0u: st->video_unlock      ^= 1u; break;
+            case 1u: st->video_unlimit_rec ^= 1u; break;
+            case 2u: st->video_3k_og        = (uint8_t)((st->video_3k_og + 4 + step) % 4); break;
+            case 3u: st->video_true24p     ^= 1u; break;
+            case 4u: st->video_s35_48p     ^= 1u; break;
+            case 5u: st->video_alli        ^= 1u; break;
+            case 6u: st->video_sq10bit     ^= 1u; break;
+            case 7u: st->video_hevc_mode    = (uint8_t)((st->video_hevc_mode + 3 + step) % 3); break;
+            case 8u: st->video_desqueeze    = (uint8_t)((st->video_desqueeze + 3 + step) % 3); break;
+            case 9u: st->video_hdmi_mode    = (uint8_t)((st->video_hdmi_mode + 3 + step) % 3); break;
+            case 10u: st->video_lpcm24     ^= 1u; break;
+            case 11u: st->cinema_mode      ^= 1u; break;
+            case 12u: st->video_3dnr_off   ^= 1u; break;
+            case 13u: st->video_menu_preset = (uint8_t)((st->video_menu_preset + 4 + step) % 4); break;
+            case 14u:
                 st->visible = CC_VIS_VID_FAV;
                 if (st->vid_fav_cursor >= CC_VID_CAT_COUNT) st->vid_fav_cursor = 0u;
                 g_cached_ui_valid = 0u;
@@ -612,7 +615,6 @@ static void cc_adjust_item(volatile CcState *st, uint8_t page, uint8_t row, int 
                 if (delta == 0 && st->hzoom_step > 0u) st->hzoom_step = 0u;
                 else st->hzoom_step = (uint8_t)((st->hzoom_step + 21 + step) % 21);
                 break;
-            case 12u: st->beauty_mode        = (uint8_t)((st->beauty_mode    + 4 + step) % 4); break;
             default: break;
         }
     } else if (page == 3u) {
@@ -636,6 +638,7 @@ static void cc_adjust_item(volatile CcState *st, uint8_t page, uint8_t row, int 
             case 9u: st->lut_hotkey       ^= 1u; break;
             case 10u: st->film_stock_idx   = (uint8_t)((st->film_stock_idx + 8 + step) % 8); break;
             case 11u: st->polaroid_frame   = (uint8_t)((st->polaroid_frame + 3 + step) % 3); break;
+            case 12u: st->beauty_mode      = (uint8_t)((st->beauty_mode + 4 + step) % 4); break;
             default: break;
         }
     } else if (page == 4u) {
@@ -1524,12 +1527,12 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
         "综合交通", "仅汽车", "仅摩托车", "仅飞机", "仅火车", "远距小目标"
     };
     static const char *const k_box_osd[2]   = { "随AI显示", "隐藏框" };
-    static const char *const k_af_trk[3]    = { "原厂(0冲突)", "多目标点选", "点触追焦" };
+    static const char *const k_af_trk[3]    = { "原厂", "多目标点选", "点触追焦" };
     static const char *const k_vidmenu[4]   = { "仅官方", "仅收藏", "智能全显", "电影精选" };
-    static const char *const k_es_bst[3]    = { "关", "平衡(1VD)", "极速(0VD)" };
+    static const char *const k_es_bst[3]    = { "关", "平衡提速", "极速模式" };
     static const char *const k_afc_bst[3]   = { "关", "平衡提速", "极速追AF-S" };
     static const char *const k_es_sfx[2]    = { "原厂静音", "模拟快门音" };
-    static const char *const k_f120[3]      = { "关(60Hz)", "挂灯120Hz", "常驻120Hz" };
+    static const char *const k_f120[3]      = { "关", "挂灯120Hz", "常驻120Hz" };
     static const char *const k_nd[5]        = { "关", "ND2", "ND4", "ND8", "ND16" };
     static const char *const k_diso[3]      = { "自动", "锁低感", "锁高感" };
     static const char *const k_beauty[4]    = { "关", "自然", "柔肤", "亮白" };
@@ -1556,37 +1559,38 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
     int is_on = 0;
 
     if (page == 0u) {
-        static const char *const k_og3k[4] = { "关", "仅48p(NTSC)", "仅60p/50p", "全开48/50/60p" };
-        static const char *const L[14] = {
-            "6K片门/5.9K/C4K60/不限时", "3K片门全开(2880x1920)", "电影真24.00p全套规格",
-            "Super35 4K 48.00p", "400M/200M ALL-I帧内", "慢快动作 10bit 4:2:2",
-            "HEVC码率与省卡模式", "变形镜头监看反挤压", "HDMI不断流与1080p",
-            "MOV 24bit 48kHz录音", "V-Log零锐化零降噪", "全局关闭3D时域降噪",
-            "原机视频菜单显示筛选", "管理42项视频规格收藏"
+        static const char *const k_og3k[4] = { "关", "仅48p(NTSC)", "仅60p/50p", "48/50/60p" };
+        static const char *const L[15] = {
+            "6K/5.9K/C4K60/1080p120", "解除视频录制限时", "3K片门全开 (2880x1920)",
+            "电影真24.00p全套规格", "Super35 4K 48.00p", "400M/200M ALL-I帧内",
+            "慢快动作 10bit 4:2:2", "HEVC码率与省卡模式", "变形镜头监看反挤压",
+            "HDMI不断流与1080p", "MOV 24bit 48kHz录音", "V-Log零锐化零降噪",
+            "全局关闭3D时域降噪", "原机视频菜单显示筛选", "视频规格收藏夹"
         };
         lbl = L[row];
         switch (row) {
             case 0u: val = k_off_on[st->video_unlock]; is_on = st->video_unlock; break;
-            case 1u: val = k_og3k[st->video_3k_og % 4u]; is_on = st->video_3k_og > 0u; break;
-            case 2u: val = k_off_on[st->video_true24p]; is_on = st->video_true24p; break;
-            case 3u: val = k_off_on[st->video_s35_48p]; is_on = st->video_s35_48p; break;
-            case 4u: val = k_off_on[st->video_alli];   is_on = st->video_alli; break;
-            case 5u: val = k_off_on[st->video_sq10bit]; is_on = st->video_sq10bit; break;
-            case 6u: val = k_hevc[st->video_hevc_mode % 3u]; is_on = st->video_hevc_mode > 0u; break;
-            case 7u: val = k_desq[st->video_desqueeze % 3u]; is_on = st->video_desqueeze > 0u; break;
-            case 8u: val = k_hdmi[st->video_hdmi_mode % 3u]; is_on = st->video_hdmi_mode > 0u; break;
-            case 9u: val = k_off_on[st->video_lpcm24]; is_on = st->video_lpcm24; break;
-            case 10u: val = k_off_on[st->cinema_mode]; is_on = st->cinema_mode; break;
-            case 11u: val = k_off_on[st->video_3dnr_off]; is_on = st->video_3dnr_off; break;
-            case 12u: val = k_vidmenu[st->video_menu_preset % 4u]; is_on = st->video_menu_preset > 0u; break;
-            case 13u: {
+            case 1u: val = k_off_on[st->video_unlimit_rec]; is_on = st->video_unlimit_rec; break;
+            case 2u: val = k_og3k[st->video_3k_og % 4u]; is_on = st->video_3k_og > 0u; break;
+            case 3u: val = k_off_on[st->video_true24p]; is_on = st->video_true24p; break;
+            case 4u: val = k_off_on[st->video_s35_48p]; is_on = st->video_s35_48p; break;
+            case 5u: val = k_off_on[st->video_alli];   is_on = st->video_alli; break;
+            case 6u: val = k_off_on[st->video_sq10bit]; is_on = st->video_sq10bit; break;
+            case 7u: val = k_hevc[st->video_hevc_mode % 3u]; is_on = st->video_hevc_mode > 0u; break;
+            case 8u: val = k_desq[st->video_desqueeze % 3u]; is_on = st->video_desqueeze > 0u; break;
+            case 9u: val = k_hdmi[st->video_hdmi_mode % 3u]; is_on = st->video_hdmi_mode > 0u; break;
+            case 10u: val = k_off_on[st->video_lpcm24]; is_on = st->video_lpcm24; break;
+            case 11u: val = k_off_on[st->cinema_mode]; is_on = st->cinema_mode; break;
+            case 12u: val = k_off_on[st->video_3dnr_off]; is_on = st->video_3dnr_off; break;
+            case 13u: val = k_vidmenu[st->video_menu_preset % 4u]; is_on = st->video_menu_preset > 0u; break;
+            case 14u: {
                 uint8_t fm[CC_VID_FAV_BYTES];
                 for (uint32_t k = 0u; k < CC_VID_FAV_BYTES; ++k) fm[k] = st->vid_fav_mask[k];
                 uint32_t fc = s5_vid_fav_count(fm);
                 val_buf[0] = 'F'; val_buf[1] = ':';
                 cc_fmt_u32(val_buf + 2, fc);
                 int k = 2; while (val_buf[k]) k++;
-                val_buf[k++] = '/'; val_buf[k++] = '4'; val_buf[k++] = '2'; val_buf[k++] = ' ';
+                val_buf[k++] = '/'; val_buf[k++] = '4'; val_buf[k++] = '4'; val_buf[k++] = ' ';
                 val_buf[k++] = '>'; val_buf[k] = '\0';
                 *out_label = lbl; *out_is_on = (fc > 0u); return;
             }
@@ -1606,14 +1610,13 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
         else if (row == 4u) { val = k_box_osd[st->af_box_osd_hide ? 1u : 0u]; is_on = !st->af_box_osd_hide; }
         else                { val = k_af_trk[st->af_touch_track_en % 3u]; is_on = st->af_touch_track_en > 0u; }
     } else if (page == 2u) {
-        static const char *const L[13] = {
-            "手持9600万高像素(0x501)", "高像素60秒与高ISO",
-            "拨盘II专属H+高速电快", "原厂电子快门连拍提速",
+        static const char *const L[12] = {
+            "手持9600万高像素", "高像素60秒与高ISO",
+            "拨盘II专属H+高速电快", "电子快门连拍提速",
             "AF-C连续对焦连拍提速", "包围曝光/景深连拍提速",
             "电子快门连拍提示音", "6K照片260M短GOP强化",
             "实时Live ND减光镜", "延时摄影AE延长至30秒",
-            "双原生ISO手动锁定", "无级混合变焦(1-3x)",
-            "人像自然美颜(JPEG)"
+            "双原生ISO手动锁定", "无级混合变焦 (1-3x)"
         };
         lbl = L[row];
         switch (row) {
@@ -1629,7 +1632,7 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
             case 9u: val = k_off_on[st->timelapse_ae]; is_on = st->timelapse_ae; break;
             case 10u: val = k_diso[st->dualiso_mode % 3u]; is_on = st->dualiso_mode > 0u; break;
             case 11u:
-                if (st->hzoom_step == 0u) { val = "1.00x(关)"; is_on = 0; }
+                if (st->hzoom_step == 0u) { val = "关"; is_on = 0; }
                 else {
                     uint32_t x10 = 10u + st->hzoom_step;
                     val_buf[0] = (char)('0' + x10 / 10u);
@@ -1639,15 +1642,15 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
                     *out_label = lbl; *out_is_on = 1; return;
                 }
                 break;
-            case 12u: val = k_beauty[st->beauty_mode % 4u]; is_on = st->beauty_mode > 0u; break;
             default: break;
         }
     } else if (page == 3u) {
-        static const char *const L[12] = {
+        static const char *const L[13] = {
             "色彩引擎模式", "当前LUT槽位", "SD卡自定义LUT",
             "LUT混合不透明度", "4x4防断层抖动", "双LUT串联预烘焙",
             "按照片格调绑定LUT", "全照片格调允许LUT", "回放防双叠偏色",
-            "Fn键LUT快捷栏", "81波长胶片配方", "拍立得相纸边框"
+            "Fn键LUT快捷栏", "81波长胶片配方", "拍立得相纸边框",
+            "人像面部美颜"
         };
         lbl = L[row];
         switch (row) {
@@ -1680,11 +1683,12 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
             case 9u: val = k_off_on[st->lut_hotkey]; is_on = st->lut_hotkey; break;
             case 10u: val = k_films[st->film_stock_idx & 7u]; is_on = (st->color_engine_mode == 1u); break;
             case 11u: val = k_frame[st->polaroid_frame % 3u]; is_on = (st->color_engine_mode == 2u); break;
+            case 12u: val = k_beauty[st->beauty_mode % 4u]; is_on = st->beauty_mode > 0u; break;
             default: break;
         }
     } else if (page == 4u) {
         static const char *const L[4] = {
-            "实况模式(仅拍照·重启关)", "实况照片输出格式",
+            "实况照片模式", "实况照片输出格式",
             "HLG转10bit HDR HEIC", "RW2机型标签改S5M2"
         };
         lbl = L[row];
@@ -1697,10 +1701,10 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
         }
     } else if (page == 5u) {
         static const char *const L[16] = {
-            "TTL预闪降延迟(禁HSS)", "副厂引闪器兼容", "120Hz高刷取景",
-            "M档/TTL闪光连拍", "硬件示波器(WFM/VSC)", "示波器位置与尺寸",
+            "TTL预闪降延迟", "副厂引闪器兼容", "120Hz高刷取景",
+            "M档/TTL闪光连拍", "硬件示波器", "示波器位置与尺寸",
             "示波器透明度", "录制红框与监看HUD", "多比例安全构图框",
-            "同步扫描抗频闪", "同步扫描频偏(0.1Hz)", "Gyroflow 500Hz陀螺仪",
+            "同步扫描抗频闪", "同步扫描频偏 (0.1Hz)", "Gyroflow 500Hz陀螺仪",
             "硬件IRE伪色监看", "可视景深热力图", "电量百分比与三温",
             "关机自动闭合快门帘"
         };
@@ -1761,7 +1765,7 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
             "插件: S5_MON.S5P 监看", "插件: S5_SYS.S5P 系统",
             "界面主题强调色", "保存配置到SD卡",
             "从SD卡重载配置", "一键恢复全部原厂",
-            "机身档案(快门/内存)"
+            "机身档案"
         };
         lbl = P[row];
         if (row < 8u) {
@@ -2000,7 +2004,7 @@ static void cc_render_live_hud(volatile CcState *st, int32_t sw, int32_t sh) {
 }
 
 static int cc_page_has_active(const volatile CcState *st, uint8_t p) {
-    if (p == 0u) return (st->video_unlock || st->video_3k_og || st->video_true24p || st->video_s35_48p ||
+    if (p == 0u) return (st->video_unlock || st->video_unlimit_rec || st->video_3k_og || st->video_true24p || st->video_s35_48p ||
                          st->video_alli || st->video_sq10bit || st->video_hevc_mode || st->video_desqueeze ||
                          st->video_hdmi_mode || st->video_lpcm24 || st->cinema_mode || st->video_3dnr_off ||
                          st->video_menu_preset);
@@ -2008,9 +2012,9 @@ static int cc_page_has_active(const volatile CcState *st, uint8_t p) {
     if (p == 2u) return (st->hhrs_mode || st->hhrs_ext_exp || st->burst_hplus_dial2 || st->burst_es_mode ||
                          st->burst_afc_mode || st->burst_bracket_fast || st->burst_eshut_sound ||
                          st->burst_6k_boost || st->livend_mode || st->timelapse_ae || st->dualiso_mode ||
-                         st->hzoom_step || st->beauty_mode);
+                         st->hzoom_step);
     if (p == 3u) return (st->lut_slot || st->sd_lut_active || st->color_engine_mode || st->lut_hotkey ||
-                         st->playback_lut_fix || st->lut_dither_on);
+                         st->playback_lut_fix || st->lut_dither_on || st->beauty_mode);
     if (p == 4u) return (st->live_photo_mode || st->fmtfac_hsp_heic || st->fmtfac_rw2_s5m2);
     if (p == 5u) return (st->ttl_mode || st->flash120_mode || st->mburst_mode || st->wfm_mode ||
                          st->cinhud_mode || st->cinhud_aspect || st->synchro_scan_en || st->gyroflow_en ||
@@ -2160,13 +2164,8 @@ static void cc_render_menu(volatile CcState *st, int32_t sw, int32_t sh) {
     cc_draw_lumiprism_badge(sh, 14, 12, accent);
     cc_draw_text(sh, 56, 16, "LumiPrism 光棱 v1.1.0", accent);
 
-    const volatile S5BaseIdentity *bid = (const volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_LIVE_ADDR;
-    const char *base_lbl = (bid->magic == S5_BASE_ID_MAGIC && bid->variant == S5_BASE_VARIANT_PERMANENT_ECDSA)
-                           ? "免绕过底座" : "安全底座";
-    cc_draw_text(sh, fw - 406, 16, base_lbl, COL_MUTED);
-
     /* Screen indicator badge (LCD vs EVF) */
-    cc_draw_text(sh, fw - 270, 16, cc_is_evf_active() ? "EVF" : "LCD", COL_TEXT);
+    cc_draw_text(sh, fw - 280, 16, cc_is_evf_active() ? "EVF" : "LCD", COL_TEXT);
 
     /* Touch [DISP说明] button */
     cc_rect(sh, fw - 216, 9, 124, 38, COL_PILL_BG);

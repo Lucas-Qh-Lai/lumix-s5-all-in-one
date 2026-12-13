@@ -353,7 +353,7 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
 
     pvid_rollback_all(api);
 
-    int any_feature = (st->video_unlock || st->video_3k_og || st->video_true24p ||
+    int any_feature = (st->video_unlock || st->video_unlimit_rec || st->video_3k_og || st->video_true24p ||
                        st->video_s35_48p || st->video_alli || st->video_sq10bit ||
                        st->video_hevc_mode || st->video_desqueeze || st->video_hdmi_mode ||
                        st->video_lpcm24 || st->cinema_mode || st->video_3dnr_off ||
@@ -594,10 +594,14 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         patched_features++;
     }
 
-    /* 2. Unlimited Recording + Live HDMI + 1080p HDMI */
-    if (st->video_unlock || st->video_hdmi_mode > 0u) {
+    /* 2. Standalone Unlimited Recording Time (0x068261B6: 0x4628 -> 0x2000) */
+    if (st->video_unlimit_rec) {
         if (mod_read_u16(VID_LIMIT_ADDR) == 0x4628u)
             api->hook_patch_u16(MOD_ID_P_VID_HDMI, VID_LIMIT_ADDR, 0x2000u);
+        patched_features++;
+    }
+    /* 2b. Live HDMI + 1080p HDMI */
+    if (st->video_hdmi_mode > 0u) {
         if (mod_read_u16(VID_HDMI1_ADDR) == 0xD1E7u)
             api->hook_patch_u16(MOD_ID_P_VID_HDMI, VID_HDMI1_ADDR, 0xBF00u);
         if (mod_read_u16(VID_HDMI2_ADDR) == 0xD17Bu)

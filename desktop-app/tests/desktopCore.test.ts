@@ -69,18 +69,24 @@ test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/impo
   assert.equal(isVideoFormatStarred(favMask, 40), true);
   assert.ok(countStarredVideoFormats(favMask) >= 17);
 
-  // Verify user-approved recommended preset: falseColor OFF, lutSlot=0 (preserve color at boot), 3K OG=3, 8 camera menu pages
+  // Verify user-approved recommended preset: falseColor OFF, lutSlot=0, standalone videoUnlimitRec=1, FHD 120p starred (bit 42)
   const rec = createRecommendedDefaultCcConfigV6();
   assert.equal(rec.falseColorEn, 0);
   assert.equal(rec.colorEngineMode, 0);
   assert.equal(rec.lutSlot, 0);
   assert.equal(rec.lutHotkey, 1);
+  assert.equal(rec.videoUnlock, 1);
+  assert.equal(rec.videoUnlimitRec, 1);
   assert.equal(rec.video3kOg, 3);
-  assert.equal(rec.afTouchTrackEn, 1);
+  assert.equal(isVideoFormatStarred(rec.vidFavMask, 42), true); // 1080p 119.88p unlocked & starred by default
+  assert.equal(rec.afTouchTrackEn, 2);
   assert.equal(rec.burstHplusDial2, 1);
   assert.equal(rec.burstEshutSound, 1);
   assert.deepEqual(decodeCcDiskCfgV6(encodeCcDiskCfgV6(rec)), rec);
   assert.equal(CAMERA_MENU_PAGES.length, 8);
+  assert.ok(CAMERA_MENU_PAGES[0].items.some((i) => i.id === "video_unlimit_rec"));
+  assert.ok(!CAMERA_MENU_PAGES[2].items.some((i) => i.id === "beauty_mode"));
+  assert.ok(CAMERA_MENU_PAGES[3].items.some((i) => i.id === "beauty_mode"));
 
   const custom = {
     ...def,

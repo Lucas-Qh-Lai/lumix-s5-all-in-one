@@ -80,7 +80,7 @@ export const App: React.FC = () => {
   const [sdRoot, setSdRoot] = useState<string>("");
   const [sdProbe, setSdProbe] = useState<SdProbeResult | null>(null);
   const [bundledBases, setBundledBases] = useState<BundledBaseInfo[]>([]);
-  const [baseVariant, setBaseVariant] = useState<BaseVariantId>("permanent_ecdsa");
+  const baseVariant: BaseVariantId = "permanent_ecdsa";
   const [upgradeAlsoBase, setUpgradeAlsoBase] = useState<boolean>(false);
   const [preserveSdCfg, setPreserveSdCfg] = useState<boolean>(true);
   const [autoEject, setAutoEject] = useState<boolean>(true);
@@ -367,7 +367,7 @@ export const App: React.FC = () => {
               onClick={() => setTab("guide_about")}
             >
               <BookOpen size={17} />
-              安装教程与免责说明
+              操作速查与免责声明
             </button>
           </nav>
 
@@ -400,11 +400,11 @@ export const App: React.FC = () => {
                 <div>
                   <h1 className="page-title">安装与升级向导</h1>
                   <p className="page-desc">
-                    选择你当前的情况，按步骤操作即可完成安装或升级；支持自动保留旧配置，也提供手动复制备用方案。
+                    首次安装需先用 USB-C 连电脑完成一次解锁；刷入底座后，今后所有版本升级均只需拷贝到 SD 卡。
                   </p>
                 </div>
                 <button className="btn" onClick={() => setTab("control_center")}>
-                  <Sliders size={15} /> 先调整相机功能配置
+                  <Sliders size={15} /> 调整相机配置
                 </button>
               </div>
 
@@ -414,11 +414,11 @@ export const App: React.FC = () => {
                   onClick={() => setWizardFlow("first_install")}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <strong style={{ fontSize: 15.5 }}>首次安装（还没装过本固件）</strong>
-                    <span className="badge badge-warn">共 3 步</span>
+                    <strong style={{ fontSize: 15.5 }}>首次安装</strong>
+                    <span className="badge badge-warn">共 4 步 · 需 USB-C</span>
                   </div>
                   <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                    相机目前是松下官方原厂 V2.90 固件：需要先把底座文件与插件一起写入 SD 卡，并在相机内按播放键刷入底座。
+                    相机目前是原厂 V2.90 固件：先连电脑解锁一次，再写入底座与插件到 SD 卡，最后在相机内按播放键刷入。
                   </span>
                 </button>
 
@@ -427,25 +427,65 @@ export const App: React.FC = () => {
                   onClick={() => setWizardFlow("upgrade")}
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <strong style={{ fontSize: 15.5 }}>旧版本升级（已装过底座）</strong>
-                    <span className="badge badge-ok">免刷机 · 10 秒完成</span>
+                    <strong style={{ fontSize: 15.5 }}>旧版本升级</strong>
+                    <span className="badge badge-ok">免连电脑 · 10 秒完成</span>
                   </div>
                   <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                    相机已经刷过本固件底座：只需覆盖更新 SD 卡上的核心与 8 个功能插件，默认完整保留你之前的设置和 LUT。
+                    已装过本固件底座：直接覆写 SD 卡上的核心与 8 个插件，默认保留你原有的配置和 LUT；如需更新底座也可直接机内刷入。
                   </span>
                 </button>
               </div>
 
               <div className="step-list">
-                {/* STEP 1: Select SD card */}
+                {wizardFlow === "first_install" && (
+                  <div className="step-card">
+                    <div className="step-num">1</div>
+                    <div className="step-body">
+                      <strong>用 USB-C 数据线连接相机，执行首次安装解锁</strong>
+                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3, lineHeight: 1.65 }}>
+                        将相机切至 <strong>P / A / S / M</strong> 档并开机，USB 模式设为「电脑 (PC 联机)」或直接进入服务模式连接电脑，依次点击下方两个按钮。此步骤仅首次安装需要，刷入 <code>S5___V30.bin</code> 后以后更新不再需要连电脑。
+                        {winDriver?.status === "needs_zadig" && (
+                          <span style={{ color: "var(--accent)", marginLeft: 6 }}>
+                            Windows 提示：{winDriver.detailZh}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                        <button className="btn" disabled={usbBusy} onClick={handleUsbConnect}>
+                          <Usb size={14} /> 1. 检测并连接相机
+                        </button>
+                        <button className="btn btn-primary" disabled={usbBusy} onClick={handleUsbBypass}>
+                          2. 执行首次安装解锁
+                        </button>
+                        {platform === "win32" && (
+                          <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
+                            <ExternalLink size={14} /> 下载 Zadig 驱动
+                          </button>
+                        )}
+                        {usbState && (
+                          <span className={`badge ${usbState.connected ? "badge-ok" : "badge-warn"}`}>
+                            {usbState.connected ? "已连接 DC-S5" : "未检测到相机"}
+                          </span>
+                        )}
+                      </div>
+                      {usbLog.length > 0 && (
+                        <div className="log-box" style={{ marginTop: 10 }}>
+                          {usbLog.join("\n")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Select SD card */}
                 <div className="step-card">
-                  <div className="step-num">1</div>
+                  <div className="step-num">{wizardFlow === "first_install" ? 2 : 1}</div>
                   <div className="step-body">
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                       <div>
                         <strong>把相机 SD 卡插入电脑，选择 SD 卡根目录</strong>
                         <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
-                          请直接选中存储卡最顶层目录（macOS 如 <code>/Volumes/LUMIX</code>，Windows 如 <code>E:\</code>），不要选进 DCIM 子文件夹。
+                          选中存储卡最顶层目录（macOS 如 <code>/Volumes/LUMIX</code>，Windows 如 <code>E:\</code>），不要选进 DCIM 文件夹。
                         </div>
                       </div>
                       <button className="btn btn-primary" onClick={handlePickSdCard}>
@@ -471,8 +511,8 @@ export const App: React.FC = () => {
                           <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                             <span className={`badge ${sdProbe.hasCoreMod ? "badge-ok" : "badge-warn"}`}>
                               {sdProbe.hasCoreMod
-                                ? `检测到已有旧版核心 (${sdProbe.installedPlugins.length}/8 插件)`
-                                : "全新 SD 卡（未检测到旧版核心）"}
+                                ? `检测到已有核心 (${sdProbe.installedPlugins.length}/8 插件)`
+                                : "全新 SD 卡"}
                             </span>
                             {sdProbe.hasConfigFile && (
                               <span className="badge badge-ok">检测到已有配置 S5_CC.CFG</span>
@@ -489,84 +529,40 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* STEP 2: Options & Write */}
+                {/* Write SD */}
                 <div className="step-card">
-                  <div className="step-num">2</div>
+                  <div className="step-num">{wizardFlow === "first_install" ? 3 : 2}</div>
                   <div className="step-body">
                     <strong>
                       {wizardFlow === "first_install"
-                        ? "确认底座版本，一键写入 SD 卡"
+                        ? "一键写入底座、核心、插件与默认配置到 SD 卡"
                         : "选择升级选项，一键更新核心与插件"}
                     </strong>
 
                     {wizardFlow === "first_install" ? (
-                      <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                        <div className="grid-2">
-                          <div
-                            className={`mod-item ${baseVariant === "permanent_ecdsa" ? "checked" : ""}`}
-                            style={{ marginBottom: 0 }}
-                            onClick={() => setBaseVariant("permanent_ecdsa")}
-                          >
-                            <div>
-                              <strong>推荐：免绕过完整底座 (S5___V30.bin)</strong>
-                              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
-                                只需在相机直接更新一次；后续官方固件升级或再次更新都无需再连接电脑绕过验证。
-                              </div>
-                            </div>
-                          </div>
-                          <div
-                            className={`mod-item ${baseVariant === "stock_ecdsa" ? "checked" : ""}`}
-                            style={{ marginBottom: 0 }}
-                            onClick={() => setBaseVariant("stock_ecdsa")}
-                          >
-                            <div>
-                              <strong>原厂验证底座 (S5___V30_stock_ecdsa.bin)</strong>
-                              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
-                                保持松下原厂签名验证不变，适合偏爱完全原厂校验机制的用户。
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          内置底座就绪：{bundledBases.filter((b) => b.available).length}/2 · 本次写入将自动打包：所选底座 + 最新核心 <code>S5_MOD.BIN</code> + 全部 8 个 <code>S5_MODS/*.S5P</code> 插件 + 你当前在「控制中心同步配置」里选好的 <code>S5_CC.CFG</code>（{totalActiveFeatures} 项开启）。
-                        </div>
+                      <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.65 }}>
+                        内置底座 <code>S5___V30.bin</code>：{bundledBases.some((b) => b.available) ? "已就绪" : "未找到"} · 本次将自动写入底座 <code>S5___V30.bin</code> + 核心 <code>S5_MOD.BIN</code> + 8 个 <code>S5_MODS/*.S5P</code> 插件 + 当前配置的 <code>S5_CC.CFG</code>（{totalActiveFeatures} 项已开启）。
                       </div>
                     ) : (
                       <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-                        <label
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            fontSize: 13,
-                            cursor: "pointer",
-                          }}
-                        >
+                        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
                           <input
                             type="checkbox"
                             checked={preserveSdCfg}
                             onChange={(e) => setPreserveSdCfg(e.target.checked)}
                           />
                           <span>
-                            <strong>保留 SD 卡原有的 S5_CC.CFG 配置和 LUT</strong>（只更新固件核心与插件，不覆盖你之前在相机里调好的设置）
+                            <strong>保留 SD 卡原有的 S5_CC.CFG 配置和 LUT</strong>（只更新核心与插件，不覆盖机内设置）
                           </span>
                         </label>
-                        <label
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            fontSize: 13,
-                            cursor: "pointer",
-                          }}
-                        >
+                        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
                           <input
                             type="checkbox"
                             checked={upgradeAlsoBase}
                             onChange={(e) => setUpgradeAlsoBase(e.target.checked)}
                           />
                           <span>
-                            同时更新底座文件 <code>S5___V30.bin</code>（从老版本跨代升级，需要启用开机免按键自动加载功能时建议勾选一次）
+                            同时更新底座文件 <code>S5___V30.bin</code>（可在机内直接按播放键升级，无需连电脑）
                           </span>
                         </label>
                       </div>
@@ -582,7 +578,7 @@ export const App: React.FC = () => {
                         {deployBusy
                           ? "正在写入并校验..."
                           : wizardFlow === "first_install"
-                          ? "一键写入首次安装 SD 卡"
+                          ? "一键写入安装 SD 卡"
                           : "一键升级 SD 卡文件"}
                       </button>
                       <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--text-muted)", cursor: "pointer" }}>
@@ -591,7 +587,7 @@ export const App: React.FC = () => {
                           checked={autoEject}
                           onChange={(e) => setAutoEject(e.target.checked)}
                         />
-                        写入校验完成后自动安全弹出 SD 卡
+                        写入完成后自动安全弹出 SD 卡
                       </label>
                     </div>
 
@@ -603,25 +599,25 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* STEP 3: On-camera actions */}
+                {/* On-camera actions */}
                 <div className="step-card">
-                  <div className="step-num">3</div>
+                  <div className="step-num">{wizardFlow === "first_install" ? 4 : 3}</div>
                   <div className="step-body">
                     <strong>
                       {wizardFlow === "first_install" || upgradeAlsoBase
                         ? "把 SD 卡插回相机「卡槽 1」，按播放键完成底座刷入"
-                        : "把 SD 卡插回相机「卡槽 1」，开机即可直接使用新版！"}
+                        : "把 SD 卡插回相机「卡槽 1」，开机即可直接使用新版"}
                     </strong>
                     {wizardFlow === "first_install" || upgradeAlsoBase ? (
                       <ol style={{ marginTop: 6, paddingLeft: 18, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
-                        <li>确认相机电池电量 <strong>≥ 50%</strong>，将 SD 卡插入 <strong>卡槽 1</strong> 并开机。</li>
-                        <li>按下相机背面的 <strong>播放键 (▶)</strong>，屏幕弹出「更新版本」提示，选择 <strong>「是」</strong>。</li>
-                        <li>等待约 <strong>3 分钟</strong>，屏幕黑屏/闪烁均属正常，<strong>全程切勿断电或拔卡</strong>，直到相机自动重启。</li>
-                        <li>重启后即可在相机菜单 <strong>「设置（扳手图标）→ 在线手册」</strong> 进入 LumiPrism 中文控制中心！</li>
+                        <li>确认电池电量 <strong>≥ 50%</strong>，拔掉 USB 线，将 SD 卡插入 <strong>卡槽 1</strong> 并开机。</li>
+                        <li>按下相机背面 <strong>播放键 (▶)</strong>，屏幕提示「更新版本」，选择 <strong>「是」</strong>。</li>
+                        <li>等待约 <strong>3 分钟</strong>，期间黑屏闪烁属正常，<strong>切勿断电或拔卡</strong>，直到相机自动重启。</li>
+                        <li>重启后在 <strong>「设置（扳手图标）→ 在线手册」</strong> 即可打开 LumiPrism 控制中心，之后可删掉卡上的 <code>S5___V30.bin</code>。</li>
                       </ol>
                     ) : (
                       <div style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
-                        旧版本升级无需重新刷机！把 SD 卡插回卡槽 1 开机后约 1 秒会自动加载最新插件与配置；进入 <strong>「设置 → 在线手册」</strong> 即可打开控制中心，退出时自动保存设置。
+                        将 SD 卡插回卡槽 1 开机约 1 秒自动生效；在 <strong>「设置 → 在线手册」</strong> 打开控制中心，退出时自动保存配置。
                       </div>
                     )}
                   </div>
@@ -710,9 +706,9 @@ export const App: React.FC = () => {
             <div>
               <div className="page-header" style={{ marginBottom: 14 }}>
                 <div>
-                  <h1 className="page-title">相机控制中心同步配置（1:1 一致）</h1>
+                  <h1 className="page-title">相机控制中心同步配置</h1>
                   <p className="page-desc">
-                    菜单分类、每个开关与档位选项均与相机内 LumiPrism 控制中心完全一致；每项下方附带清晰说明，调好后可直接写入 SD 卡或导出 <code>S5_CC.CFG</code>。
+                    分类、开关与选项与相机内控制中心完全一致；调整后可直接写入 SD 卡或导出 <code>S5_CC.CFG</code>。
                   </p>
                 </div>
               </div>
@@ -1057,10 +1053,10 @@ export const App: React.FC = () => {
 
               <div className="card">
                 <div className="card-title">
-                  <Usb size={17} color="var(--cyan)" /> 高级选项：USB 服务模式诊断（普通用户无需操作）
+                  <Usb size={17} color="var(--cyan)" /> USB 相机解锁与诊断工具
                 </div>
                 <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 10 }}>
-                  仅当你需要查看当前机身底座类型或配合原厂验证底座做临时版本号解锁时使用。
+                  用于首次安装前通过 USB-C 解锁固件校验，或查看相机连接状态。
                   {winDriver?.status === "needs_zadig" && (
                     <span style={{ color: "var(--accent)", marginLeft: 6 }}>
                       Windows 提示：{winDriver.detailZh}
@@ -1069,13 +1065,13 @@ export const App: React.FC = () => {
                 </p>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button className="btn" disabled={usbBusy} onClick={handleUsbConnect}>
-                    <Usb size={14} /> 检测 USB 服务模式
+                    <Usb size={14} /> 检测并连接相机
                   </button>
                   <button className="btn" disabled={usbBusy} onClick={handleUsbBypass}>
-                    启用临时版本号解锁
+                    执行首次安装解锁
                   </button>
                   <button className="btn" disabled={usbBusy} onClick={handleUsbRestore}>
-                    恢复原始版本号
+                    恢复原始状态
                   </button>
                   {platform === "win32" && (
                     <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
@@ -1102,9 +1098,9 @@ export const App: React.FC = () => {
             <div>
               <div className="page-header">
                 <div>
-                  <h1 className="page-title">安装教程、相机操作速查与免责声明</h1>
+                  <h1 className="page-title">操作速查与免责声明</h1>
                   <p className="page-desc">
-                    简洁易懂的操作说明；深度底层技术文档请见项目仓库 <code>docs/DEVELOPER_ARCHITECTURE.md</code>。
+                    机内按键速查、免责声明与开源致谢；底层技术文档见项目仓库 <code>docs/DEVELOPER_ARCHITECTURE.md</code>。
                   </p>
                 </div>
                 <button className="btn" onClick={handleCheckUpdate}>

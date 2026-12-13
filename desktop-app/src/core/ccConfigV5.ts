@@ -14,7 +14,8 @@ export const CC_CFG_SIZE = 128;
 export interface CcDiskCfgV6 {
   theme: number;              // +0x08: 0=amber, 1=cyan, 2=emerald
   pluginEnableMask: number;   // +0x09: bit0..7 for 8 .S5P plugins (default 0xFF)
-  videoUnlock: number;        // +0x0A
+  videoUnlock: number;        // +0x0A bit0: 6K/5.9K/C4K60/FHD120
+  videoUnlimitRec?: number;   // +0x0A bit4: standalone unlimited recording time
   video3kOg: number;          // +0x0B
   videoTrue24p: number;       // +0x0C
   videoS3548p: number;        // +0x0D
@@ -99,6 +100,7 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
     theme: 0,
     pluginEnableMask: 0xff, // Load plugins ready in standby, ALL features OFF!
     videoUnlock: 0,
+    videoUnlimitRec: 0,
     video3kOg: 0,
     videoTrue24p: 0,
     videoS3548p: 0,
@@ -178,61 +180,69 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
 }
 
 /**
- * User-approved provisional default preset (derived from exported S5_CC.CFG + Round-2 refinements):
- *  - Video: 6K/5.9K/不限时, 3K片门全开 48/50/60p, 真24p, S35 48p, ALL-I, 10b S&Q, 24bit LPCM, Cinema + 3D NR OFF, 仅显收藏
- *  - AF: 全能均衡 AF-C + 快速精准 AF-S + 综合全主体 AI + 仅多目标AI框切换(0冲突原厂点选)
- *  - Photo: 96MP(0x501) + 60s长曝 + 拨盘II H+ + 电子快门极速 + AF-C连拍极速 + 电快提示音 + 6K 260M + 延时30s
- *  - Color: 实时LUT引擎就绪 (Fn快捷栏 + 全格调LUT + 4x4抖动 + 回放保护)，开机 lutSlot=0 保留上次关机色彩（ARRI LogC3/K1S1 随时调用）
- *  - Monitor: TTL自适应 + 全时120Hz + 外闪连拍 + 同步扫描 + Gyroflow + 景深图 + 每次关机合幕；伪色默认关！
- *  - System: SD 800mA + 3.77×极速回放 + 卡槽1盲探 + 安全格式化保护
+ * Recommended default preset (synchronized with user's exported S5_CC.CFG + FHD 1080p 120fps unlocked & starred):
+ *  - Video: 6K/5.9K/C4K60/FHD120(含录音), standalone Unlimited REC, 3K OG 48/50/60p, ALL-I, 10b S&Q, 24bit LPCM,
+ *           Cinema Mode, 3D NR OFF, Favorites-only menu (11 starred formats incl. FHD Full 119.88p 0x00C6).
+ *  - AF: Balanced AF-C (std damping) + Fast+Precision AF-S + All-Subjects AI + Tap-to-Track.
+ *  - Photo: 96MP Handheld + 60s/High-ISO + Dial-II H+ + E-Shutter Max + AF-C Burst Max + Bracket Fast + E-Shutter SFX + 30s Timelapse AE.
+ *  - Color: Realtime LUT engine ready (Fn quick bar + All Styles + 4x4 Dither + Style Bind + Playback Fix), lutSlot=0 keeps last color on boot.
+ *  - Live/Format: HLG -> 10-bit HEIC.
+ *  - Flash/Monitor: TTL v4.5 + Compat + 120Hz Flash LV + M+TTL Burst + Synchro Scan + Gyroflow + Every-Shutdown Curtain; False Color OFF.
+ *  - System: SD 800mA + 3.77x Playback Fix + Slot 1 Fast Probe + Safe Format + USB-C LUMIX Flow Monitor.
  */
 export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
   return {
     ...createDefaultCcConfigV6(),
     videoUnlock: 1,
-    video3kOg: 3,         // 全开 3K 片门 48/50/60p (2880x1920 3:2)
-    videoTrue24p: 1,
-    videoS3548p: 1,
+    videoUnlimitRec: 1,
+    video3kOg: 3,
+    videoTrue24p: 0,
+    videoS3548p: 0,
     videoAlli: 1,
     videoSq10bit: 1,
     videoLpcm24: 1,
     cinemaMode: 1,
     video3dnrOff: 1,
-    videoMenuPreset: 1,   // 仅显示收藏规格
-    vidFavMask: [0x45, 0x13, 0x40, 0x0c, 0x1b, 0x01], // 用户12项收藏 + 3K片门 48p(bit40) & 60p(bit12)
-    afEnhanceMode: 3,     // 全能均衡
-    afDampingLvl: 1,      // 标准
-    afAfsMode: 3,         // 快速 + 精准
-    afCdnnSdEn: 1,        // 综合全主体 AI
-    afBoxOsdHide: 0,      // 随 AI 显示（原厂菜单自动隐藏）
-    afTouchTrackEn: 1,    // 仅多目标 AI 框切换（0 冲突原厂点选对焦）
+    videoMenuPreset: 1,
+    // User's 10 starred NTSC formats + bit 42 (0x00C6 FHD Full 119.88p 10b Audio) => 11 starred formats
+    vidFavMask: [5, 16, 64, 12, 27, 4],
+    afEnhanceMode: 3,
+    afDampingLvl: 1,
+    afAfsMode: 3,
+    afCdnnSdEn: 1,
+    afBoxOsdHide: 0,
+    afTouchTrackEn: 2,
     hhrsMode: 1,
     hhrsExtExp: 1,
-    burstHplusDial2: 1,   // 独立开关：拨盘 II 专属 H+
-    burstEsMode: 2,       // 独立开关：电快极速 (0VD)
-    burstAfcMode: 2,      // 独立开关：AF-C 连拍极速
-    burstBracketFast: 0,
-    burstEshutSound: 1,   // 独立开关：电快模拟快门音
-    burst6kBoost: 1,
+    burstHplusDial2: 1,
+    burstEsMode: 2,
+    burstAfcMode: 2,
+    burstBracketFast: 1,
+    burstEshutSound: 1,
+    burst6kBoost: 0,
     timelapseAe: 1,
-    colorEngineMode: 0,   // 实时 LUT 引擎（非胶片模拟）
-    lutSlot: 0,           // 开机不强制切 LUT，保持上次关机色彩（槽位14/15 ARRI随时调用）
+    colorEngineMode: 0,
+    lutSlot: 0,
     lutAllStyles: 1,
     lutHotkey: 1,
     playbackLutFix: 1,
     lutDitherOn: 1,
+    lutStyleBind: 1,
+    fmtfacHspHeic: 1,
     ttlMode: 1,
-    flash120Mode: 2,      // 全时常驻 120Hz
+    ttlCompat: 1,
+    flash120Mode: 1,
     mburstMode: 2,
     synchroScanEn: 1,
     gyroflowEn: 1,
-    falseColorEn: 0,      // 伪色默认关闭！
-    dofhudMode: 1,
-    shutoffMode: 2,       // 每次关机自动合幕
-    sdPowerMode: 3,       // 800mA
-    sdPlaybackFix: 1,     // 3.77x 回放提速
+    falseColorEn: 0,
+    dofhudMode: 0,
+    shutoffMode: 2,
+    sdPowerMode: 3,
+    sdPlaybackFix: 1,
     sdSlot1Fast: 1,
-    sdSafefmtEn: 1,       // 安全格式化保护
+    sdSafefmtEn: 1,
+    usbFlowMonitor: 1,
   };
 }
 
@@ -256,7 +266,9 @@ export function encodeCcDiskCfgV6(cfg: CcDiskCfgV6): Uint8Array {
 
   buf[0x08] = cfg.theme & 0xff;
   buf[0x09] = cfg.pluginEnableMask & 0xff;
-  buf[0x0a] = cfg.videoUnlock & 0xff;
+  buf[0x0a] =
+    (cfg.videoUnlock ? 1 : 0) |
+    (((cfg.videoUnlimitRec ?? 0) ? 1 : 0) << 4);
   buf[0x0b] = cfg.video3kOg & 0xff;
   buf[0x0c] = cfg.videoTrue24p & 0xff;
   buf[0x0d] = cfg.videoS3548p & 0xff;
@@ -383,7 +395,8 @@ export function decodeCcDiskCfgV6(buf: Uint8Array): CcDiskCfgV6 {
   return {
     theme: buf[0x08],
     pluginEnableMask: buf[0x09],
-    videoUnlock: buf[0x0a],
+    videoUnlock: (buf[0x0a] & 1) ? 1 : 0,
+    videoUnlimitRec: (buf[0x0a] & (1 << 4)) ? 1 : 0,
     video3kOg: buf[0x0b],
     videoTrue24p: buf[0x0c],
     videoS3548p: buf[0x0d],

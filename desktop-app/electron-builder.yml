@@ -14,7 +14,6 @@ extraResources:
       - "S5_MOD.BIN"
       - "S5_MODS/*.S5P"
       - "MENU_BG.BIN"
-      - "S5___V30_stock_ecdsa.bin"
       - "S5___V30.bin"
       - "SHA256SUMS.txt"
   - from: ../tools/s5svc.py

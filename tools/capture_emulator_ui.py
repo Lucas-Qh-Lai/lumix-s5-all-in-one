@@ -323,7 +323,7 @@ def capture_in_qemu() -> None:
         h.e.write_mem(STATE_ADDR + 0x94, bytes([0x3F, 0x10, 0x45, 0x48, 0x00, 0x00]))
         h.e.write_mem(STATE_ADDR + 0x9A, bytes([2, 0]))
         render_one("cc_disp_help", 5, 2, 2, 1024, 768, 960, 640, disp_mode=1)
-        render_one("cc_vid_favorites", 6, 0, 13, 1024, 768, 960, 640, disp_mode=1)
+        render_one("cc_vid_favorites", 6, 0, 14, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_evf_1024x768", 1, 2, 2, 1024, 768, 1024, 768, disp_mode=2)
         render_one("cc_lut_bar", 2, 3, 0, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_hud_overlay", 0, 0, 0, 1024, 768, 960, 640, disp_mode=1)

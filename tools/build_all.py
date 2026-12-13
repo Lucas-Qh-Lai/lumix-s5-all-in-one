@@ -503,9 +503,11 @@ def main() -> None:
     plugins_dir = args.dist_dir / "S5_MODS"
     plugins_info = build_plugins(args.build_dir, plugins_dir)
 
-    # 3. Build stock-ECDSA base & permanent-ECDSA base
+    # 3. Build unified firmware base (S5___V30.bin)
+    stale_stock = args.dist_dir / "S5___V30_stock_ecdsa.bin"
+    if stale_stock.exists():
+        stale_stock.unlink()
     variants = [
-        ("stock_ecdsa", False, "S5___V30_stock_ecdsa.bin"),
         ("permanent_ecdsa", True, "S5___V30.bin"),
     ]
     summary = {"version": "1.1.0", "abi_version": S5_MOD_ABI_VERSION, "s5_mod": mod_info, "plugins": plugins_info, "bases": {}}

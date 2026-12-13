@@ -8,17 +8,13 @@
       "size_bytes": 90238464,
       "sha256": "c8f119a2433760068aafbc0fc5cf8d57128436fcb1ca83bc869019f80c99f038"
     },
-    "S5___V30_stock_ecdsa.bin": {
-      "size_bytes": 90238464,
-      "sha256": "05cea4d1c1297c4761716a8d1fb7b621f1b76b2e0813b78657a50a8815520ec3"
-    },
     "S5_MOD.BIN": {
-      "size_bytes": 208884,
-      "sha256": "43a261e6d84ededf84c3725536c5540280bdc8ebec30405db866b60099b1333f"
+      "size_bytes": 207196,
+      "sha256": "c799cf59bb940f63a56b1fde7689b06440a37d018939cd4fbb3d6932abf447c8"
     },
     "S5_MODS/S5_VID.S5P": {
-      "size_bytes": 13792,
-      "sha256": "6e6e992b4367fa1b8e68cd556adbcb9050eb06f44d4643a8a83733ae29428586"
+      "size_bytes": 13852,
+      "sha256": "e5bfc9ba8543c400057ae2e3cf9bbf913abca1259f2a643946b1ca1688b6cd98"
     },
     "S5_MODS/S5_AF.S5P": {
       "size_bytes": 9920,
@@ -55,15 +51,7 @@
       "guards": "156/156",
       "caves": "9/9"
     },
-    "boot_integrity_stock_ecdsa": {
-      "status": "PASS",
-      "loaders_passed": 3,
-      "loaders_total": 3,
-      "program_regions_passed": 54,
-      "program_regions_official": 53,
-      "program_regions_total": 54
-    },
-    "boot_integrity_permanent_ecdsa": {
+    "boot_integrity": {
       "status": "PASS",
       "loaders_passed": 3,
       "loaders_total": 3,
@@ -73,8 +61,8 @@
     },
     "v110_full_qemu": {
       "passed": true,
-      "passed_count": 20,
-      "total": 20,
+      "passed_count": 19,
+      "total": 19,
       "hardware_tested": false
     }
   },

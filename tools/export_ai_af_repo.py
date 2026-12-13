@@ -132,7 +132,9 @@ def fmt_eval_tables(ev: dict | None) -> tuple[str, str]:
     return "\n".join(zh_lines) + "\n", "\n".join(en_lines) + "\n"
 
 
-REV_ENG_DOC = r"""# Lumix DC-S5 CEVA-XM4 CDNN v3 完整逆向规范与技术架构
+REV_ENG_DOC = r"""> **简体中文** | [English](./CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.en.md)
+
+# Lumix DC-S5 CEVA-XM4 CDNN v3 完整逆向规范与技术架构
 
 > **目标硬件**：松下初代 Lumix DC-S5（`MC801` · FW V2.90 · Venus Engine v10 `panasonic,pvc03v` + CEVA-XM4 Vision DSP）
 > **兼容性提示**：同代 Venus Engine v10 机身（S1 / S1H / S1R / GH5II / BGH1 等）采用同源 CEVA-XM4 CDNN v3 管线，本文的二进制权重打包与解码协议可直接作为跨机型移植基线。
@@ -245,7 +247,9 @@ typedef struct {
    - **未命中 AI 框（点触任意物体）**：在 `0x067F380C` 下一帧直接读取实时 Y 亮度平面，执行 **8 方向自适应亮度/边缘射线扫描（`af_auto_extent_from_tap`）** 自动估算物体大致轮廓范围，提取内 80% 核心区 **8×8 零均值亮度 + 梯度特征模板**，逐帧以纯整数零 VFP 粗-精多尺度搜索（`±24px` 步长 4 → `±3px` 步长 1 + `94%/100%/106%` 尺度自适应 + One Euro 滤波 + 遮挡惯性滑行）持续跟踪，并将实时跟踪框注入 `dets[20]`（Group 2）与 `AF_CDNN_BOX_VA (0x090C663C)` 驱动硬件连续追焦。
 """
 
-TRAIN_GUIDE_DOC = r"""# 自定义主体训练、量化打包与跨机型移植指南
+TRAIN_GUIDE_DOC = r"""> **简体中文** | [English](./TRAINING_AND_PORTING_GUIDE.en.md)
+
+# 自定义主体训练、量化打包与跨机型移植指南
 
 本指南面向希望继续训练新主体（如赛车手头盔、飞机驾驶舱、高铁司机室、昆虫、野生动物细分物种）或移植至其他松下 Venus Engine v10 机型（S1 / S1H / S1R / GH5II）的开发者与 AI Agent。
 
@@ -303,6 +307,134 @@ work/s5_v29_cdnn/43_hm_d_nw.bin
 """
 
 
+REV_ENG_DOC_EN = r"""> [简体中文](./CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.md) | **English**
+
+# Lumix DC-S5 CEVA-XM4 CDNN v3 Reverse-Engineering Spec & Architecture
+
+> **Target Hardware**: Original Panasonic Lumix DC-S5 (`MC801`, FW V2.90, Venus Engine v10 `panasonic,pvc03v` + CEVA-XM4 Vision DSP)
+> **Cross-Model Portability**: Same-generation Venus Engine v10 bodies (S1 / S1H / S1R / GH5II / BGH1) share the same CEVA-XM4 CDNN v3 pipeline.
+
+---
+
+## 1. Model Partitions & 4 MiB Binary Container (`43_hm_d_nw.bin` / `44_hm_d_nw_sng.bin`)
+
+Panasonic DC-S5 firmware embeds two plaintext CEVA-XM4 CDNN v3 model partitions with **no RSA/ECDSA signature and no CRC check** at load time:
+
+| Partition | NAND Load Address | Size | Input Tensor | Classes | Role |
+|---|---|---:|---|---:|---|
+| `43_hm_d_nw.bin` | `0x43E00000` (`0x067E0774`) | `4,194,304 B` (4 MiB) | `1×256×384` (Y-only, 3:2) | 6 | Full-frame primary detector (person, face/eye, animal, animal head, bird, bird head) |
+| `44_hm_d_nw_sng.bin` | `0x44200000` (`0x067E07A0`) | `4,194,304 B` (4 MiB) | `1×272×512` (Y-only ROI) | 2 | Secondary ROI refinement pass |
+
+### 1.1 256-Byte Header (`0x0000..0x00FF`)
+
+The ARM loader (`0x067E077A` / `0x067E07A6` → `0x068099B6`) validates only:
+
+```c
+typedef struct {
+    uint32_t magic;              /* +0x00: 0x4E4E4443 ("CDNN") */
+    uint32_t version;            /* +0x04: 0x0000801F (CDNN v3 XM4) */
+    uint32_t header_size;        /* +0x08: 0x00000100 (256 bytes) */
+    uint32_t scratch_bytes;      /* +0x0C: <= 0x01D08000 (29.03 MiB; stock 28.0 MiB) */
+    uint16_t num_classes;        /* +0x10: 6 (43_hm_d_nw) or 2 (44_hm_d_nw_sng) */
+    uint16_t flags;              /* +0x12 */
+    uint8_t  reserved[12];       /* +0x14..+0x1F */
+    char     class_names[7][32]; /* +0x20..+0xFF: 7 x 32 B ASCII names */
+} S5CdnnHeader;
+```
+
+### 1.2 117-Layer `PVANET-lite` Static Graph (`0x0100..0x8900`)
+
+1. **Input Quantization**: Single-channel luma `Y ∈ [0, 255]`, mean-subtracted (`117.0`) and quantized with step `0.00631733` to INT16.
+2. **85-Layer Shared Backbone (`L001..L078`)**: `conv1`..`inc4e` + bilinear upsample concatenated as `[maxpool(conv3), inc3e, upsample(inc4e)]` → `544 × 16 × 24`.
+3. **5-Layer Spatial RPN Neck (`1.31 MiB`, `L079..L085`)**: `uconv332` (`544→192`) split into `rpn_5_1` + `rpn_5_2` (5×5 RF), `rpn_3_1` (3×3 RF), and `rpn_1` (`544→64`), concatenated to `448 × 16 × 24` (`o_sc = 0.00027707207`).
+4. **6 Parallel Class Heads + 1 Shared BBox Head**: `rpn_cls_score1..6` (`448→50`, padded to 52 for 4-way SIMD) and `rpn_bbox_pred` (`448→100`) over 25 anchors (`ratios = [0.5, 0.667, 1.0, 1.5, 2.0]`, `scales = [3, 6, 9, 16, 32]`, `stride = 16`).
+
+---
+
+## 2. CEVA-XM4 4×4 SIMD INT16 Weight Packing
+
+All 65 convolution layers are stored contiguously in `0x038D00..0x33B1E0` using the same 4×4 SIMD block layout (`round-trip error < 4e-6`), with bias scale invariant `b_sc == in_sc * w_sc`:
+
+```python
+w_packed = w_pad.reshape(d0 // 4, 4, L // 4, 4).transpose(0, 2, 1, 3).reshape(-1).astype("<i2")
+b_dual = np.repeat(b_int32, 2).astype("<i4")
+```
+
+---
+
+## 3. ARM 40-Slot Routing, Orphan Group-3 Promotion & Hardware Face Masking
+
+- CEVA-XM4 delivers 40 `AfDspDet16` entries per frame through `0x067F3720` (`BL 0x06768D60`), organized into 4 groups of 10.
+- **Orphan Group-3 Promotion**: Stock firmware only consumes Group 3 (`30..39`) when nested inside a Group 2 box; our hook promotes standalone Group-3 detections (e.g., motorcycles, trains, cats) to Group 2 while preserving head-in-body hierarchy.
+- **Hardware Face Suppression**: When the active category mask excludes humans (`(mask & 0x03) == 0`), `0x06702BA0` clears the independent hardware face buffer `0x090C714C` via `0x06703234()`.
+- **Full 6-Class Consumption**: Hooking all 7 callers of `0x06703208` enables Groups 2–3 regardless of stock Animal Detect toggle state.
+
+---
+
+## 4. Real-Time Multi-Subject OSD & Arbitrary Touch Tracking
+
+1. **Live Y Frame Hook (`0x067F380C` → `0x0673CB54`)**: Captures the live luma DRAM pointer (`+0x10`) and stride (`+0x14`) sent to DSP mailbox `0x810E` (`cmd 0x66`).
+2. **Lock-Free Live Bus (`S5AfLiveBus @ 0x071F9000`)**: Publishes up to 12 live boxes to the Control Center HUD across both LCD (`960×640`) and EVF (`1024×768`).
+3. **Touch Selection & Arbitrary Target Tracking (`0x06475BCC`)**: Tapping an AI box locks that subject; tapping any non-AI object runs an 8-ray luma/edge extent scan + 8×8 integer coarse-to-fine template tracker (zero VFP) and feeds the tracked box directly into `dets[20]` and `AF_CDNN_BOX_VA (0x090C663C)`.
+"""
+
+TRAIN_GUIDE_DOC_EN = r"""> [简体中文](./TRAINING_AND_PORTING_GUIDE.md) | **English**
+
+# Custom Subject Training, Quantization & Cross-Model Porting Guide
+
+This guide covers reproducing the v4 models, adding new custom subjects, or porting the toolchain to other Panasonic Venus Engine v10 bodies (S1 / S1H / S1R / GH5II).
+
+---
+
+## 1. Environment Setup (Apple Silicon MPS or CUDA)
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install torch torchvision pillow numpy
+```
+
+Extract `43_hm_d_nw.bin` from your own Panasonic DC-S5 V2.90 firmware and place it at:
+```text
+work/s5_v29_cdnn/43_hm_d_nw.bin
+```
+> This repository contains no official Panasonic firmware or copyrighted binaries.
+
+---
+
+## 2. Fetch Multi-Source Federated Datasets
+
+```bash
+.venv/bin/python tools/fast_fetch_datasets.py
+```
+
+Key training techniques:
+1. **UniDet Partial-Annotation Gradient Masking**: Unannotated class slots per dataset are masked (`-1`, zero gradient) so single-category datasets (CUB-200, Oxford-IIIT Pet, FGVC-Aircraft) never penalize other classes.
+2. **5-Layer Spatial RPN Neck QAT + Distillation**: Joint INT16 QAT over `uconv332 + rpn_5_1 + rpn_5_2 + rpn_3_1 + rpn_1` while distilling Slots 1–2 (Person & Face/Eye) to preserve factory precision.
+3. **Physical Disk-PSF Optical Defocus & Motion Blur**: Trains cold-start lock-on under severe F1.4–F2.8 bokeh blur (`r=2..5 px`) and panning motion.
+4. **STAL Small-Target Assignment + Focal Loss**: Forces Top-2 anchor assignment for `<28×28` distant eyes and aircraft.
+
+---
+
+## 3. Train, Pack & Validate
+
+```bash
+.venv/bin/python -u tools/train_s5_cdnn_v4.py
+.venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/ALL_SUBJECTS.BIN
+.venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/VEHICLE.BIN
+.venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/WILDLIFE.BIN
+.venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/SMALL_EYE.BIN
+```
+
+---
+
+## 4. Adding Your Own Subject Category
+
+1. Add a dataset loader in `tools/train_s5_cdnn_v4.py` returning `{"id", "path", "source", "boxes": [(label, [x1,y1,x2,y2])], "annotated_labels": {...}}` normalized to `384×256`.
+2. Map your new classes onto slots `3..6` while keeping `preserve_slots={1, 2}` for stock Person/Eye accuracy.
+3. Copy the resulting 4 MiB `.BIN` to `S5_AF/` on your SD card and select it in the LumiPrism Control Center.
+"""
+
+
 def main() -> None:
     if OUT_REPO.exists():
         shutil.rmtree(OUT_REPO)
@@ -344,12 +476,22 @@ def main() -> None:
     if sha_lines:
         (OUT_REL / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")
 
-    # Write docs
+    # Write bilingual docs with top language switchers
     (OUT_REPO / "docs" / "CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.md").write_text(REV_ENG_DOC, encoding="utf-8")
+    (OUT_REPO / "docs" / "CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.en.md").write_text(REV_ENG_DOC_EN, encoding="utf-8")
     (OUT_REPO / "docs" / "TRAINING_AND_PORTING_GUIDE.md").write_text(TRAIN_GUIDE_DOC, encoding="utf-8")
+    (OUT_REPO / "docs" / "TRAINING_AND_PORTING_GUIDE.en.md").write_text(TRAIN_GUIDE_DOC_EN, encoding="utf-8")
     (OUT_REPO / "docs" / "EVALUATION_REPORT.md").write_text(
+        "> **简体中文** | [English](./EVALUATION_REPORT.en.md)\n\n"
         "# CEVA-XM4 CDNN v3 量化推理实测评测报告\n\n"
         + tbl_zh
+        + "\n![Stock vs Trained Quantized Inference](screenshots/cdnn_inference_eval.png)\n",
+        encoding="utf-8",
+    )
+    (OUT_REPO / "docs" / "EVALUATION_REPORT.en.md").write_text(
+        "> [简体中文](./EVALUATION_REPORT.md) | **English**\n\n"
+        "# CEVA-XM4 CDNN v3 INT16 Quantized Evaluation Report\n\n"
+        + tbl_en
         + "\n![Stock vs Trained Quantized Inference](screenshots/cdnn_inference_eval.png)\n",
         encoding="utf-8",
     )
@@ -395,27 +537,27 @@ def main() -> None:
 
 ### 方式 A：面向摄影师（直接上机使用）
 
-1. 在配套固件项目 **`lumix-s5-all-in-one` v1.1.0+**（LumiPrism 控制中心）环境下，从本仓库 **Releases** 下载所需 4 MiB 模型包并放入存储卡 `A:\S5_AF\` 目录：
-   - `A:\S5_AF\ALL_SUBJECTS.BIN` — 全主体通用（人物/人眼 + 动物/鸟 + 汽车/摩托/飞机/火车）
-   - `A:\S5_AF\VEHICLE.BIN` — 交通工具专精（汽车、摩托、飞机、火车）
-   - `A:\S5_AF\WILDLIFE.BIN` — 宠物/鸟类/野生动物专精（狗、猫、鸟、哺乳动物与头部）
-   - `A:\S5_AF\SMALL_EYE.BIN` — 远距小目标人眼/鸟眼优化
-2. 在相机内打开 **LumiPrism 控制中心 → 对焦增强 → AI 对焦主体识别分类**，自由选择你想要追踪的主体类别（如 `仅飞机/航空`、`仅汽车/巴士`、`仅鸟类/打鸟`、`全主体通用`），切换一次对焦模式或重启相机即可生效！
+1. 在配套固件项目 **`lumix-s5-all-in-one` v1.1.0+** 环境下，从本仓库 **Releases** 下载所需 4 MiB 模型包并放入存储卡 `S5_AF/` 目录：
+   - `S5_AF/ALL_SUBJECTS.BIN` — 全主体通用（人物/人眼 + 动物/鸟 + 汽车/摩托/飞机/火车）
+   - `S5_AF/VEHICLE.BIN` — 交通工具专精（汽车、摩托、飞机、火车）
+   - `S5_AF/WILDLIFE.BIN` — 宠物/鸟类/野生动物专精（狗、猫、鸟、哺乳动物与头部）
+   - `S5_AF/SMALL_EYE.BIN` — 远距小目标人眼/鸟眼优化
+2. 在相机内打开 **LumiPrism 控制中心 → 对焦增强 → AI 对焦主体识别分类**，自由选择目标类别，切换一次对焦模式或重启相机即可生效。
 
 ### 方式 B：面向开发者与 AI 编程助手（从源码复现训练）
 
 ```bash
-git clone https://github.com/System114514/lumix-s5-ai-af-models.git
+git clone https://github.com/Lucas-Qh-Lai/lumix-s5-ai-af-models.git
 cd lumix-s5-ai-af-models
 python3 -m venv .venv
 .venv/bin/pip install torch torchvision pillow numpy
 
-# 1. 放入从你自有 DC-S5 V2.90 固件提取的基准模型：work/s5_v29_cdnn/43_hm_d_nw.bin
-# 2. 16 并发高速拉取联邦数据集（COCO2017-val + CUB-200 + Oxford-Pet + FGVC-Aircraft）
+# 1. 放入从自有 DC-S5 V2.90 固件提取的基准模型：work/s5_v29_cdnn/43_hm_d_nw.bin
+# 2. 拉取多源联邦数据集
 .venv/bin/python tools/fast_fetch_datasets.py
 
-# 3. 执行 5 层空间颈部 + 光学失焦 QAT 联邦训练、打包与清晰/失焦双基准评测
-.venv/bin/python -u tools/train_s5_cdnn_models.py
+# 3. 执行 5 层空间颈部 + 光学失焦 QAT 训练、打包与清晰/失焦双基准评测
+.venv/bin/python -u tools/train_s5_cdnn_v4.py
 
 # 4. 校验生成的 4 MiB CEVA-XM4 二进制头与 ARM 加载合法性
 .venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/ALL_SUBJECTS.BIN
@@ -440,9 +582,9 @@ python3 -m venv .venv
 </p>
 
 <p align="center">
-  <a href="docs/CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.md">🔬 CEVA-XM4 Reverse-Engineering Spec (ZH)</a> ·
-  <a href="docs/TRAINING_AND_PORTING_GUIDE.md">🧪 Training &amp; Porting Guide (ZH)</a> ·
-  <a href="docs/EVALUATION_REPORT.md">📊 Quantized Evaluation Report</a>
+  <a href="docs/CEVA_XM4_CDNN_V3_REVERSE_ENGINEERING.en.md">🔬 CEVA-XM4 Reverse-Engineering Spec</a> ·
+  <a href="docs/TRAINING_AND_PORTING_GUIDE.en.md">🧪 Training &amp; Porting Guide</a> ·
+  <a href="docs/EVALUATION_REPORT.en.md">📊 Quantized Evaluation Report</a>
 </p>
 
 ---
@@ -469,18 +611,18 @@ python3 -m venv .venv
 ## Quick Start
 
 ### For Photographers (Ready-to-Use Models)
-1. Download the trained 4 MiB `.BIN` packs from **Releases** and copy them to your SD card under `A:\S5_AF\` (`ALL_SUBJECTS.BIN`, `VEHICLE.BIN`, `WILDLIFE.BIN`, `SMALL_EYE.BIN`).
-2. On your DC-S5 running `lumix-s5-all-in-one` v1.1.0+, open **LumiPrism Control Center → AF Enhancement → AI Subject Category** and freely choose any category (`All Subjects`, `Person Only`, `Animals Only`, `Birds Only`, `All Vehicles`, `Cars Only`, `Motorcycles Only`, `Airplanes Only`, `Trains Only`, or `Small-Eye`).
+1. Download the trained 4 MiB `.BIN` packs from **Releases** and copy them to `S5_AF/` on your SD card (`ALL_SUBJECTS.BIN`, `VEHICLE.BIN`, `WILDLIFE.BIN`, `SMALL_EYE.BIN`).
+2. On your DC-S5 running `lumix-s5-all-in-one` v1.1.0+, open **LumiPrism Control Center → AF Enhancement → AI Subject Category** and choose any category (`All Subjects`, `Person Only`, `Animals Only`, `Birds Only`, `All Vehicles`, `Cars Only`, `Motorcycles Only`, `Airplanes Only`, `Trains Only`, or `Small-Eye`).
 
 ### For Developers & AI Coding Agents (Reproduce & Extend)
 ```bash
-git clone https://github.com/System114514/lumix-s5-ai-af-models.git
+git clone https://github.com/Lucas-Qh-Lai/lumix-s5-ai-af-models.git
 cd lumix-s5-ai-af-models
 python3 -m venv .venv
 .venv/bin/pip install torch torchvision pillow numpy
 # Place your own extracted stock baseline at: work/s5_v29_cdnn/43_hm_d_nw.bin
 .venv/bin/python tools/fast_fetch_datasets.py
-.venv/bin/python -u tools/train_s5_cdnn_models.py
+.venv/bin/python -u tools/train_s5_cdnn_v4.py
 .venv/bin/python tools/s5_cdnn_studio.py inspect work/s5_v29_cdnn/ALL_SUBJECTS.BIN
 ```
 
@@ -516,6 +658,12 @@ python3 -m venv .venv
 
     # Initialize clean standalone git repo (local only, NO remote push!)
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=OUT_REPO, check=True)
+    subprocess.run(["git", "add", "."], cwd=OUT_REPO, check=True)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", "feat: initial open-source Lumix S5 CEVA-XM4 AI AF models & toolchain v1.0.0"],
+        cwd=OUT_REPO,
+        check=True,
+    )
     print(f"Exported standalone AI AF repo -> {OUT_REPO}")
     print(f"Staged release .BIN packs      -> {OUT_REL} ({len(sha_lines)} models)")
 

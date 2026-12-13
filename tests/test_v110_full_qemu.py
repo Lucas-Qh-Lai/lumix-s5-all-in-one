@@ -54,8 +54,8 @@ def run_suite() -> dict:
     out_dir = REPO_ROOT / "work" / "qemu_v110_full"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Check static BaseIdentity in both variants first
-    for label, expected_var in (("stock_ecdsa", 1), ("permanent_ecdsa", 2)):
+    # Check static BaseIdentity in unified S5___V30.bin base
+    for label, expected_var in (("permanent_ecdsa", 2),):
         prog = (REPO_ROOT / "build" / label / "03_program.bin").read_bytes()
         off = BASE_ID_STATIC - 0x06280000
         magic, abi, ver, var, caps = struct.unpack_from("<5I", prog, off)
@@ -149,10 +149,10 @@ def run_suite() -> dict:
         assert h.open_control_center() == 1
         assert h.state_byte(0x90) == 0, "Dev default video_menu_preset MUST be 0 (official only)!"
 
-        # Open Video Format Favorites Manager via Page 0 Row 13 (SET -> CC_VIS_VID_FAV = 6)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([13]))
+        # Open Video Format Favorites Manager via Page 0 Row 14 (SET -> CC_VIS_VID_FAV = 6)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([14]))
         h.gui_key(7)
-        assert h.state_byte(0x04) == 6, f"Page 0 Row 13 failed to open Video Favorites, vis={h.state_byte(0x04)}"
+        assert h.state_byte(0x04) == 6, f"Page 0 Row 14 failed to open Video Favorites, vis={h.state_byte(0x04)}"
         # Star item 0 (6K OG 23.98p 0x00ED) and item 2 (5.9K 29.97p 0x00F4)
         h.gui_key(7)        # star bit 0
         h.gui_key(6)        # Real S5 DOWN (6) -> bit 1
@@ -162,15 +162,20 @@ def run_suite() -> dict:
         h.gui_key(10)       # BACK returns to CC_VIS_MENU
         assert h.state_byte(0x04) == 1
 
-        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG -> 3=All 48/50/60p), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Mode -> 1=Favorites)
-        for r in (0, 1, 2, 4, 10, 11, 12):
+        # Page 0: verify video_unlock (row 0) does NOT touch 0x068261B6 until standalone video_unlimit_rec (row 1) is enabled!
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([0]))
+        h.gui_key(7)  # row 0: video_unlock = 1
+        assert struct.unpack("<H", h.e.read_mem(0x068261B6, 2))[0] == 0x4628, "video_unlock wrongly unlocked 30m limit!"
+        # Now enable standalone video_unlimit_rec (row 1) + 3K OG (row 2), True 24p (row 3), ALL-I (row 5), Cinema (row 11), 3D NR (row 12), Menu Mode (row 13)
+        for r in (1, 2, 3, 5, 11, 12, 13):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)  # SET
-        # Step Row 1 (video_3k_og) from 1 -> 3 (All 48/50/60p)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([1]))
+        # Step Row 2 (video_3k_og) from 1 -> 3 (All 48/50/60p)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
         h.gui_key(7)  # 2 = 60/50p
         h.gui_key(7)  # 3 = All 48/50/60p
-        assert h.state_byte(0x0C) == 1 and h.state_byte(0x0D) == 3 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
+        assert h.state_byte(0x0C) == 1 and h.state_byte(0xA3) == 1 and h.state_byte(0x0D) == 3 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
+        assert struct.unpack("<H", h.e.read_mem(0x068261B6, 2))[0] == 0x2000, "Standalone video_unlimit_rec failed to patch 0x068261B6!"
         assert h.state_byte(0x90) == 1, "video_menu_preset not switched to 1 (Favorites Only)"
         assert h.e.read_mem(0x06693104, 4) != bytes.fromhex("bef73bff"), "Native video menu_copy hook missing"
         # Check jump table patches for 4K-A / True 24p / 3K OG 48p / FHD 119.88p & 100.00p w/ audio (0x03FA -> 0x03FC)
@@ -612,7 +617,7 @@ def run_suite() -> dict:
 
         # 9b. S5_PHOTO.S5P deep verification: ALL 6 independent burst switches COMBINED SIMULTANEOUSLY + zero unsafe stack-arg hooks!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
-        for r in (0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12):
+        for r in (0, 2, 3, 4, 5, 6, 7, 8, 9, 11):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
         # Step burst_es_mode (row 3) -> 2 (Max) and burst_afc_mode (row 4) -> 2 (Max)
@@ -630,7 +635,6 @@ def run_suite() -> dict:
         assert h.state_byte(0x1E) == 1  # livend_mode (ND2)
         assert h.state_byte(0x1F) == 1  # timelapse_ae (30s)
         assert h.state_byte(0x21) == 1  # hzoom_step (1.10x)
-        assert h.state_byte(0x22) == 1  # beauty_mode (natural)
         assert h.e.read_mem(0x067360B6, 4) != bytes.fromhex("72f507f8"), "Dial-II H+ auto E-Shutter commit hook missing"
         assert h.e.read_mem(0x064A847C, 4) != bytes.fromhex("fff7bdfd"), "PR #111 E-Shutter hook missing"
         assert h.e.read_mem(0x067360E8, 4) != bytes.fromhex("e9f742fc"), "AF-C inter-frame hold hook missing"
@@ -642,16 +646,15 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x06794B3E, 4) != bytes.fromhex("fff734ff"), "Live ND hook missing"
         assert h.e.read_mem(0x0671051A, 4) != bytes.fromhex("fff75bf9"), "Time-Lapse AE stack-safe trampoline missing"
         assert h.e.read_mem(0x065C14B8, 4) != bytes.fromhex("07f07cfc"), "HZOOM hook missing"
-        assert h.e.read_mem(0x0677A6E6, 4) != bytes.fromhex("a9f06bfe"), "Portrait Beauty CDU hook missing"
         photo_rec = h.e.read_mem(PLUGIN_STAT + 2 * 44, 16)
         assert photo_rec[2] == 2, f"Expected S5_PHOTO ACTIVE (2), got {photo_rec[2]}"
         results["p_photo_all_engines_independent_burst_no_stripe_hooks"] = {"passed": True}
 
-        # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 Slot 14 / K1S1 Slot 15 + Dither + Dual-LUT + PhotoStyle bind + Playback guard)
+        # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 + Dither + Dual-LUT + PhotoStyle bind + Playback guard + Portrait Beauty moved to Page 3 Row 12!)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
         h.e.write_mem(STATE_ADDR + 0x23, bytes([13]))  # step right into Slot 14 (ARRI LogC3 / AWG3)
         h.gui_key(7)  # Row 1: lut_slot -> 14 (ARRI LogC3 / AWG3)
-        for r in (4, 5, 6, 8):
+        for r in (4, 5, 6, 8, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
         assert h.state_byte(0x23) == 14  # lut_slot = ARRI LogC3 / AWG3
@@ -659,6 +662,8 @@ def run_suite() -> dict:
         assert h.state_byte(0x29) == 1   # lut_dither_on (Row 4)
         assert h.state_byte(0x2A) == 1   # lut_dual_slot (Row 5)
         assert h.state_byte(0x2B) == 1   # lut_style_bind (Row 6)
+        assert h.state_byte(0x22) == 1   # beauty_mode (Row 12, moved under Color & Film!)
+        assert h.e.read_mem(0x0677A6E6, 4) != bytes.fromhex("a9f06bfe"), "Portrait Beauty CDU hook missing"
         color_rec = h.e.read_mem(PLUGIN_STAT + 3 * 44, 16)
         assert color_rec[2] == 2, f"Expected S5_COLOR ACTIVE (2), got {color_rec[2]}"
         results["p_color_arri_logc3_dither_bind_playback_guard"] = {"passed": True}
@@ -795,6 +800,8 @@ def run_suite() -> dict:
         assert h2.e.read_mem(TABLE_ADDR + 8, 1)[0] == 1, "Zero-button-press power-on autoload via eglSwapBuffers failed!"
         assert h2.state_byte(0x50) == 1, "Saved S5_CC.CFG v6 failed to autoload on zero-button cold boot!"
         assert h2.state_byte(0x0C) == 1, "video_unlock did not restore from S5_CC.CFG v6"
+        assert h2.state_byte(0xA3) == 1, "video_unlimit_rec did not restore from S5_CC.CFG v6"
+        assert h2.state_byte(0x0D) == 3, "video_3k_og (mode 3) did not restore from S5_CC.CFG v6!"
         assert h2.state_byte(0xA0) == 1 and h2.state_byte(0xA1) == 1 and h2.state_byte(0xA2) == 1, (
             "Newly split burst flags (hplus_dial2/bracket_fast/eshut_sound) did not restore from S5_CC.CFG v6!"
         )

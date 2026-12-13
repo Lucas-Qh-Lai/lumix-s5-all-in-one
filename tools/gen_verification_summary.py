@@ -16,7 +16,7 @@ DIST_DIR = REPO_ROOT / "dist"
 
 def sanitize_report_paths() -> None:
     root_prefix = str(REPO_ROOT) + "/"
-    for name in ("boot_integrity_stock_ecdsa.json", "boot_integrity_permanent_ecdsa.json"):
+    for name in ("boot_integrity_permanent_ecdsa.json",):
         p = REPORTS_DIR / name
         if p.exists():
             txt = p.read_text(encoding="utf-8").replace(root_prefix, "")
@@ -39,13 +39,11 @@ def main() -> None:
     sanitize_report_paths()
 
     static = load_json("static_audit.json")
-    bi_stock = load_json("boot_integrity_stock_ecdsa.json")
     bi_perm = load_json("boot_integrity_permanent_ecdsa.json")
     v110_qemu = load_json("v110_full_qemu_report.json")
 
     artifact_paths = [
         "S5___V30.bin",
-        "S5___V30_stock_ecdsa.bin",
         "S5_MOD.BIN",
         "S5_MODS/S5_VID.S5P",
         "S5_MODS/S5_AF.S5P",
@@ -77,15 +75,7 @@ def main() -> None:
                 "guards": f"{static['guards_passed']}/{static['guards_count']}",
                 "caves": f"{static['caves_passed']}/{static['caves_count']}",
             },
-            "boot_integrity_stock_ecdsa": {
-                "status": bi_stock["status"],
-                "loaders_passed": sum(1 for x in bi_stock["loaders"] if x["passed"]),
-                "loaders_total": len(bi_stock["loaders"]),
-                "program_regions_passed": sum(1 for x in bi_stock["program_regions"] if x["passed"]),
-                "program_regions_official": sum(1 for x in bi_stock["program_regions"] if x["matches_official"]),
-                "program_regions_total": len(bi_stock["program_regions"]),
-            },
-            "boot_integrity_permanent_ecdsa": {
+            "boot_integrity": {
                 "status": bi_perm["status"],
                 "loaders_passed": sum(1 for x in bi_perm["loaders"] if x["passed"]),
                 "loaders_total": len(bi_perm["loaders"]),
