@@ -316,6 +316,7 @@ def main() -> None:
     # Copy open-source Python tools & ARM reference C plugin
     for rel_src, rel_dst in [
         ("tools/train_s5_cdnn_models.py", "tools/train_s5_cdnn_models.py"),
+        ("tools/train_s5_cdnn_v4.py", "tools/train_s5_cdnn_v4.py"),
         ("tools/s5_cdnn_studio.py", "tools/s5_cdnn_studio.py"),
         ("tools/fast_fetch_datasets.py", "tools/fast_fetch_datasets.py"),
         ("plugins/p_af.c", "firmware/p_af_reference.c"),

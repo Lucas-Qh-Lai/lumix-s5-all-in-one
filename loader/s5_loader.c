@@ -438,14 +438,23 @@ int ldr_lv_style_gate(uint32_t style) {
     return ((orig_lv_style_fn)(uintptr_t)FN_ORIG_LV_STYLE)(style);
 }
 
-/* Hook 5: Inline eglSwapBuffers @ 0x064C3CDA (zero-write fast exit when unloaded) */
+/* Hook 5: Inline eglSwapBuffers @ 0x064C3CDA (auto-loads S5_MOD.BIN + S5_CC.CFG once SD is mounted!) */
 void ldr_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
-    const volatile S5ModTable *tbl = (const volatile S5ModTable *)(uintptr_t)S5_MOD_TABLE_ADDR;
-    if (tbl->magic == S5_MOD_TBL_MAGIC) {
-        ldr_get_telem()->egl_swap_hits++;
-        if (tbl->loaded && tbl->on_egl_swap)
-            tbl->on_egl_swap(dpy, surf);
+    volatile S5ModTable *tbl = ldr_get_table();
+    volatile S5LoaderTelem *telem = ldr_get_telem();
+    uint32_t hits = ++telem->egl_swap_hits;
+    if (!tbl->loaded && !tbl->safe_mode && hits >= 45u && (hits & 31u) == 0u) {
+        volatile uint32_t *last = (volatile uint32_t *)(uintptr_t)S5_LOADER_READY_MASK_ADDR;
+        uint32_t ready = ldr_ready_drives();
+        if (ready != *last) {
+            *last = ready;
+            tbl->probed = 0u;
+        }
+        if (ready && !tbl->probed)
+            ldr_try_load_mod(tbl);
     }
+    if (tbl->loaded && tbl->on_egl_swap)
+        tbl->on_egl_swap(dpy, surf);
 }
 
 __attribute__((naked)) void ldr_egl_swap_trampoline(void) {

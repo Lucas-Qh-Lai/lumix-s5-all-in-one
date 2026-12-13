@@ -42,6 +42,7 @@ export interface DeployRequest {
   lutPaths?: string[];
   menuBgPath?: string;
   soundPaths?: string[];
+  preserveExistingConfig?: boolean;
   autoEject?: boolean;
 }
 
@@ -428,11 +429,25 @@ export async function deployToSdCard(req: DeployRequest): Promise<DeployResult> 
       log.push(`[Plugin] S5_MODS/${fn} (${pRes.bytes} B) 校验通过`);
     }
 
-    // 3. Write 128-byte CcDiskCfg v6 (S5_CC.CFG)
-    const cfgBytes = encodeCcDiskCfgV6(req.cfg);
-    const cfgRes = await writeBytesAndVerify(path.join(req.sdRoot, "S5_CC.CFG"), cfgBytes);
-    writtenFiles.push({ relPath: "S5_CC.CFG", ...cfgRes });
-    log.push(`[Config] S5_CC.CFG v6 (128 B) 落盘校验通过`);
+    // 3. Write 128-byte CcDiskCfg v6 (S5_CC.CFG) unless preserving existing card config during upgrade
+    const cfgDst = path.join(req.sdRoot, "S5_CC.CFG");
+    let skipCfg = false;
+    if (req.preserveExistingConfig) {
+      try {
+        await fs.access(cfgDst);
+        skipCfg = true;
+      } catch {
+        skipCfg = false;
+      }
+    }
+    if (skipCfg) {
+      log.push("[Config] 已保留 SD 卡上现有的 S5_CC.CFG 配置，未覆盖您的个人设置。");
+    } else {
+      const cfgBytes = encodeCcDiskCfgV6(req.cfg);
+      const cfgRes = await writeBytesAndVerify(cfgDst, cfgBytes);
+      writtenFiles.push({ relPath: "S5_CC.CFG", ...cfgRes });
+      log.push(`[Config] S5_CC.CFG v6 (128 B) 落盘校验通过`);
+    }
 
     // 4. Optional full base container (only when user chooses full_with_base!)
     if (req.deployMode === "full_with_base") {

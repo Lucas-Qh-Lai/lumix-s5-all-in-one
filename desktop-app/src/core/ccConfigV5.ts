@@ -31,7 +31,9 @@ export interface CcDiskCfgV6 {
   afCdnnSdEn: number;         // +0x18
   hhrsMode: number;           // +0x19
   hhrsExtExp: number;         // +0x1A
-  burstEsMode: number;        // +0x1B: 0=off, 1=balanced, 2=max
+  burstEsMode: number;        // +0x1B bits[1:0]: 0=off, 1=balanced(1VD), 2=max(0VD)
+  burstHplusDial2?: number;   // +0x1B bit4: Dial-II dedicated H+ high-speed E-Shutter (keeps Dial-I stock H)
+  burstBracketFast?: number;  // +0x1B bit5: Exposure/Focus bracketing speedup (5VD -> 1VD)
   livendMode: number;         // +0x1C: 0..4 (ND2..16)
   timelapseAe: number;        // +0x1D
   dualisoMode: number;        // +0x1E: 0=auto, 1=low, 2=high
@@ -82,10 +84,12 @@ export interface CcDiskCfgV6 {
   sdFname: string;            // +0x52..+0x71 (32 bytes NUL-padded ASCII)
   videoMenuPreset: number;    // +0x72: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated
   afAfsMode: number;          // +0x73 bits[1:0]: 0=stock, 1=AF-S Fast, 2=AF-S Precision, 3=Fast+Precision
-  afTouchTrackEn?: number;    // +0x73 bits[5:4]: 0=auto(AI mode), 1=always AI box+touch select, 2=+Tap-to-Track arbitrary
+  afTouchTrackEn?: number;    // +0x73 bits[5:4]: 0=stock touch AF(0 conflict), 1=multi-subject tap, 2=Tap-to-Track
+  afBoxOsdHide?: number;      // +0x73 bit6: 0=auto draw AI boxes in clean LiveView, 1=hide AI box overlay
   vidFavMask: number[];       // +0x74..+0x79: 6 bytes (48-bit favorite/visibility mask)
-  burstAfcMode: number;       // +0x7A: 0=stock, 1=AF-C 2VD (~6.3fps), 2=AF-C 1VD (~6.8fps), 3=12bit ES (~12fps)
-  burst6kBoost: number;       // +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost
+  burstAfcMode: number;       // +0x7A bits[1:0]: 0=stock, 1=AF-C balanced, 2=AF-C max (matches AF-S!)
+  burstEshutSound?: number;   // +0x7A bit4: 0=silent, 1=audible electronic shutter click sound
+  burst6kBoost: number;       // +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Boost
 }
 
 export type CcDiskCfgV5 = CcDiskCfgV6;
@@ -112,6 +116,8 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
     hhrsMode: 0,
     hhrsExtExp: 0,
     burstEsMode: 0,
+    burstHplusDial2: 0,
+    burstBracketFast: 0,
     livendMode: 0,
     timelapseAe: 0,
     dualisoMode: 0,
@@ -163,9 +169,70 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
     videoMenuPreset: 0,
     afAfsMode: 0,
     afTouchTrackEn: 0,
+    afBoxOsdHide: 0,
     vidFavMask: [0, 0, 0, 0, 0, 0],
     burstAfcMode: 0,
+    burstEshutSound: 0,
     burst6kBoost: 0,
+  };
+}
+
+/**
+ * User-approved provisional default preset (derived from exported S5_CC.CFG + Round-2 refinements):
+ *  - Video: 6K/5.9K/不限时, 3K片门全开 48/50/60p, 真24p, S35 48p, ALL-I, 10b S&Q, 24bit LPCM, Cinema + 3D NR OFF, 仅显收藏
+ *  - AF: 全能均衡 AF-C + 快速精准 AF-S + 综合全主体 AI + 仅多目标AI框切换(0冲突原厂点选)
+ *  - Photo: 96MP(0x501) + 60s长曝 + 拨盘II H+ + 电子快门极速 + AF-C连拍极速 + 电快提示音 + 6K 260M + 延时30s
+ *  - Color: 实时LUT引擎就绪 (Fn快捷栏 + 全格调LUT + 4x4抖动 + 回放保护)，开机 lutSlot=0 保留上次关机色彩（ARRI LogC3/K1S1 随时调用）
+ *  - Monitor: TTL自适应 + 全时120Hz + 外闪连拍 + 同步扫描 + Gyroflow + 景深图 + 每次关机合幕；伪色默认关！
+ *  - System: SD 800mA + 3.77×极速回放 + 卡槽1盲探 + 安全格式化保护
+ */
+export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
+  return {
+    ...createDefaultCcConfigV6(),
+    videoUnlock: 1,
+    video3kOg: 3,         // 全开 3K 片门 48/50/60p (2880x1920 3:2)
+    videoTrue24p: 1,
+    videoS3548p: 1,
+    videoAlli: 1,
+    videoSq10bit: 1,
+    videoLpcm24: 1,
+    cinemaMode: 1,
+    video3dnrOff: 1,
+    videoMenuPreset: 1,   // 仅显示收藏规格
+    vidFavMask: [0x45, 0x13, 0x40, 0x0c, 0x1b, 0x01], // 用户12项收藏 + 3K片门 48p(bit40) & 60p(bit12)
+    afEnhanceMode: 3,     // 全能均衡
+    afDampingLvl: 1,      // 标准
+    afAfsMode: 3,         // 快速 + 精准
+    afCdnnSdEn: 1,        // 综合全主体 AI
+    afBoxOsdHide: 0,      // 随 AI 显示（原厂菜单自动隐藏）
+    afTouchTrackEn: 1,    // 仅多目标 AI 框切换（0 冲突原厂点选对焦）
+    hhrsMode: 1,
+    hhrsExtExp: 1,
+    burstHplusDial2: 1,   // 独立开关：拨盘 II 专属 H+
+    burstEsMode: 2,       // 独立开关：电快极速 (0VD)
+    burstAfcMode: 2,      // 独立开关：AF-C 连拍极速
+    burstBracketFast: 0,
+    burstEshutSound: 1,   // 独立开关：电快模拟快门音
+    burst6kBoost: 1,
+    timelapseAe: 1,
+    colorEngineMode: 0,   // 实时 LUT 引擎（非胶片模拟）
+    lutSlot: 0,           // 开机不强制切 LUT，保持上次关机色彩（槽位14/15 ARRI随时调用）
+    lutAllStyles: 1,
+    lutHotkey: 1,
+    playbackLutFix: 1,
+    lutDitherOn: 1,
+    ttlMode: 1,
+    flash120Mode: 2,      // 全时常驻 120Hz
+    mburstMode: 2,
+    synchroScanEn: 1,
+    gyroflowEn: 1,
+    falseColorEn: 0,      // 伪色默认关闭！
+    dofhudMode: 1,
+    shutoffMode: 2,       // 每次关机自动合幕
+    sdPowerMode: 3,       // 800mA
+    sdPlaybackFix: 1,     // 3.77x 回放提速
+    sdSlot1Fast: 1,
+    sdSafefmtEn: 1,       // 安全格式化保护
   };
 }
 
@@ -206,7 +273,10 @@ export function encodeCcDiskCfgV6(cfg: CcDiskCfgV6): Uint8Array {
   buf[0x18] = cfg.afCdnnSdEn & 0xff;
   buf[0x19] = cfg.hhrsMode & 0xff;
   buf[0x1a] = cfg.hhrsExtExp & 0xff;
-  buf[0x1b] = cfg.burstEsMode & 0xff;
+  buf[0x1b] =
+    (cfg.burstEsMode & 0x03) |
+    (((cfg.burstHplusDial2 ?? 0) ? 1 : 0) << 4) |
+    (((cfg.burstBracketFast ?? 0) ? 1 : 0) << 5);
   buf[0x1c] = cfg.livendMode & 0xff;
   buf[0x1d] = cfg.timelapseAe & 0xff;
   buf[0x1e] = cfg.dualisoMode & 0xff;
@@ -262,12 +332,17 @@ export function encodeCcDiskCfgV6(cfg: CcDiskCfgV6): Uint8Array {
     buf[0x52 + i] = fname.charCodeAt(i) & 0x7f;
   }
   buf[0x72] = (cfg.videoMenuPreset ?? 0) & 0xff;
-  buf[0x73] = ((cfg.afAfsMode ?? 0) & 0x03) | (((cfg.afTouchTrackEn ?? 0) & 0x03) << 4);
+  buf[0x73] =
+    ((cfg.afAfsMode ?? 0) & 0x03) |
+    (((cfg.afTouchTrackEn ?? 0) & 0x03) << 4) |
+    (((cfg.afBoxOsdHide ?? 0) ? 1 : 0) << 6);
   for (let i = 0; i < 6; i++) {
     buf[0x74 + i] = (cfg.vidFavMask?.[i] ?? 0) & 0xff;
   }
-  buf[0x7a] = (cfg.burstAfcMode ?? 0) & 0xff;
-  buf[0x7b] = (cfg.burst6kBoost ?? 0) & 0xff;
+  buf[0x7a] =
+    ((cfg.burstAfcMode ?? 0) & 0x03) |
+    (((cfg.burstEshutSound ?? 0) ? 1 : 0) << 4);
+  buf[0x7b] = (cfg.burst6kBoost ?? 0) ? 1 : 0;
 
   const csum = ccCfgChecksumWords(buf, 31);
   view.setUint32(0x7c, csum, true);
@@ -325,7 +400,9 @@ export function decodeCcDiskCfgV6(buf: Uint8Array): CcDiskCfgV6 {
     afCdnnSdEn: buf[0x18],
     hhrsMode: buf[0x19],
     hhrsExtExp: buf[0x1a],
-    burstEsMode: buf[0x1b],
+    burstEsMode: buf[0x1b] & 0x03,
+    burstHplusDial2: (buf[0x1b] & (1 << 4)) ? 1 : 0,
+    burstBracketFast: (buf[0x1b] & (1 << 5)) ? 1 : 0,
     livendMode: buf[0x1c],
     timelapseAe: buf[0x1d],
     dualisoMode: buf[0x1e],
@@ -377,9 +454,11 @@ export function decodeCcDiskCfgV6(buf: Uint8Array): CcDiskCfgV6 {
     videoMenuPreset: buf[0x72],
     afAfsMode: buf[0x73] & 0x03,
     afTouchTrackEn: (buf[0x73] >> 4) & 0x03,
+    afBoxOsdHide: (buf[0x73] & (1 << 6)) ? 1 : 0,
     vidFavMask: [buf[0x74], buf[0x75], buf[0x76], buf[0x77], buf[0x78], buf[0x79]],
-    burstAfcMode: buf[0x7a],
-    burst6kBoost: buf[0x7b],
+    burstAfcMode: buf[0x7a] & 0x03,
+    burstEshutSound: (buf[0x7a] & (1 << 4)) ? 1 : 0,
+    burst6kBoost: buf[0x7b] ? 1 : 0,
   };
 }
 

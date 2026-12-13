@@ -381,6 +381,8 @@ app.whenReady().then(() => {
 
   ipcMain.handle("s5:check-release", () => checkLatestRelease(APP_VERSION, process.platform, process.arch));
 
+  ipcMain.handle("s5:open-dist-folder", () => shell.openPath(getDistDir()));
+
   ipcMain.handle("s5:open-external", (_ev, url: string) => {
     const allowed = [
       "https://github.com/",

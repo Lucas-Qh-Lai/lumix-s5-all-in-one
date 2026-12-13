@@ -201,20 +201,30 @@ export const MODULE_CATALOG: ModuleItem[] = [
     id: "af_cdnn_sd",
     pluginId: 1,
     category: "af",
-    nameZh: "AI 对焦主体自由分类（11 档：人/动物/鸟/车/摩/飞机/火车）",
-    nameEn: "11-Mode AI Subject Selector (Person/Animal/Bird/Car/Moto/Plane/Train)",
-    summaryZh: "自由选择 11 档对焦主体分类，照片与视频取景实时框选主体并支持触摸点选切换，非人类分类自动屏蔽路人人脸。",
-    summaryEn: "11 selectable subject categories with live Photo+Video boxes, touch subject selection & HW face suppression.",
+    nameZh: "AI 主体识别模型（接管对焦并屏蔽原厂识别）",
+    nameEn: "Custom AI Subject Recognition (Overrides Stock Detectors)",
+    summaryZh: "自由选择 11 档对焦主体，启用后自动关闭原机人脸与默认 2 类模型，直接将自定义 AI 目标写入硬件对焦框。",
+    summaryEn: "11 selectable subject packs; automatically disables stock Face/Eye ISP & 2-class flash model so custom AI drives AF directly.",
+    defaultEnabled: false,
+  },
+  {
+    id: "af_box_osd_hide",
+    pluginId: 1,
+    category: "af",
+    nameZh: "纯净取景（隐藏 AI 识别框但保持对焦）",
+    nameEn: "Clean LiveView (Hide AI Boxes While Tracking)",
+    summaryZh: "隐藏屏幕上的 AI 框线叠加层，同时后台继续正常识别与追焦；进入原厂菜单时始终自动隐藏框线。",
+    summaryEn: "Hides AI box OSD overlays while keeping AF tracking active; native Panasonic menus always auto-hide overlays.",
     defaultEnabled: false,
   },
   {
     id: "af_touch_track",
     pluginId: 1,
     category: "af",
-    nameZh: "照片/视频全能 AI 框选 + 点触任意目标自适应跟踪 AF",
-    nameEn: "Live Photo/Video AI Boxes + Arbitrary Tap-to-Track Auto-Extent AF",
-    summaryZh: "多目标可触摸任意白框切换主对焦；无 AI 识别目标时轻点屏幕任意物体，自动沿边缘估算主体范围并持续跟踪对焦。",
-    summaryEn: "Tap any detected box to switch focus, or tap any non-AI object to auto-estimate its silhouette extent and track continuously.",
+    nameZh: "多目标 AI 框触控切换（不干扰原厂点选对焦）",
+    nameEn: "Multi-Target AI Box Tap-Switch (Zero Touch-AF Conflict)",
+    summaryZh: "仅在画面存在 ≥2 个 AI 目标且直接点中副目标框时切换主对焦，其余区域 100% 透传给原厂触摸对焦。",
+    summaryEn: "Only intercepts direct taps on secondary AI boxes when >=2 targets exist; all other touches pass straight to stock Touch AF.",
     defaultEnabled: false,
   },
 
@@ -230,33 +240,63 @@ export const MODULE_CATALOG: ModuleItem[] = [
     defaultEnabled: false,
   },
   {
+    id: "burst_hplus_dial2",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "驱动拨盘 II 专属 H+ 高速电快（保留原厂 H）",
+    nameEn: "Drive Dial II Dedicated H+ Mode (Stock H Preserved)",
+    summaryZh: "驱动拨盘 I 100% 保持原厂 H；拨盘 II 自动切换为静默 12-bit 电子快门高速连拍，可与 AF-C 提速同时开启。",
+    summaryEn: "Keeps Dial I 100% stock H while Dial II engages silent 12-bit E-Shutter H+ burst; freely combinable with AF-C speedup.",
+    defaultEnabled: false,
+  },
+  {
     id: "burst_es",
     pluginId: 2,
     category: "photo",
-    nameZh: "拨盘 II 专属 H+ 高速电快连拍（完整保留原厂 H）",
-    nameEn: "Dial-II Dedicated H+ E-Shutter Burst (Stock H Preserved)",
-    summaryZh: "拨盘 I 100% 保留原厂 H；拨盘 II(H) 自动切入静默 12-bit 电子快门 + 0 等待 (~12fps) 并显示 H+ 角标。",
-    summaryEn: "Keeps Drive Dial I 100% stock H; Dial II (H) engages silent 12-bit E-Shutter (~12 fps) with live H+ badge.",
+    nameZh: "电子快门 12-bit 高速连拍提速 (~10–12fps)",
+    nameEn: "12-bit E-Shutter High-Speed Burst (~10–12fps)",
+    summaryZh: "移除电子快门帧间人工等待并启用 12-bit 模式，显著提升电子快门连拍速度（不与其他连拍开关冲突）。",
+    summaryEn: "Removes artificial inter-frame E-Shutter waits and uses calibrated 12-bit readout (~10–12 fps, independent toggle).",
     defaultEnabled: false,
   },
   {
     id: "burst_afc_12bit",
     pluginId: 2,
     category: "photo",
-    nameZh: "AF-C 连拍提速 (~6.3–6.8fps) & 原生 12-bit 电快 (~12fps)",
-    nameEn: "AF-C Burst Speedup (~6.5fps) & 12-bit E-Shutter (~12fps)",
-    summaryZh: "缩减 AF-C 帧间 50ms 保持等待，并可选切原生标定 12-bit Mode 2（零偏色，不触碰机械快门安全延时）。",
-    summaryEn: "Reduces AF-C inter-frame 50ms hold and optionally enables calibrated 12-bit Mode 2 (~12 fps, zero color cast).",
+    nameZh: "AF-C 连续追焦连拍提速（机械 + 电快双生效）",
+    nameEn: "AF-C Continuous Burst Speedup (Mech + E-Shutter)",
+    summaryZh: "缩短 AF-C 连拍帧间 3-VD 同步等待并允许机械与电子快门同时提速，可与 12-bit 电快和 H+ 自由叠加。",
+    summaryEn: "Cuts AF-C inter-frame 3-VD sync holds for both mechanical & electronic shutters; freely combinable with E-Shutter speedup.",
+    defaultEnabled: false,
+  },
+  {
+    id: "burst_bracket_fast",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "包围曝光高速连拍（AEB 帧间零延迟）",
+    nameEn: "Fast Exposure Bracketing (Zero AEB Delay)",
+    summaryZh: "缩短自动包围曝光（AEB）每张照片之间的间隔等待，独立开关可随时叠加开启。",
+    summaryEn: "Minimizes inter-frame delay during Auto Exposure Bracketing (independent toggle).",
+    defaultEnabled: false,
+  },
+  {
+    id: "burst_eshut_sound",
+    pluginId: 2,
+    category: "photo",
+    nameZh: "电子快门高速连拍提示音（独立音效通道）",
+    nameEn: "Electronic Shutter Burst Click Sound",
+    summaryZh: "高速电子快门连拍时通过独立非阻塞音效通道播放清脆快门声，避免无声误判是否出片。",
+    summaryEn: "Plays a crisp non-blocking shutter click via the hardware SFX mailbox during silent E-Shutter bursts.",
     defaultEnabled: false,
   },
   {
     id: "burst_6k_boost",
     pluginId: 2,
     category: "photo",
-    nameZh: "普通拍照模式预连拍开关（6 帧 RAW / 12 帧 JPG / +6K 双强）",
-    nameEn: "Normal-Photo Pre-Burst Switch (6f RAW / 12f JPG / +6K Boost)",
-    summaryZh: "直接在 P/A/S/M 普通拍照模式启用半按快门静默 12-bit 预连拍缓冲，全按即存（可选同步增强 6K 照片 260M/GOP3）。",
-    summaryEn: "Enables half-shutter silent 12-bit Pre-Burst buffering directly in P/A/S/M still modes (optional 6K 260M boost).",
+    nameZh: "6K 照片 260M 高画质 / GOP3 预连拍增强",
+    nameEn: "6K Photo 260M High-Bitrate / GOP3 Pre-Burst",
+    summaryZh: "提升 6K 照片与 6K 预连拍模式码率至 260M 并缩短 GOP 长度，单帧抓拍细节更清晰。",
+    summaryEn: "Boosts 6K Photo & 6K Pre-Burst bitrate to 260 Mbps with shorter GOP3 structure for cleaner stills.",
     defaultEnabled: false,
   },
   {
@@ -480,12 +520,16 @@ export function applySelectionToConfigV6(
   cfg.afEnhanceMode = sel.af_enhance ? 3 : 0;
   cfg.afAfsMode = sel.af_afs_enhance ? 3 : 0;
   cfg.afCdnnSdEn = sel.af_cdnn_sd ? 1 : 0;
-  cfg.afTouchTrackEn = sel.af_touch_track ? 2 : 0;
+  cfg.afBoxOsdHide = sel.af_box_osd_hide ? 1 : 0;
+  cfg.afTouchTrackEn = sel.af_touch_track ? 1 : 0;
 
   cfg.hhrsMode = sel.hhrs_96mp ? 1 : 0;
   cfg.hhrsExtExp = sel.hhrs_96mp ? 1 : 0;
-  cfg.burstEsMode = sel.burst_es ? 3 : 0;
-  cfg.burstAfcMode = sel.burst_afc_12bit ? 3 : 0;
+  cfg.burstHplusDial2 = sel.burst_hplus_dial2 ? 1 : 0;
+  cfg.burstEsMode = sel.burst_es ? 2 : 0;
+  cfg.burstAfcMode = sel.burst_afc_12bit ? 2 : 0;
+  cfg.burstBracketFast = sel.burst_bracket_fast ? 1 : 0;
+  cfg.burstEshutSound = sel.burst_eshut_sound ? 1 : 0;
   cfg.burst6kBoost = sel.burst_6k_boost ? 1 : 0;
   cfg.livendMode = sel.live_nd ? 2 : 0;
   cfg.timelapseAe = sel.timelapse_ae ? 1 : 0;
@@ -550,10 +594,14 @@ export function configV6ToSelection(cfg: CcDiskCfgV6): ModuleSelection {
     af_enhance: cfg.afEnhanceMode > 0,
     af_afs_enhance: (cfg.afAfsMode ?? 0) > 0,
     af_cdnn_sd: cfg.afCdnnSdEn > 0,
+    af_box_osd_hide: (cfg.afBoxOsdHide ?? 0) > 0,
     af_touch_track: (cfg.afTouchTrackEn ?? 0) > 0,
     hhrs_96mp: cfg.hhrsMode > 0 || cfg.hhrsExtExp > 0,
+    burst_hplus_dial2: (cfg.burstHplusDial2 ?? 0) > 0,
     burst_es: cfg.burstEsMode > 0,
     burst_afc_12bit: (cfg.burstAfcMode ?? 0) > 0,
+    burst_bracket_fast: (cfg.burstBracketFast ?? 0) > 0,
+    burst_eshut_sound: (cfg.burstEshutSound ?? 0) > 0,
     burst_6k_boost: (cfg.burst6kBoost ?? 0) > 0,
     live_nd: cfg.livendMode > 0,
     timelapse_ae: cfg.timelapseAe > 0,

@@ -13,8 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/REAL_CAMERA_TEST_GUIDE.md">📖 Camera Setup &amp; Verification Guide</a> ·
-  <a href="docs/CONFLICT_MATRIX.md">⚖️ Feature Compatibility</a> ·
+  <a href="docs/INSTALL_GUIDE.md">📖 Install &amp; Upgrade Guide (incl. Manual Copy)</a> ·
+  <a href="docs/REAL_CAMERA_TEST_GUIDE.md">✅ Real-Camera Checklist</a> ·
+  <a href="docs/CONFLICT_MATRIX.md">⚖️ Compatibility</a> ·
   <a href="CHANGELOG.md">📝 Changelog</a> ·
   <a href="docs/DEVELOPER_ARCHITECTURE.md">🛠️ Developer Architecture</a>
 </p>
@@ -27,10 +28,10 @@
 
 ## What's New in `v1.1.0`
 
-- **True Multi-File Modular Plugins**: Flash the lightweight base once; all 8 feature categories live as separate plugin files inside `S5_MODS/` on your SD card. Future fixes only require replacing 1–2 small plugin files—no reflashing needed.
-- **Redesigned LumiPrism In-Camera Control Center**: Open directly from the camera menu under **"Online Manual"**. Features a crisp modern sans-serif font, **front-dial category switching, rear-dial scrolling, responsive touch controls, `DISP` detailed help popups for all 83 options, live physical key legends, and zero-lag half-press shutter exit** so you never miss a shot. Both LCD and EVF render full-screen with zero bleed-through.
-- **Transparent Live Status**: No more guessing whether a toggle actually took effect—the bottom bar and Plugin Center clearly show live status (`Active / Idle / Waiting / Yielded`) and real execution counts for every plugin.
-- **Instant Factory Safety**: One-tap factory reset inside the camera menu restores every setting cleanly, and booting without the SD card always returns to pure stock behavior.
+- **True Multi-File Modular Plugins**: Flash the lightweight base once; all 8 feature categories live as separate plugin files inside `S5_MODS/` on your SD card. Future upgrades replace only the core and `.S5P` plugins while preserving your existing settings and LUTs.
+- **60 FPS Antialiased HD In-Camera Control Center**: Open directly from **Setup → Online Manual**. Features 2bpp antialiased 24px typography + hardware RGB565 GPU caching, **independent native LCD (`960×640`) and EVF (`1024×768`) layouts with zero clipping**, dual-dial page switching, rear-wheel row scrolling, smooth LCD touch & drag, `DISP` 3-line help popups for all 87 options, zero-lag half-press shutter exit, **automatic save on exit**, and **zero-button power-on autoload**.
+- **1:1 Synchronized LumiPrism Desktop App**: Step-by-step First-Install & Upgrade wizard (with Manual Copy fallback), exact 1:1 mirror of all 8 in-camera menu pages with inline small-print descriptions, and a 42-format Video Favorites Manager including **3K Open Gate (`2880×1920 3:2 48/50/60p`)**.
+- **Instant Factory Safety**: One-tap factory reset inside the camera menu restores every setting cleanly, and you can always flash official Panasonic V2.90 firmware to return to 100% factory stock.
 
 <p align="center">
   <img src="docs/screenshots/cc_overview_grid.png" alt="LUMIX S5 v1.1.0 In-Camera Control Center Overview" width="100%" />
@@ -42,9 +43,9 @@
 
 | Category | Plugin File | Highlights (Default OFF, Enable As Needed) |
 |---|---|---|
-| **Video & Audio** | `S5_VID.S5P` | **40-Format Video Favorites & Show/Hide Manager** (defaults to official-only during testing; show only starred formats in native menu), **unlocked hidden native C4K 59.94p/50p 10-bit HEVC**, 6K Open Gate (23.98p & 24.00p) / 5.9K (incl. 24.00p) / 4K-A 4:3 & 3K OG 48–60p, unlimited recording time, True 24.00p suite, Super35 4K 48p, ALL-I 13 formats, 10-bit 4:2:2 S&Q, High-Bitrate HEVC & MP4 Lite, 1.25×/1.65× desqueeze, HDMI live enhancements, 24-bit LPCM, Cinema Mode, Global 3D NR off |
-| **AF Enhancement** | `S5_AF.S5P` | **14-Hook AF-S + AF-C Engine** (AF-C anti-pulsing + 4-frame encoder velocity feedforward + peak anti-overshoot braking + mid-sweep DFD revival + fixed 32-bit CDNN box read; plus new **AF-S Fast + Fine Micro-Step Precision**), **trained CEVA-XM4 multi-subject AI detection packs** (`ALL_SUBJECTS.BIN`, `VEHICLE.BIN`, `WILDLIFE.BIN`, `SMALL_EYE.BIN` — preserves factory person/face/eye heads while adding car/motorcycle/airplane/train/cat/dog/bird detection via `tools/train_s5_cdnn_models.py`) |
-| **Photo & Computational** | `S5_PHOTO.S5P` | Handheld 96MP stabilized mode, 60s + extended ISO in high-res, **AF-C burst inter-frame speedup (~5→6.3–6.8fps without touching 50ms mechanical shutter curtain safety) + calibrated 12-bit E-Shutter burst (~9.4→11.5–12.5fps, zero color cast) + 6K Photo 30fps / Pre-Burst 260M short-GOP boost**, Bracketing burst speedup, in-camera Live ND2–ND16, Time-Lapse AE 30s, Dual Native ISO lock, 1.00×–3.00× lossless digital zoom, natural portrait skin softening |
+| **Video & Audio** | `S5_VID.S5P` | **42-Format Video Favorites Manager**, **true 3K Open Gate (`2880×1920 3:2 48/50/60p`, 12.4–14.8ms readout + still-aspect guard)**, 6K Open Gate (23.98p & 24.00p) / 5.9K / 4K-A 4:3 / C4K 60p 10-bit, unlimited recording time, True 24.00p suite, Super35 4K 48p, ALL-I 13 formats, 10-bit 4:2:2 S&Q, High-Bitrate HEVC & MP4 Lite, 1.25×/1.65× desqueeze, HDMI live enhancements, 24-bit LPCM, Cinema Mode, Global 3D NR off |
+| **AF & AI** | `S5_AF.S5P` | AF-C anti-pulsing & balanced tracking + AF-S fast micro-step precision, **11-mode custom AI subject recognition** (`ALL_SUBJECTS` / `VEHICLE` / `WILDLIFE` / `SMALL_EYE` 36-layer QAT models, automatically disables stock Face/Eye ISP & 2-class model so custom AI drives AF focus area directly, live in-camera hot-swap without reboot, auto-hides inside native menus, zero-conflict Touch AF default) |
+| **Photo & Burst** | `S5_PHOTO.S5P` | Handheld 96MP stabilized mode (`0x501`), 60s + extended ISO, **6 completely independent stackable burst toggles** (Dial-II dedicated H+, E-Shutter speedup, AF-C mechanical+electronic burst speedup, bracketing speedup, **audible E-Shutter burst click SFX**, 6K Photo 260M short-GOP), Live ND2–ND16, Time-Lapse AE 30s, Dual Native ISO lock, 1.00×–3.00× hybrid crop zoom, natural portrait retouch |
 | **Color & Film** | `S5_COLOR.S5P` | **Built-in Exact Mathematical ARRI LogC3 / AWG3 (Slot 14) & ARRI K1S1 Rec.709 Monitoring LUT (Slot 15)**, up to 100 SD `.cube` real-time LUT slots, 4×4 anti-banding dithering, 4-step intensity, dual-LUT chaining, per-PhotoStyle binding, playback anti-double-LUT protection, Fn quick LUT bar, 8 physical film simulations, Polaroid white border & date stamp |
 | **Live Photo Studio** | `S5_LIVE.S5P` | **True Live Photos**: active only in Still photo modes (captures 3-second 6K 24p motion clips compatible with iOS / Android / Xiaohongshu), clear on-screen **"Live Mode"** indicator, **never limits normal video recording**, and automatically resets to OFF after reboot; also includes HLG-to-10-bit HEIC and RAW model-tag compatibility |
 | **Flash & Pro Monitoring** | `S5_FLASH.S5P` + `S5_MON.S5P` | **Always-On 120Hz LCD+EVF LiveView (halves shutter cadence from 16.7ms to 8.3ms without a flash!)**, TTL pre-flash delay reduction with automatic HSS safety bypass, M/TTL fast burst; hardware Waveform & Vectorscope, **true hardware LCD False Color**, Peaking/Dual-Zebra, Cinema frame guides & timer, 10-point battery % & 3-sensor temps, Synchro Scan, Focus Map, and **Persistent Shutoff Sensor Protection** |
@@ -90,9 +91,11 @@ For full memory maps, ABI v4 specifications, root-cause analyses of all 7 bug fi
 
 ---
 
-## Safety Notes
+## Safety Notes & Disclaimer
 
-- Always use a healthy battery charged to **≥ 70%** during base installation; never power off or remove the SD card mid-update.
+- This is a free, open-source community project unaffiliated with Panasonic. Provided "as is" without warranty; use at your own discretion.
+- Always use a healthy battery charged to **≥ 50%** during base installation; never power off or remove the SD card mid-update.
+- You can reset all settings instantly in-camera or flash official Panasonic V2.90 firmware at any time. See [📖 Install & Upgrade Guide](docs/INSTALL_GUIDE.md) for step-by-step & manual-copy instructions.
 - Avoid prolonged continuous recording or overnight operation powered exclusively via USB-C PD to protect internal power circuitry and battery health.
 - If anything feels off, power off the camera, remove the SD card, and power back on to immediately run pure stock firmware.
 

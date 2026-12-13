@@ -6,27 +6,27 @@
   "artifacts": {
     "S5___V30.bin": {
       "size_bytes": 90238464,
-      "sha256": "4ade51cd1966735ac4316256455a8a51bf8fe8288df1654fb39a5aa3118593d9"
+      "sha256": "c8f119a2433760068aafbc0fc5cf8d57128436fcb1ca83bc869019f80c99f038"
     },
     "S5___V30_stock_ecdsa.bin": {
       "size_bytes": 90238464,
-      "sha256": "622af6c61271aea4d423331f64ddc11234bb36299ef90eb189e2cc21a6ffaa02"
+      "sha256": "05cea4d1c1297c4761716a8d1fb7b621f1b76b2e0813b78657a50a8815520ec3"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 156376,
-      "sha256": "de9dc12e1d49ed5f63db01280d3e649e93c8b10c035ea06476f21b04d71cb067"
+      "size_bytes": 208884,
+      "sha256": "43a261e6d84ededf84c3725536c5540280bdc8ebec30405db866b60099b1333f"
     },
     "S5_MODS/S5_VID.S5P": {
-      "size_bytes": 6916,
-      "sha256": "eb9ba51942f38960aae8387206c62bf9cb9783ac5ed5967dd23edfd507c20c88"
+      "size_bytes": 13792,
+      "sha256": "6e6e992b4367fa1b8e68cd556adbcb9050eb06f44d4643a8a83733ae29428586"
     },
     "S5_MODS/S5_AF.S5P": {
-      "size_bytes": 9312,
-      "sha256": "ef078bf857c4885bdbdc7ad74983d4ae9bc0529e878e6c0b024eeafdb029f988"
+      "size_bytes": 9920,
+      "sha256": "8eaacfa96fff7ca85628f1130dd1a4ea5d468df1940002b05057a8c2d842cbc8"
     },
     "S5_MODS/S5_PHOTO.S5P": {
-      "size_bytes": 4356,
-      "sha256": "a9b8167f921fc0d4525321236d846f7fd95d3c16c132524c678fd0ee3b4facee"
+      "size_bytes": 3980,
+      "sha256": "9feef12e28e748c6c111bbaeb9b381e35706ce3e93bcf41bc91c7881c23f6310"
     },
     "S5_MODS/S5_COLOR.S5P": {
       "size_bytes": 8500,
@@ -52,7 +52,7 @@
   "suites": {
     "static_guards": {
       "passed": true,
-      "guards": "147/147",
+      "guards": "156/156",
       "caves": "9/9"
     },
     "boot_integrity_stock_ecdsa": {

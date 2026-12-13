@@ -21,6 +21,7 @@
 #include "../mod/mod_mem.h"
 #include "../mod/s5_shared_state.h"
 #include "../mod/s5_vid_catalog.h"
+#include "p_vid_og3k.h"
 
 #define MOD_ID_P_VID_CORE   11u
 #define MOD_ID_P_VID_ALLI   12u
@@ -55,6 +56,8 @@
 #define VID_JT_4KA_50_U32    0x067E708Cu /* QID 0x00AF: 0x03FA -> 0x03FC */
 #define VID_JT_4KA_30_U32    0x067E70A0u /* QID 0x00B4: 0x03FA -> 0x03FC */
 #define VID_JT_FHD_24_U32    0x067E7120u /* QID 0x00D4: 0x03FA -> 0x03FC */
+#define VID_JT_FHD_120_U32   0x067E70E8u /* QID 0x00C6: FHD 119.88p 10b HEVC 150M w/ 48kHz LPCM */
+#define VID_JT_FHD_100_U32   0x067E70ECu /* QID 0x00C7: FHD 100.00p PAL 10b HEVC 150M w/ 48kHz LPCM */
 #define VID_OG_T24_A         0x06825ABEu /* stock 0x20A9 -> 0x20AA */
 #define VID_OG_T24_B         0x06FC02A4u /* stock 0x671C -> 0x6758 */
 #define VID_S35_48P_GATE     0x0649DB08u /* stock 0x0C12 -> 0x0C62 */
@@ -149,11 +152,18 @@ static const struct { uint32_t va; uint16_t stk; uint16_t pat; } k_cinema_11[11]
 };
 
 static const struct { uint32_t va; uint16_t stk; uint16_t pat; } k_ntsc_admit_5[5] = {
-    { 0x066B7898u, 0xB138u, 0x219Bu },
-    { 0x066B789Au, 0x2803u, 0x40C1u },
-    { 0x066B789Cu, 0xD005u, 0x07C9u },
-    { 0x066B789Eu, 0x2807u, 0xD404u },
-    { 0x066B78A0u, 0xD003u, 0xBF00u },
+    { 0x066B7898u, 0xB138u, 0xF240u }, /* movw r1, #0x02BB -> admits {0,1,3,4,5,7,9}: True 24p + 48p + FHD 119.88p! */
+    { 0x066B789Au, 0x2803u, 0x21BBu },
+    { 0x066B789Cu, 0xD005u, 0x40C1u }, /* lsrs r1, r0 */
+    { 0x066B789Eu, 0x2807u, 0x07C9u }, /* lsls r1, r1, #31 */
+    { 0x066B78A0u, 0xD003u, 0xD403u }, /* bmi  0x066B78AA */
+};
+
+static const struct { uint32_t va; uint16_t stk; uint16_t pat; } k_pal_admit_4[4] = {
+    { 0x066B78B4u, 0x2802u, 0xB110u }, /* cbz  r0, 0x066B78BC */
+    { 0x066B78B6u, 0xD0F8u, 0x21A2u }, /* movs r1, #0xA2 -> Carry=1 iff r0 in {2=25p, 6=50p, 8=100p}! */
+    { 0x066B78B8u, 0x2806u, 0x40C1u }, /* lsrs r1, r0 */
+    { 0x066B78BAu, 0xD0F6u, 0xD2F6u }, /* bhs  0x066B78AA */
 };
 
 /* Dedicated aligned BSS buffers inside S5_VID.S5P (zero overlap with 0x870DDxxx!) */
@@ -195,13 +205,14 @@ static int pvid_keep_in_preset(uint16_t qid, uint8_t preset, uint16_t cur_qid) {
         int idx = s5_vid_cat_find_qid(q);
         return (idx >= 0) ? (int)s5_vid_fav_get(g_vid_fav_mask, (uint32_t)idx) : 0;
     }
-    /* Preset 3: Cinema Curated (6K OG, 5.9K, 4K-A/3K, C4K 60p/24p, 4K 10-bit 4:2:2 & ALL-I) */
+    /* Preset 3: Cinema Curated (6K OG, 5.9K, 3K OG 48/50/60p, 4K-A, C4K, 4K 10-bit 4:2:2 & ALL-I, FHD 120/100p) */
     static const uint16_t k_cine[] = {
         0x00EDu, 0x00EEu, 0x00F4u, 0x00F3u, 0x00F2u, 0x00F1u,
+        0x009Du, 0x008Bu, 0x008Cu, 0x009Eu,
         0x00AEu, 0x00AFu, 0x00B4u, 0x00B5u, 0x00B8u, 0x00BBu,
-        0x008Bu, 0x008Cu, 0x0090u, 0x0094u, 0x00FEu, 0x0096u, 0x0098u, 0x009Au,
+        0x0090u, 0x0094u, 0x00FEu, 0x0096u, 0x0098u, 0x009Au,
         0x009Bu, 0x009Cu, 0x00A1u, 0x00A2u, 0x00A3u, 0x00A8u, 0x00A9u, 0x00ACu,
-        0x00D0u, 0x00D4u,
+        0x00C6u, 0x00C7u, 0x00D0u, 0x00D4u,
     };
     for (uint32_t i = 0u; i < (uint32_t)(sizeof(k_cine) / sizeof(k_cine[0])); ++i)
         if (k_cine[i] == q) return 1;
@@ -316,6 +327,8 @@ static void pvid_write_live_ui(const S5CoreApi *api, const uint16_t *qids, uint3
 }
 
 static void pvid_rollback_all(const S5CoreApi *api) {
+    pvid_og3k_rollback(api);
+    pvid_dir1_sync(api, 0, 0);
     api->hook_rollback_module(MOD_ID_P_VID_LV);
     api->hook_rollback_module(MOD_ID_P_VID_AUDIO);
     api->hook_rollback_module(MOD_ID_P_VID_3DNR);
@@ -375,24 +388,45 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         uint16_t pal_ui[92];
         uint32_t nui_c = 0u, pui_c = 0u, nwl_c = 0u, pwl_c = 0u;
 
+        int need_hfr120 = 0;
         if (st->video_unlock) {
+            need_hfr120 = 1;
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00EDu); /* 6K Open Gate 23.98p */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00F4u); /* 5.9K 29.97p */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00F1u); /* 5.9K 23.98p */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x008Bu); /* C4K 59.94p 10-bit HEVC (native hidden!) */
+            nui_c = pvid_append_unique(ntsc_ui, nui_c, 92u, 0x00C6u); /* FHD Full 119.88p 10b HEVC 150M w/ LPCM audio! */
             pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x00F3u); /* 5.9K 25p */
             pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x008Cu); /* C4K 50.00p 10-bit HEVC (native hidden!) */
+            pui_c = pvid_append_unique(pal_ui,  pui_c, 92u, 0x00C7u); /* FHD Full 100.00p PAL 10b HEVC 150M w/ LPCM audio! */
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x00EDu);
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x00F4u);
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x00F1u);
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x008Bu);
+            nwl_c = pvid_append_unique(g_ntsc_wl_buf, nwl_c, 126u, 0x00C6u);
             pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x00F3u);
             pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x008Cu);
+            pwl_c = pvid_append_unique(g_pal_wl_buf,  pwl_c, 94u,  0x00C7u);
         }
         if (st->video_3k_og) {
-            /* 4K-A 4:3 Anamorphic / 3K Open Gate 50/59.94p (with Issue #123 still-aspect guard + JT fix) */
-            g_vid_3k_og_active = 1u;
-            nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00EDu);
+            /* Real 3K Open Gate (2880x1920 3:2, IMX410 2x2 full-sensor binning, 48/50/59.94p) + 4K-A 4:3!
+             *   mode 1 = 48.00p NTSC (0x009D)
+             *   mode 2 = 59.94p NTSC (0x008B) + 50.00p PAL (0x008C)
+             *   mode 3 = All 48.00p / 50.00p / 59.94p */
+            uint8_t og_m = st->video_3k_og;
+            if (og_m > 3u) og_m = 3u;
+            g_vid_3k_og_active = og_m;
+            if (og_m == 1u || og_m == 3u) {
+                nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x009Du); /* 3K Open Gate 48.00p (2880x1920 3:2) */
+                nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x009Du);
+            }
+            if (og_m == 2u || og_m == 3u) {
+                nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x008Bu); /* 3K Open Gate 59.94p (2880x1920 3:2) */
+                pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x008Cu); /* 3K Open Gate 50.00p (2880x1920 3:2) */
+                nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x008Bu);
+                pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x008Cu);
+            }
+            /* Also keep 4K-A 4:3 Anamorphic (0x00AE / 0x00AF / 0x00B4) admitted */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00AEu);
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00B4u);
             pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x00AFu);
@@ -405,6 +439,8 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
                 api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_4KA_50_U32, 0x03FCu);
             if (mod_read_u32(VID_JT_4KA_30_U32) == 0x03FAu)
                 api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_4KA_30_U32, 0x03FCu);
+            /* Apply full IMX410 2x2-binning DIR1/TG48/HEVC/VCL/PB1-T4 + Issue #123 LV aspect hook */
+            pvid_og3k_sync(api, og_m);
         }
         if (st->video_true24p) {
             /* Full True 24.00p suite: 6K OG(0xEE), 5.9K(0xF2), C4K(0x9A), 4K(0xAB/0xAC), 4K-A(0xBB), FHD(0xD3/0xD4) */
@@ -424,7 +460,9 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         }
         if (st->video_s35_48p) {
             /* Super35 / APS-C 4K 48.00p admission (0x009E real UHD 48p + 0x00B4 4K-A compat) */
+            nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x009Eu);
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00B4u);
+            nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x009Eu);
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x00B4u);
             if (mod_read_u32(VID_JT_4KA_30_U32) == 0x03FAu)
                 api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_4KA_30_U32, 0x03FCu);
@@ -444,6 +482,17 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
             for (uint32_t i = 0u; i < CC_VID_CAT_COUNT; ++i) {
                 if (!s5_vid_fav_get(g_vid_fav_mask, i)) continue;
                 uint16_t fq = k_s5_vid_catalog[i].qid;
+                if (fq == 0x00C6u || fq == 0x00C7u) {
+                    need_hfr120 = 1;
+                    if (fq == 0x00C7u) {
+                        pui_c = pvid_append_unique(pal_ui, pui_c, 92u, fq);
+                        pwl_c = pvid_append_unique(g_pal_wl_buf, pwl_c, 94u, fq);
+                    } else {
+                        nui_c = pvid_append_unique(ntsc_ui, nui_c, 92u, fq);
+                        nwl_c = pvid_append_unique(g_ntsc_wl_buf, nwl_c, 126u, fq);
+                    }
+                    continue;
+                }
                 if (k_s5_vid_catalog[i].flags & S5_VF_PAL) {
                     pui_c = pvid_append_pair(pal_ui, pui_c, 92u, fq);
                     pwl_c = pvid_append_pair(g_pal_wl_buf, pwl_c, 94u, fq);
@@ -458,6 +507,12 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
                 }
             }
         }
+        if (need_hfr120) {
+            if (mod_read_u32(VID_JT_FHD_120_U32) == 0x03FAu)
+                api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_FHD_120_U32, 0x03FCu);
+            if (mod_read_u32(VID_JT_FHD_100_U32) == 0x03FAu)
+                api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_FHD_100_U32, 0x03FCu);
+        }
         if (st->video_sq10bit) {
             nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x0026u);
             if (mod_read_u16(VID_SQ10_FLAG_U16) == 0x247Du)
@@ -466,14 +521,27 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
                 api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_SQ10_BPS_U32, 30000000u);
         }
 
-        /* Relax NTSC FPS sanitizer so 24.00p / 48p / unlocked modes stay active, never greyed out */
-        if (st->video_true24p || st->video_s35_48p || st->video_3k_og) {
+        /* Sync NTSC + PAL DIR1 sensor mode tables for 3K OG 48p (0x62/0x92) & FHD 119.88p/100.00p (0x0E/0x5E/0x8E) */
+        int need_og48 = (g_vid_3k_og_active == 1u || g_vid_3k_og_active == 3u);
+        pvid_dir1_sync(api, (need_og48 || need_hfr120) ? 1 : 0, need_hfr120 ? 1 : 0);
+
+        /* Relax NTSC & PAL FPS sanitizers so True 24p / 48p / FHD 119.88p & 100.00p stay active, never greyed out */
+        if (st->video_true24p || st->video_s35_48p || st->video_3k_og || need_hfr120) {
             int ok5 = 1;
             for (uint32_t i = 0u; i < 5u; ++i)
                 if (mod_read_u16(k_ntsc_admit_5[i].va) != k_ntsc_admit_5[i].stk) ok5 = 0;
             if (ok5) {
                 for (uint32_t i = 0u; i < 5u; ++i)
                     api->hook_patch_u16(MOD_ID_P_VID_CORE, k_ntsc_admit_5[i].va, k_ntsc_admit_5[i].pat);
+            }
+        }
+        if (need_hfr120) {
+            int ok4 = 1;
+            for (uint32_t i = 0u; i < 4u; ++i)
+                if (mod_read_u16(k_pal_admit_4[i].va) != k_pal_admit_4[i].stk) ok4 = 0;
+            if (ok4) {
+                for (uint32_t i = 0u; i < 4u; ++i)
+                    api->hook_patch_u16(MOD_ID_P_VID_CORE, k_pal_admit_4[i].va, k_pal_admit_4[i].pat);
             }
         }
 
@@ -600,13 +668,15 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
     return 1;
 }
 
-/* Periodic tick: enforce Issue #123 still-photo aspect guard (0x0B397588 bit2 == 0) */
+/* Periodic tick: self-heal PB1/PB3 3K OG patches + enforce Issue #123 still-photo aspect guard */
 static void pvid_tick(const S5CoreApi *api, const CcState *st) {
     if (!g_vid_3k_og_active && !g_vid_desqueeze_active) return;
+    if (g_vid_3k_og_active && *(const volatile uint8_t *)(uintptr_t)VID_REC_ACTIVE_U8 == 0u) {
+        pvid_og3k_heal_tick(api);
+    }
     uint32_t mode_flags = *(const volatile uint32_t *)(uintptr_t)VID_MODE_FLAGS_U32;
     int is_video_dial = (mode_flags & 4u) ? 1 : 0;
     if (!is_video_dial && g_vid_3k_og_active) {
-        /* Photo dial active: keep still aspect ratio untouched, report waiting state cleanly */
         api->report_status(S5_PID_VIDEO, S5_PSTAT_ACTIVE, 0u,
                            g_vid_apply_hits, g_vid_ui_entries,
                            st->video_3k_og, 0x0100u);

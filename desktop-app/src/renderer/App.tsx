@@ -1,23 +1,27 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Cpu,
+  AlertTriangle,
+  ArrowUpCircle,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FolderOpen,
   HardDrive,
   Heart,
+  Moon,
   Palette,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Sun,
-  Moon,
   Upload,
   Usb,
-  CheckCircle2,
-  AlertTriangle,
 } from "lucide-react";
 import { LumiPrismLogo } from "./components/LumiDeckLogo";
 import {
@@ -27,11 +31,14 @@ import {
   APP_VERSION,
   PANASONIC_V29_URL,
   REPO_URL,
-  RESCUE_LEVELS,
   UPSTREAM_CREDITS,
   ZADIG_URL,
 } from "../core/constants";
-import { CcDiskCfgV6, createDefaultCcConfigV6 } from "../core/ccConfigV5";
+import {
+  CcDiskCfgV6,
+  createDefaultCcConfigV6,
+  createRecommendedDefaultCcConfigV6,
+} from "../core/ccConfigV5";
 import {
   buildOfficialVideoMask,
   countStarredVideoFormats,
@@ -41,22 +48,18 @@ import {
   VIDEO_GROUPS,
 } from "../core/videoCatalog";
 import {
-  applySelectionToConfigV6,
-  configV6ToSelection,
-  createDefaultSelection,
-  evaluateSelectionConflicts,
-  MODULE_CATALOG,
-  ModuleCategory,
-  ModuleSelection,
-  PLUGIN_FILES,
-} from "../core/moduleCatalog";
+  CAMERA_MENU_PAGES,
+  countActiveOnPage,
+  evaluateConfigWarnings,
+} from "../core/cameraMenuSchema";
+import { PLUGIN_FILES } from "../core/moduleCatalog";
 import {
   webUsbApplyBypass,
   webUsbInspect,
   webUsbRestoreBypass,
   WebUsbInspectResult,
 } from "../core/webUsbS5";
-import type { BaseVariantId, BundledBaseInfo, DeployMode, SdProbeResult } from "../core/sdDeployer";
+import type { BaseVariantId, BundledBaseInfo, SdProbeResult } from "../core/sdDeployer";
 
 declare global {
   interface Window {
@@ -64,61 +67,44 @@ declare global {
   }
 }
 
-type MainTab = "probe" | "plugins" | "assets" | "deploy" | "rescue_about";
-
-const CATEGORY_LABELS: Array<{ id: ModuleCategory; zh: string; en: string }> = [
-  { id: "video", zh: "视频音频", en: "Video & Audio" },
-  { id: "af", zh: "对焦增强", en: "AF Enhance" },
-  { id: "photo", zh: "摄影计算", en: "Photography" },
-  { id: "color", zh: "色彩胶片", en: "Color & Film" },
-  { id: "live", zh: "实况工坊", en: "Live Photo" },
-  { id: "flash", zh: "闪光优化", en: "Flash" },
-  { id: "monitor", zh: "专业监看", en: "Monitoring" },
-  { id: "system", zh: "存储互联", en: "System" },
-];
+type MainTab = "wizard" | "control_center" | "assets_usb" | "guide_about";
+type WizardFlow = "first_install" | "upgrade";
 
 export const App: React.FC = () => {
-  const [tab, setTab] = useState<MainTab>("probe");
-  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [tab, setTab] = useState<MainTab>("wizard");
+  const [wizardFlow, setWizardFlow] = useState<WizardFlow>("first_install");
   const [effectiveTheme, setEffectiveTheme] = useState<"dark" | "light">("dark");
   const [platform, setPlatform] = useState<string>("darwin");
-
-  // USB & Base Detection state
-  const [winDriver, setWinDriver] = useState<any>(null);
-  const [usbState, setUsbState] = useState<WebUsbInspectResult | null>(null);
-  const [usbBusy, setUsbBusy] = useState(false);
-  const [usbLog, setUsbLog] = useState<string[]>([]);
 
   // SD Card & Base Bundles state
   const [sdRoot, setSdRoot] = useState<string>("");
   const [sdProbe, setSdProbe] = useState<SdProbeResult | null>(null);
   const [bundledBases, setBundledBases] = useState<BundledBaseInfo[]>([]);
+  const [baseVariant, setBaseVariant] = useState<BaseVariantId>("permanent_ecdsa");
+  const [upgradeAlsoBase, setUpgradeAlsoBase] = useState<boolean>(false);
+  const [preserveSdCfg, setPreserveSdCfg] = useState<boolean>(true);
+  const [autoEject, setAutoEject] = useState<boolean>(true);
+  const [showManualFallback, setShowManualFallback] = useState<boolean>(false);
+  const [deployBusy, setDeployBusy] = useState<boolean>(false);
+  const [deployLog, setDeployLog] = useState<string[]>([]);
 
-  // Plugin & Feature Config (v1.1.0 STRICT DEFAULT ALL-OFF!)
-  const [catTab, setCatTab] = useState<ModuleCategory>("video");
-  const [pluginMask, setPluginMask] = useState<number>(0xff);
-  const [selection, setSelection] = useState<ModuleSelection>(() => createDefaultSelection());
-  const [rawCfg, setRawCfg] = useState<CcDiskCfgV6>(() => createDefaultCcConfigV6());
+  // 1:1 Camera Control Center Config state (starts from user-approved recommended preset)
+  const [ccPageIdx, setCcPageIdx] = useState<number>(0);
+  const [cfg, setCfg] = useState<CcDiskCfgV6>(() => createRecommendedDefaultCcConfigV6());
   const [cfgNotice, setCfgNotice] = useState<string>("");
+  const [showFavEditor, setShowFavEditor] = useState<boolean>(true);
 
-  // Assets (LUTs, Wallpaper, SFX)
+  // Assets & USB / Rescue state
   const [lutPaths, setLutPaths] = useState<string[]>([]);
   const [menuBgPath, setMenuBgPath] = useState<string>("");
   const [soundPaths, setSoundPaths] = useState<string[]>([]);
-
-  // Deploy state
-  const [deployMode, setDeployMode] = useState<DeployMode>("full_with_base");
-  const [baseVariant, setBaseVariant] = useState<BaseVariantId>("stock_ecdsa");
-  const [autoEject, setAutoEject] = useState<boolean>(true);
-  const [deployBusy, setDeployBusy] = useState(false);
-  const [deployLog, setDeployLog] = useState<string[]>([]);
-
-  // Rescue & Release state
+  const [winDriver, setWinDriver] = useState<any>(null);
+  const [usbState, setUsbState] = useState<WebUsbInspectResult | null>(null);
+  const [usbBusy, setUsbBusy] = useState<boolean>(false);
+  const [usbLog, setUsbLog] = useState<string[]>([]);
   const [v29Path, setV29Path] = useState<string>("");
   const [rescueLog, setRescueLog] = useState<string[]>([]);
   const [releaseInfo, setReleaseInfo] = useState<any>(null);
-
-  const isZh = lang === "zh";
 
   useEffect(() => {
     const api = window.s5Desktop;
@@ -141,78 +127,140 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute("data-theme", effectiveTheme);
   }, [effectiveTheme]);
 
-  // Synchronize live CcDiskCfgV6 whenever toggles or pluginMask change
-  const activeCfg = useMemo(
-    () => applySelectionToConfigV6(selection, pluginMask, rawCfg),
-    [selection, pluginMask, rawCfg]
-  );
-
-  const enabledFeatureCount = useMemo(
-    () => Object.values(selection).filter(Boolean).length,
-    [selection]
-  );
-
   const selectedPluginFilenames = useMemo(
-    () => PLUGIN_FILES.filter((p) => (pluginMask & (1 << p.id)) !== 0).map((p) => p.filename),
-    [pluginMask]
+    () => PLUGIN_FILES.filter((p) => (cfg.pluginEnableMask & (1 << p.id)) !== 0).map((p) => p.filename),
+    [cfg.pluginEnableMask]
   );
 
-  const conflicts = useMemo(() => evaluateSelectionConflicts(selection), [selection]);
+  const warnings = useMemo(() => evaluateConfigWarnings(cfg), [cfg]);
+  const starredCount = useMemo(() => countStarredVideoFormats(cfg.vidFavMask), [cfg.vidFavMask]);
+  const totalActiveFeatures = useMemo(
+    () => CAMERA_MENU_PAGES.slice(0, 7).reduce((acc, p) => acc + countActiveOnPage(p, cfg), 0),
+    [cfg]
+  );
 
-  const toggleTheme = async () => {
+  const activePage = CAMERA_MENU_PAGES[ccPageIdx] ?? CAMERA_MENU_PAGES[0];
+
+  const handleToggleTheme = async () => {
     const next = effectiveTheme === "dark" ? "light" : "dark";
     setEffectiveTheme(next);
     await window.s5Desktop?.setTheme(next);
   };
 
-  const handleUsbInspect = async () => {
+  const handlePickSdCard = async () => {
+    const dir = await window.s5Desktop?.pickDir("请选择相机 SD 卡根目录（例如 /Volumes/LUMIX 或 E:\\）");
+    if (!dir) return;
+    setSdRoot(dir);
+    const probe = (await window.s5Desktop?.probeSdCard(dir)) as SdProbeResult;
+    setSdProbe(probe);
+    // Smart auto-switch to Upgrade mode if existing S5_MOD.BIN is found!
+    if (probe?.hasCoreMod) {
+      setWizardFlow("upgrade");
+    }
+  };
+
+  const handleReadCfgFromSd = async () => {
+    let dir = sdRoot;
+    if (!dir) {
+      dir = await window.s5Desktop?.pickDir("请选择包含 S5_CC.CFG 的 SD 卡根目录");
+      if (!dir) return;
+      setSdRoot(dir);
+    }
+    const res = await window.s5Desktop?.readSdConfig(dir);
+    if (!res?.ok || !res.cfg) {
+      setCfgNotice(`读取失败：${res?.error || "SD 卡根目录未找到 S5_CC.CFG"}`);
+      return;
+    }
+    setCfg(res.cfg);
+    setCfgNotice("已成功从 SD 卡读取您当前的相机配置，下面可继续微调或重新导出。");
+  };
+
+  const handleImportConfig = async () => {
+    const res = await window.s5Desktop?.importConfig();
+    if (!res || res.canceled) return;
+    if (!res.ok || !res.cfg) {
+      setCfgNotice(`导入失败：${res.error || "文件格式无效或校验不通过"}`);
+      return;
+    }
+    setCfg(res.cfg);
+    setCfgNotice(`已导入配置：${res.filePath}`);
+  };
+
+  const handleExportConfig = async (format: "cfg" | "json") => {
+    const res = await window.s5Desktop?.exportConfig(cfg, format);
+    if (res?.ok) {
+      setCfgNotice(
+        format === "cfg"
+          ? `已导出相机配置文件 S5_CC.CFG -> ${res.filePath}（可直接复制到 SD 卡根目录）`
+          : `已导出配置备份 JSON -> ${res.filePath}`
+      );
+    }
+  };
+
+  const handleDeploy = async (modeOverride?: "full_with_base" | "plugins_only", writeDesktopCfg?: boolean) => {
+    if (!sdRoot) {
+      setDeployLog(["请先在第 1 步选择 SD 卡根目录。"]);
+      return;
+    }
+    const finalMode =
+      modeOverride ?? (wizardFlow === "first_install" || upgradeAlsoBase ? "full_with_base" : "plugins_only");
+    const keepOldCfg = writeDesktopCfg ? false : wizardFlow === "upgrade" && preserveSdCfg;
+
+    setDeployBusy(true);
+    setDeployLog(["正在写入 SD 卡并进行 SHA-256 回读校验，请勿拔出读卡器..."]);
+    try {
+      const res = await window.s5Desktop?.deployToSd({
+        sdRoot,
+        deployMode: finalMode,
+        baseVariant,
+        cfg,
+        selectedPluginFilenames,
+        lutPaths,
+        menuBgPath: menuBgPath || undefined,
+        soundPaths,
+        preserveExistingConfig: keepOldCfg,
+        autoEject,
+      });
+      setDeployLog(res?.log || [res?.ok ? "写入完成" : "写入失败"]);
+      if (res?.ok) {
+        setCfgNotice("已成功写入 SD 卡并完成校验！");
+        if (!res.ejected) {
+          const probe = await window.s5Desktop?.probeSdCard(sdRoot);
+          setSdProbe(probe);
+        }
+      }
+    } finally {
+      setDeployBusy(false);
+    }
+  };
+
+  const handleUsbConnect = async () => {
     setUsbBusy(true);
-    setUsbLog(["正在通过内置 WebUSB 直连相机服务模式接口 (04DA:2370)..."]);
+    setUsbLog(["正在尝试直连相机 USB 服务模式..."]);
     try {
       const res = await webUsbInspect();
-      setUsbState(res);
-      setUsbLog(res.log);
-      if (res.baseProbe.canIncrementalPluginUpdate) {
-        setDeployMode("plugins_only");
+      if (res.connected) {
+        setUsbState(res);
+        setUsbLog(res.log);
       } else {
-        setDeployMode("full_with_base");
-      }
-    } catch (webErr) {
-      const msg = webErr instanceof Error ? webErr.message : String(webErr);
-      setUsbLog([`[WebUSB] ${msg}`, "正在尝试备选探测通道..."]);
-      const fb = await window.s5Desktop?.usbInspectFallback();
-      if (fb && fb.connected) {
-        setUsbState(fb);
-        setUsbLog(fb.log || []);
-        if (fb.baseProbe?.canIncrementalPluginUpdate) setDeployMode("plugins_only");
-      } else {
-        setUsbLog([
-          `[WebUSB] ${msg}`,
-          ...(fb?.log || []),
-          platform === "win32"
-            ? "提示：Windows 请确认已用 Zadig 将 LUMIX (04DA:2370) 驱动替换为 WinUSB。"
-            : "提示：请确认相机已用组合键进入 USB 服务模式并插稳数据线。",
-        ]);
+        const fb = await window.s5Desktop?.usbInspectFallback();
+        setUsbState(fb?.ok ? fb : res);
+        setUsbLog([...res.log, "--- 本地 USB 备用通道 ---", ...(fb?.log || [])]);
       }
     } finally {
       setUsbBusy(false);
-      window.s5Desktop?.probeWindowsDriver().then((d: any) => setWinDriver(d));
     }
   };
 
   const handleUsbBypass = async () => {
     setUsbBusy(true);
-    setUsbLog(["正在执行安全锚点核验与临时解锁更新菜单..."]);
     try {
       const res = await webUsbApplyBypass(0x0200);
-      setUsbLog(res.log);
-    } catch (webErr) {
-      const msg = webErr instanceof Error ? webErr.message : String(webErr);
-      const fb = await window.s5Desktop?.usbBypassFallback(0x0200);
-      if (fb && fb.ok) {
-        setUsbLog(fb.log || ["解锁成功！"]);
+      if (res.ok) {
+        setUsbLog(res.log);
       } else {
-        setUsbLog([`[解锁中止] ${msg}`, ...(fb?.log || [])]);
+        const fb = await window.s5Desktop?.usbBypassFallback(0x0200);
+        setUsbLog([...res.log, ...(fb?.log || [])]);
       }
     } finally {
       setUsbBusy(false);
@@ -223,812 +271,910 @@ export const App: React.FC = () => {
     setUsbBusy(true);
     try {
       const res = await webUsbRestoreBypass();
-      setUsbLog(res.log);
-    } catch {
-      const fb = await window.s5Desktop?.usbRestoreFallback();
-      setUsbLog(fb?.log || ["无法连接到相机以撤销临时解锁。"]);
+      if (res.ok) {
+        setUsbLog(res.log);
+      } else {
+        const fb = await window.s5Desktop?.usbRestoreFallback();
+        setUsbLog([...res.log, ...(fb?.log || [])]);
+      }
     } finally {
       setUsbBusy(false);
     }
   };
 
-  const handlePickSd = async () => {
-    const dir = await window.s5Desktop?.pickDir("请选择相机 SD 卡根目录");
-    if (!dir) return;
-    setSdRoot(dir);
-    const probe = await window.s5Desktop?.probeSdCard(dir);
-    setSdProbe(probe);
-    if (probe && probe.coreAbiVersion >= 4) {
-      setDeployMode("plugins_only");
-    }
+  const handlePickV29 = async () => {
+    const files = await window.s5Desktop?.pickFiles({
+      title: "请选择松下官方原厂 S5___V29.bin 文件",
+      extensions: ["bin", "BIN"],
+      multi: false,
+    });
+    if (!files?.[0]) return;
+    setV29Path(files[0]);
+    const chk = await window.s5Desktop?.verifyOfficialV29(files[0]);
+    setRescueLog([
+      chk?.ok
+        ? `官方原厂 V2.90 校验通过（${(chk.bytes / 1048576).toFixed(1)} MB），可用于制作官方还原 SD 卡。`
+        : `校验未通过：${chk?.reason || "请确认选择的是松下官方初代 S5 V2.90 固件"}`,
+    ]);
   };
 
-  const handleReadCfgFromSd = async () => {
-    let target = sdRoot;
-    if (!target) {
-      target = await window.s5Desktop?.pickDir("请选择包含 S5_CC.CFG 的相机 SD 卡根目录");
-      if (!target) return;
-      setSdRoot(target);
-    }
-    const res = await window.s5Desktop?.readSdConfig(target);
-    if (res?.ok && res.cfg) {
-      setRawCfg(res.cfg);
-      setPluginMask(res.cfg.pluginEnableMask ?? 0xff);
-      setSelection(configV6ToSelection(res.cfg));
-      setCfgNotice(`已从 ${target} 成功读取实机配置 S5_CC.CFG，所有开关已同步回显！`);
-    } else {
-      setCfgNotice(`读取 SD 卡配置失败：${res?.error || "未找到 v6 配置文件"}`);
-    }
-  };
-
-  const handleExportCfg = async (fmt: "json" | "cfg") => {
-    const res = await window.s5Desktop?.exportConfig(activeCfg, fmt);
-    if (res?.ok) {
-      setCfgNotice(`已导出配置文件至：${res.filePath}`);
-    }
-  };
-
-  const handleImportCfg = async () => {
-    const res = await window.s5Desktop?.importConfig();
-    if (res?.ok && res.cfg) {
-      setRawCfg(res.cfg);
-      setPluginMask(res.cfg.pluginEnableMask ?? 0xff);
-      setSelection(configV6ToSelection(res.cfg));
-      setCfgNotice(`已导入配置方案：${res.filePath}`);
-    } else if (res && !res.canceled) {
-      setCfgNotice(`导入失败：${res.error}`);
-    }
-  };
-
-  const handleResetAllOff = () => {
-    setSelection(createDefaultSelection());
-    setRawCfg(createDefaultCcConfigV6());
-    setPluginMask(0xff);
-    setCfgNotice("已重置为 v1.1.0 纯净全关状态（保留全部 8 个插件待命，所有功能默认关闭）。");
-  };
-
-  const handleDeploy = async () => {
-    if (!sdRoot) {
-      setDeployLog(["请先选择相机 SD 卡根目录！"]);
-      return;
-    }
-    setDeployBusy(true);
-    setDeployLog(["正在写入文件并执行落盘校验，请勿拔出存储卡..."]);
-    try {
-      const res = await window.s5Desktop?.deployToSd({
-        sdRoot,
-        deployMode,
-        baseVariant,
-        cfg: activeCfg,
-        selectedPluginFilenames,
-        lutPaths,
-        menuBgPath: menuBgPath || undefined,
-        soundPaths,
-        autoEject,
-      });
-      setDeployLog(res?.log || ["写卡结束"]);
-    } finally {
-      setDeployBusy(false);
-    }
-  };
-
-  const handleMakeRescue = async () => {
+  const handleMakeRescueSd = async () => {
     if (!v29Path || !sdRoot) {
-      setRescueLog(["请先选择官方原版 S5___V29.bin 文件和目标 SD 卡根目录！"]);
+      setRescueLog(["请先选择官方原厂 S5___V29.bin 文件和目标 SD 卡根目录。"]);
       return;
     }
-    setRescueLog(["正在校验官方固件 SHA-256 并制作通道 4 救砖卡 (MC801.upd)..."]);
     const res = await window.s5Desktop?.makeRescueSd(v29Path, sdRoot);
-    setRescueLog(res?.log || ["制作结束"]);
+    setRescueLog(res?.log || []);
   };
 
-  const openUrl = (url: string) => window.s5Desktop?.openExternal(url);
-
-  const visibleModules = MODULE_CATALOG.filter((m) => m.category === catTab);
-  const currentPluginSpec = PLUGIN_FILES.find((p) => p.category === catTab);
+  const handleCheckUpdate = async () => {
+    const info = await window.s5Desktop?.checkLatestRelease();
+    setReleaseInfo(info);
+  };
 
   return (
     <div className="app-shell">
-      {/* Fixed 38px non-overlapping Topbar */}
-      <header className={`app-topbar ${platform === "win32" ? "is-win" : ""}`}>
+      <div className={`app-topbar ${platform === "win32" ? "is-win" : ""}`}>
         <div className="topbar-title">
           <LumiPrismLogo size={18} />
           <span>
-            {APP_NAME} {APP_CN_NAME} v{APP_VERSION} · Lumix DC-S5 All-in-One
+            {APP_NAME} {APP_CN_NAME} v{APP_VERSION} · 松下初代 Lumix DC-S5 (V2.90)
           </span>
         </div>
         <div className="topbar-actions">
           <span className="badge badge-ok">
-            {isZh ? "初始全关实测版" : "Clean All-Off Test Build"}
-          </span>
-          <span className="badge">
-            {isZh ? `已开启 ${enabledFeatureCount} 项功能` : `${enabledFeatureCount} Enabled`}
+            {totalActiveFeatures} 项开启 · {starredCount}/42 视频收藏
           </span>
         </div>
-      </header>
+      </div>
 
       <div className="app-body">
-        {/* Sidebar */}
         <aside className="sidebar">
           <div className="brand-box">
-            <LumiPrismLogo size={40} />
+            <LumiPrismLogo size={38} />
             <div>
               <div className="brand-name">
-                {APP_NAME} · {APP_CN_NAME}
+                {APP_NAME} {APP_CN_NAME}
               </div>
-              <div className="brand-sub">DC-S5 Companion v{APP_VERSION}</div>
+              <div className="brand-sub">S5 固件安装与配置中心</div>
             </div>
           </div>
 
           <nav className="nav-list">
-            <button className={`nav-btn ${tab === "probe" ? "active" : ""}`} onClick={() => setTab("probe")}>
-              <Usb size={17} />
-              <span>{isZh ? "1. 探测版本与连机" : "1. Probe & Connect"}</span>
-            </button>
-            <button className={`nav-btn ${tab === "plugins" ? "active" : ""}`} onClick={() => setTab("plugins")}>
-              <Sliders size={17} />
-              <span>{isZh ? "2. 插件与配置管理" : "2. Plugins & Config"}</span>
-            </button>
-            <button className={`nav-btn ${tab === "assets" ? "active" : ""}`} onClick={() => setTab("assets")}>
-              <Palette size={17} />
-              <span>{isZh ? "3. LUT / 壁纸 / 音效" : "3. LUT & Media"}</span>
-            </button>
-            <button className={`nav-btn ${tab === "deploy" ? "active" : ""}`} onClick={() => setTab("deploy")}>
-              <HardDrive size={17} />
-              <span>{isZh ? "4. 一键写卡与弹出" : "4. Deploy & Eject"}</span>
+            <button
+              className={`nav-btn ${tab === "wizard" ? "active" : ""}`}
+              onClick={() => setTab("wizard")}
+            >
+              <ArrowUpCircle size={17} />
+              安装与升级向导
             </button>
             <button
-              className={`nav-btn ${tab === "rescue_about" ? "active" : ""}`}
-              onClick={() => setTab("rescue_about")}
+              className={`nav-btn ${tab === "control_center" ? "active" : ""}`}
+              onClick={() => setTab("control_center")}
             >
-              <Heart size={17} />
-              <span>{isZh ? "5. 救砖与上游致谢" : "5. Rescue & Credits"}</span>
+              <Sliders size={17} />
+              控制中心同步配置
+            </button>
+            <button
+              className={`nav-btn ${tab === "assets_usb" ? "active" : ""}`}
+              onClick={() => setTab("assets_usb")}
+            >
+              <Palette size={17} />
+              素材与官方还原工具
+            </button>
+            <button
+              className={`nav-btn ${tab === "guide_about" ? "active" : ""}`}
+              onClick={() => setTab("guide_about")}
+            >
+              <BookOpen size={17} />
+              安装教程与免责说明
             </button>
           </nav>
 
           <div className="sidebar-footer">
+            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+              SD 卡：{sdRoot ? sdRoot.split(/[\\/]/).filter(Boolean).pop() : "尚未选择"}
+            </div>
             <div className="pill-row">
-              <button className="chip-btn" onClick={() => setLang(isZh ? "en" : "zh")}>
-                {isZh ? "EN" : "中文"}
-              </button>
-              <button className="chip-btn" onClick={toggleTheme}>
+              <button className="chip-btn" onClick={handleToggleTheme}>
                 {effectiveTheme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
-                <span>{effectiveTheme === "dark" ? (isZh ? "浅色" : "Light") : isZh ? "深色" : "Dark"}</span>
+                {effectiveTheme === "dark" ? "浅色模式" : "深色模式"}
+              </button>
+              <button
+                className="chip-btn"
+                onClick={() => window.s5Desktop?.openDistFolder()}
+                title="打开固件文件目录，便于手动复制"
+              >
+                <FolderOpen size={13} />
+                固件目录
               </button>
             </div>
           </div>
         </aside>
 
-        {/* Main Scrollable Content */}
         <main className="main-content">
-          {tab === "probe" && (
-            <>
+          {/* ===================== TAB 1: GUIDED INSTALL & UPGRADE WIZARD ===================== */}
+          {tab === "wizard" && (
+            <div>
               <div className="page-header">
                 <div>
-                  <h1 className="page-title">{isZh ? "底座版本探测与 USB 连机" : "Base Probe & USB Connection"}</h1>
+                  <h1 className="page-title">安装与升级向导</h1>
                   <p className="page-desc">
-                    {isZh
-                      ? "零 Python 依赖内置直连。自动识别相机是原厂固件、旧版 v1.0.x 底座还是 v1.1.0 新底座，智能推荐增量升级或先升底座。"
-                      : "Zero-Python native WebUSB probe to detect stock firmware, legacy v1.0.x base, or v1.1.0 modular base."}
+                    选择你当前的情况，按步骤操作即可完成安装或升级；支持自动保留旧配置，也提供手动复制备用方案。
                   </p>
                 </div>
+                <button className="btn" onClick={() => setTab("control_center")}>
+                  <Sliders size={15} /> 先调整相机功能配置
+                </button>
               </div>
 
-              {winDriver && (
-                <div className="card">
-                  <div className="card-title">
-                    <Cpu size={17} />
-                    <span>{isZh ? "系统驱动与连接环境体检" : "Host Driver Diagnostics"}</span>
-                    <span
-                      className={`badge ${
-                        winDriver.status === "winusb_ready" || winDriver.status === "macos_native"
-                          ? "badge-ok"
-                          : winDriver.status === "needs_zadig"
-                          ? "badge-warn"
-                          : ""
-                      }`}
-                    >
-                      {winDriver.status}
-                    </span>
+              <div className="wizard-mode-grid">
+                <button
+                  className={`wizard-mode-card ${wizardFlow === "first_install" ? "active" : ""}`}
+                  onClick={() => setWizardFlow("first_install")}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <strong style={{ fontSize: 15.5 }}>首次安装（还没装过本固件）</strong>
+                    <span className="badge badge-warn">共 3 步</span>
                   </div>
-                  <p style={{ color: "var(--text-muted)", marginBottom: 10 }}>
-                    {isZh ? winDriver.detailZh : winDriver.detailEn}
-                  </p>
-                  {platform === "win32" && (
-                    <div style={{ display: "flex", gap: 10 }}>
-                      <button className="btn" onClick={() => openUrl(ZADIG_URL)}>
-                        <ExternalLink size={14} />
-                        <span>{isZh ? "下载 Zadig (一键绑定 WinUSB)" : "Download Zadig"}</span>
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => window.s5Desktop?.probeWindowsDriver().then((d: any) => setWinDriver(d))}
-                      >
-                        <RefreshCw size={14} />
-                        <span>{isZh ? "重新检测驱动" : "Re-check Driver"}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+                  <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                    相机目前是松下官方原厂 V2.90 固件：需要先把底座文件与插件一起写入 SD 卡，并在相机内按播放键刷入底座。
+                  </span>
+                </button>
 
-              <div className="grid-2">
-                <div className="card">
-                  <div className="card-title">
-                    <Usb size={17} />
-                    <span>{isZh ? "USB 服务模式直连探测" : "USB Service Mode Probe"}</span>
+                <button
+                  className={`wizard-mode-card ${wizardFlow === "upgrade" ? "active" : ""}`}
+                  onClick={() => setWizardFlow("upgrade")}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <strong style={{ fontSize: 15.5 }}>旧版本升级（已装过底座）</strong>
+                    <span className="badge badge-ok">免刷机 · 10 秒完成</span>
                   </div>
-                  <p style={{ color: "var(--text-muted)", marginBottom: 12, fontSize: 13 }}>
-                    {isZh
-                      ? "仅首次刷写底座时需解锁更新菜单；若已升级至 v1.1.0 底座，后续只需直接替换 SD 卡插件文件即可！"
-                      : "Only needed once when flashing a base firmware. On v1.1.0 base, future updates only replace SD plugin files."}
-                  </p>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-                    <button className="btn btn-primary" disabled={usbBusy} onClick={handleUsbInspect}>
-                      <ShieldCheck size={15} />
-                      <span>{isZh ? "只读探测相机与底座版本" : "Read-Only Probe"}</span>
-                    </button>
-                    <button className="btn" disabled={usbBusy} onClick={handleUsbBypass}>
-                      <span>{isZh ? "解锁固件更新菜单" : "Unlock Update Menu"}</span>
-                    </button>
-                    <button className="btn" disabled={usbBusy} onClick={handleUsbRestore}>
-                      <RotateCcw size={14} />
-                      <span>{isZh ? "撤销临时解锁" : "Restore RAM"}</span>
-                    </button>
-                  </div>
-                  {usbState && (
-                    <div className="banner-warn" style={{ marginBottom: 8 }}>
-                      <strong>{usbState.baseProbe.baseVersion}</strong> · 类型：{usbState.baseProbe.variant} ·{" "}
-                      {usbState.baseProbe.canIncrementalPluginUpdate
-                        ? "已就绪！可直接前往「一键写卡」仅增量更新插件，无需重刷底座。"
-                        : "建议先刷入 v1.1.0 底座以解锁多文件插件与全量体验升级。"}
-                    </div>
-                  )}
-                  <div className="log-box">{usbLog.length ? usbLog.join("\n") : "等待连接相机探测..."}</div>
-                </div>
-
-                <div className="card">
-                  <div className="card-title">
-                    <FolderOpen size={17} />
-                    <span>{isZh ? "SD 卡现状与配置探测" : "SD Card State Probe"}</span>
-                  </div>
-                  <p style={{ color: "var(--text-muted)", marginBottom: 12, fontSize: 13 }}>
-                    {isZh
-                      ? "插入相机存储卡后，可快速检查卡内已装的核心、8 个独立插件以及您的实机配置文件。"
-                      : "Insert your camera SD card to inspect installed Core, 8 plugins, and your saved config."}
-                  </p>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-                    <button className="btn btn-primary" onClick={handlePickSd}>
-                      <FolderOpen size={15} />
-                      <span>{sdRoot ? sdRoot : isZh ? "选择 SD 卡根目录" : "Select SD Root"}</span>
-                    </button>
-                    <button className="btn" onClick={handleReadCfgFromSd}>
-                      <Upload size={14} />
-                      <span>{isZh ? "读取卡内配置" : "Load SD Config"}</span>
-                    </button>
-                  </div>
-                  {sdProbe && (
-                    <div style={{ fontSize: 13 }}>
-                      <div style={{ marginBottom: 8 }}>
-                        <span className={`badge ${sdProbe.isRootDirectory ? "badge-ok" : "badge-err"}`}>
-                          {sdProbe.isRootDirectory ? "根目录校验通过" : "警告：不是根目录"}
-                        </span>{" "}
-                        <span className="badge">{sdProbe.coreVersionLabel}</span>
-                      </div>
-                      <p style={{ color: "var(--text-muted)", marginBottom: 8 }}>{sdProbe.summaryZh}</p>
-                      <div className="grid-4">
-                        {PLUGIN_FILES.map((pf) => {
-                          const found = sdProbe.installedPlugins.find((x) => x.filename === pf.filename);
-                          return (
-                            <span key={pf.id} className={`badge ${found?.valid ? "badge-ok" : ""}`}>
-                              {pf.filename.replace(".S5P", "")} {found ? found.versionLabel : "缺失"}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-
-          {tab === "plugins" && (
-            <>
-              <div className="page-header">
-                <div>
-                  <h1 className="page-title">{isZh ? "独立插件管理与功能配置" : "Modular Plugins & Config"}</h1>
-                  <p className="page-desc">
-                    {isZh
-                      ? "v1.1.0 默认所有功能全关，方便您在真机逐个开启验证；测完后可直接从 SD 卡读取并导出配置文件发回固化推荐预设。"
-                      : "All features start OFF by default in v1.1.0 for clean testing. Import/export configs directly to/from SD."}
-                  </p>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn" onClick={handleReadCfgFromSd}>
-                    <FolderOpen size={14} />
-                    <span>{isZh ? "从 SD 卡读取配置" : "Read from SD"}</span>
-                  </button>
-                  <button className="btn" onClick={() => handleExportCfg("json")}>
-                    <Download size={14} />
-                    <span>{isZh ? "导出 JSON 配置" : "Export JSON"}</span>
-                  </button>
-                  <button className="btn" onClick={() => handleExportCfg("cfg")}>
-                    <Download size={14} />
-                    <span>{isZh ? "导出 S5_CC.CFG" : "Export CFG"}</span>
-                  </button>
-                  <button className="btn" onClick={handleImportCfg}>
-                    <Upload size={14} />
-                    <span>{isZh ? "导入配置" : "Import"}</span>
-                  </button>
-                  <button className="btn btn-danger" onClick={handleResetAllOff}>
-                    <RotateCcw size={14} />
-                    <span>{isZh ? "重置全关" : "Reset All Off"}</span>
-                  </button>
-                </div>
+                  <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                    相机已经刷过本固件底座：只需覆盖更新 SD 卡上的核心与 8 个功能插件，默认完整保留你之前的设置和 LUT。
+                  </span>
+                </button>
               </div>
 
-              {cfgNotice && <div className="banner-warn">{cfgNotice}</div>}
-              {conflicts.map((w, idx) => (
-                <div key={idx} className="banner-warn">
-                  <AlertTriangle size={14} style={{ display: "inline", marginRight: 6 }} />
-                  {w}
-                </div>
-              ))}
-
-              <div className="cat-tabs">
-                {CATEGORY_LABELS.map((c) => {
-                  const pSpec = PLUGIN_FILES.find((p) => p.category === c.id);
-                  const activeInCat = MODULE_CATALOG.filter((m) => m.category === c.id && selection[m.id]).length;
-                  return (
-                    <button
-                      key={c.id}
-                      className={`cat-tab ${catTab === c.id ? "active" : ""}`}
-                      onClick={() => setCatTab(c.id)}
-                    >
-                      {isZh ? c.zh : c.en} {activeInCat > 0 ? `(${activeInCat})` : ""}
-                      {pSpec && (pluginMask & (1 << pSpec.id)) === 0 ? " [停用]" : ""}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {currentPluginSpec && (
-                <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <div>
-                    <strong>
-                      {currentPluginSpec.filename} · {isZh ? currentPluginSpec.nameZh : currentPluginSpec.nameEn}
-                    </strong>
-                    <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                      {isZh
-                        ? "独立文件存放于 SD 卡 S5_MODS/ 目录，后续升级只需单独替换此文件。"
-                        : "Stored as an independent file under S5_MODS/ for single-file upgrades."}
-                    </div>
-                  </div>
-                  <button
-                    className="btn"
-                    onClick={() => setPluginMask((m) => m ^ (1 << currentPluginSpec.id))}
-                  >
-                    {(pluginMask & (1 << currentPluginSpec.id)) !== 0
-                      ? isZh
-                        ? "插件文件：部署到卡（点击取消）"
-                        : "Plugin Included"
-                      : isZh
-                      ? "插件文件：已跳过（点击启用）"
-                      : "Plugin Skipped"}
-                  </button>
-                </div>
-              )}
-
-              <div>
-                {visibleModules.map((m) => {
-                  const checked = !!selection[m.id];
-                  return (
-                    <div
-                      key={m.id}
-                      className={`mod-item ${checked ? "checked" : ""}`}
-                      onClick={() => setSelection((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
-                    >
+              <div className="step-list">
+                {/* STEP 1: Select SD card */}
+                <div className="step-card">
+                  <div className="step-num">1</div>
+                  <div className="step-body">
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                       <div>
-                        <div style={{ fontWeight: 600 }}>{isZh ? m.nameZh : m.nameEn}</div>
-                        <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
-                          {isZh ? m.summaryZh : m.summaryEn}
+                        <strong>把相机 SD 卡插入电脑，选择 SD 卡根目录</strong>
+                        <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
+                          请直接选中存储卡最顶层目录（macOS 如 <code>/Volumes/LUMIX</code>，Windows 如 <code>E:\</code>），不要选进 DCIM 子文件夹。
                         </div>
-                        {m.warningZh && (
-                          <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 4 }}>
-                            ⚠ {isZh ? m.warningZh : m.warningEn}
+                      </div>
+                      <button className="btn btn-primary" onClick={handlePickSdCard}>
+                        <FolderOpen size={15} /> 选择 SD 卡
+                      </button>
+                    </div>
+
+                    {sdRoot && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          background: "var(--bg-elev)",
+                          border: "1px solid var(--border)",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <div>
+                          已选目录：<strong>{sdRoot}</strong>
+                        </div>
+                        {sdProbe && (
+                          <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                            <span className={`badge ${sdProbe.hasCoreMod ? "badge-ok" : "badge-warn"}`}>
+                              {sdProbe.hasCoreMod
+                                ? `检测到已有旧版核心 (${sdProbe.installedPlugins.length}/8 插件)`
+                                : "全新 SD 卡（未检测到旧版核心）"}
+                            </span>
+                            {sdProbe.hasConfigFile && (
+                              <span className="badge badge-ok">检测到已有配置 S5_CC.CFG</span>
+                            )}
+                            {sdProbe.hasConfigFile && (
+                              <button className="link-btn" onClick={handleReadCfgFromSd}>
+                                读取卡内配置到桌面端
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
-                      <div className={`switch ${checked ? "on" : ""}`} />
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 2: Options & Write */}
+                <div className="step-card">
+                  <div className="step-num">2</div>
+                  <div className="step-body">
+                    <strong>
+                      {wizardFlow === "first_install"
+                        ? "确认底座版本，一键写入 SD 卡"
+                        : "选择升级选项，一键更新核心与插件"}
+                    </strong>
+
+                    {wizardFlow === "first_install" ? (
+                      <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div className="grid-2">
+                          <div
+                            className={`mod-item ${baseVariant === "permanent_ecdsa" ? "checked" : ""}`}
+                            style={{ marginBottom: 0 }}
+                            onClick={() => setBaseVariant("permanent_ecdsa")}
+                          >
+                            <div>
+                              <strong>推荐：免绕过完整底座 (S5___V30.bin)</strong>
+                              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
+                                只需在相机直接更新一次；后续官方固件升级或再次更新都无需再连接电脑绕过验证。
+                              </div>
+                            </div>
+                          </div>
+                          <div
+                            className={`mod-item ${baseVariant === "stock_ecdsa" ? "checked" : ""}`}
+                            style={{ marginBottom: 0 }}
+                            onClick={() => setBaseVariant("stock_ecdsa")}
+                          >
+                            <div>
+                              <strong>原厂验证底座 (S5___V30_stock_ecdsa.bin)</strong>
+                              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
+                                保持松下原厂签名验证不变，适合偏爱完全原厂校验机制的用户。
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                          内置底座就绪：{bundledBases.filter((b) => b.available).length}/2 · 本次写入将自动打包：所选底座 + 最新核心 <code>S5_MOD.BIN</code> + 全部 8 个 <code>S5_MODS/*.S5P</code> 插件 + 你当前在「控制中心同步配置」里选好的 <code>S5_CC.CFG</code>（{totalActiveFeatures} 项开启）。
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            fontSize: 13,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={preserveSdCfg}
+                            onChange={(e) => setPreserveSdCfg(e.target.checked)}
+                          />
+                          <span>
+                            <strong>保留 SD 卡原有的 S5_CC.CFG 配置和 LUT</strong>（只更新固件核心与插件，不覆盖你之前在相机里调好的设置）
+                          </span>
+                        </label>
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            fontSize: 13,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={upgradeAlsoBase}
+                            onChange={(e) => setUpgradeAlsoBase(e.target.checked)}
+                          />
+                          <span>
+                            同时更新底座文件 <code>S5___V30.bin</code>（从老版本跨代升级，需要启用开机免按键自动加载功能时建议勾选一次）
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                      <button
+                        className="btn btn-primary"
+                        disabled={deployBusy || !sdRoot}
+                        onClick={() => handleDeploy()}
+                      >
+                        <HardDrive size={15} />
+                        {deployBusy
+                          ? "正在写入并校验..."
+                          : wizardFlow === "first_install"
+                          ? "一键写入首次安装 SD 卡"
+                          : "一键升级 SD 卡文件"}
+                      </button>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--text-muted)", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={autoEject}
+                          onChange={(e) => setAutoEject(e.target.checked)}
+                        />
+                        写入校验完成后自动安全弹出 SD 卡
+                      </label>
                     </div>
-                  );
-                })}
+
+                    {deployLog.length > 0 && (
+                      <div className="log-box" style={{ marginTop: 12 }}>
+                        {deployLog.join("\n")}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 3: On-camera actions */}
+                <div className="step-card">
+                  <div className="step-num">3</div>
+                  <div className="step-body">
+                    <strong>
+                      {wizardFlow === "first_install" || upgradeAlsoBase
+                        ? "把 SD 卡插回相机「卡槽 1」，按播放键完成底座刷入"
+                        : "把 SD 卡插回相机「卡槽 1」，开机即可直接使用新版！"}
+                    </strong>
+                    {wizardFlow === "first_install" || upgradeAlsoBase ? (
+                      <ol style={{ marginTop: 6, paddingLeft: 18, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
+                        <li>确认相机电池电量 <strong>≥ 50%</strong>，将 SD 卡插入 <strong>卡槽 1</strong> 并开机。</li>
+                        <li>按下相机背面的 <strong>播放键 (▶)</strong>，屏幕弹出「更新版本」提示，选择 <strong>「是」</strong>。</li>
+                        <li>等待约 <strong>3 分钟</strong>，屏幕黑屏/闪烁均属正常，<strong>全程切勿断电或拔卡</strong>，直到相机自动重启。</li>
+                        <li>重启后即可在相机菜单 <strong>「设置（扳手图标）→ 在线手册」</strong> 进入 LumiPrism 中文控制中心！</li>
+                      </ol>
+                    ) : (
+                      <div style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
+                        旧版本升级无需重新刷机！把 SD 卡插回卡槽 1 开机后约 1 秒会自动加载最新插件与配置；进入 <strong>「设置 → 在线手册」</strong> 即可打开控制中心，退出时自动保存设置。
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {catTab === "video" && (
-                <div className="card" style={{ marginTop: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-                    <div>
-                      <strong>
-                        {isZh
-                          ? `原机视频规格收藏与显示/隐藏管理器 (${countStarredVideoFormats(rawCfg.vidFavMask)}/40 已收藏)`
-                          : `Native Video Format Favorites & Visibility (${countStarredVideoFormats(rawCfg.vidFavMask)}/40)`}
-                      </strong>
-                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                        {isZh
-                          ? "开发阶段默认只显示官方原厂规格；勾选你常用的规格并把菜单模式设为「仅显示收藏」即可在原机菜单只显示收藏项，并随 S5_CC.CFG 导出同步。"
-                          : "Defaults to official-only. Star your preferred formats and switch menu mode to Favorites-Only."}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button
-                        className="btn"
-                        onClick={() =>
-                          setRawCfg((prev) => ({ ...prev, vidFavMask: buildOfficialVideoMask() }))
-                        }
-                      >
-                        {isZh ? "仅勾选官方规格" : "Official Only"}
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() =>
-                          setRawCfg((prev) => ({ ...prev, vidFavMask: [0xff, 0xff, 0xff, 0xff, 0xff, 0x00] }))
-                        }
-                      >
-                        {isZh ? "全部收藏" : "Star All"}
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() =>
-                          setRawCfg((prev) => ({ ...prev, vidFavMask: [0, 0, 0, 0, 0, 0] }))
-                        }
-                      >
-                        {isZh ? "清空收藏" : "Clear"}
-                      </button>
-                    </div>
+              {/* Manual Copy Fallback Card */}
+              <div className="card" style={{ marginTop: 16 }}>
+                <div
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }}
+                  onClick={() => setShowManualFallback((v) => !v)}
+                >
+                  <div className="card-title" style={{ marginBottom: 0 }}>
+                    <FolderOpen size={16} color="var(--cyan)" />
+                    备用方案：如果桌面软件无法识别或写入 SD 卡，如何手动复制文件？
                   </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button
+                      className="btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.s5Desktop?.openDistFolder();
+                      }}
+                    >
+                      <FolderOpen size={14} /> 打开本机固件目录
+                    </button>
+                    {showManualFallback ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </div>
+                </div>
 
-                  <div style={{ display: "grid", gap: 10 }}>
-                    {VIDEO_GROUPS.map((grp) => {
-                      const items = VIDEO_FORMAT_CATALOG.filter((e) => e.group === grp.id);
+                {showManualFallback && (
+                  <div style={{ marginTop: 12 }}>
+                    <p style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                      点击右上角「打开本机固件目录」，直接按下面对应位置手动把文件拖进 SD 卡根目录即可（效果与软件一键写卡完全一致）：
+                    </p>
+                    <table className="manual-table">
+                      <thead>
+                        <tr>
+                          <th>文件 / 文件夹</th>
+                          <th>放到 SD 卡的位置</th>
+                          <th>什么时候需要复制？</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><code>S5___V30.bin</code></td>
+                          <td>SD 卡根目录 <code>/S5___V30.bin</code></td>
+                          <td>仅「首次安装」或「升级底座」时需要；刷完重启后可删除</td>
+                        </tr>
+                        <tr>
+                          <td><code>S5_MOD.BIN</code></td>
+                          <td>SD 卡根目录 <code>/S5_MOD.BIN</code></td>
+                          <td>首次安装 + 每次旧版升级都必须覆盖</td>
+                        </tr>
+                        <tr>
+                          <td><code>S5_MODS/</code>（内含 8 个 <code>.S5P</code>）</td>
+                          <td>SD 卡根目录 <code>/S5_MODS/</code></td>
+                          <td>首次安装 + 每次旧版升级都必须覆盖</td>
+                        </tr>
+                        <tr>
+                          <td><code>S5_CC.CFG</code>（在配置页点导出）</td>
+                          <td>SD 卡根目录 <code>/S5_CC.CFG</code></td>
+                          <td>可选：首次想套用桌面端预设时复制；旧版升级留着原文件即可保留配置</td>
+                        </tr>
+                        <tr>
+                          <td><code>S5_AF/</code>（AI 对焦模型包）</td>
+                          <td>SD 卡根目录 <code>/S5_AF/</code></td>
+                          <td>可选：使用自定义 AI 识别模型时复制 <code>ALL_SUBJECTS.BIN</code> 等 4 个模型文件</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Concise Disclaimer */}
+              <div className="disclaimer-box">
+                <strong>免责声明：</strong>
+                本项目为社区开源固件增强工具，与松下（Panasonic）官方无任何关联。尽管已针对引导与固件区域设置多重完整性校验，刷写固件仍存在极低概率风险：请务必使用电量 ≥ 50% 的原厂电池并在刷入过程中保持供电不断开；随时可通过松下官方 V2.90 固件无损还原。使用本软件即表示您理解并自愿承担相应操作风险。
+              </div>
+            </div>
+          )}
+
+          {/* ===================== TAB 2: 1:1 IN-CAMERA CONTROL CENTER MIRROR ===================== */}
+          {tab === "control_center" && (
+            <div>
+              <div className="page-header" style={{ marginBottom: 14 }}>
+                <div>
+                  <h1 className="page-title">相机控制中心同步配置（1:1 一致）</h1>
+                  <p className="page-desc">
+                    菜单分类、每个开关与档位选项均与相机内 LumiPrism 控制中心完全一致；每项下方附带清晰说明，调好后可直接写入 SD 卡或导出 <code>S5_CC.CFG</code>。
+                  </p>
+                </div>
+              </div>
+
+              {/* Action Toolbar */}
+              <div className="toolbar-bar">
+                <button className="btn btn-primary" onClick={() => handleExportConfig("cfg")}>
+                  <Download size={14} /> 导出 S5_CC.CFG
+                </button>
+                <button
+                  className="btn"
+                  disabled={!sdRoot || deployBusy}
+                  onClick={() => handleDeploy("plugins_only", true)}
+                  title={!sdRoot ? "请先在「安装与升级向导」选择 SD 卡" : "将当前配置直接写入 SD 卡"}
+                >
+                  <HardDrive size={14} /> 写入到 SD 卡
+                </button>
+                <button className="btn" onClick={handleReadCfgFromSd}>
+                  <RefreshCw size={14} /> 从 SD 卡读取
+                </button>
+                <button className="btn" onClick={handleImportConfig}>
+                  <Upload size={14} /> 导入 S5_CC.CFG
+                </button>
+                <div style={{ flex: 1 }} />
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setCfg(createRecommendedDefaultCcConfigV6());
+                    setCfgNotice("已恢复推荐默认预设（伪色关、实时 LUT 就绪不强切色彩、3K 片门全开、连拍独立开关）。");
+                  }}
+                >
+                  <Sparkles size={14} /> 推荐默认预设
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    setCfg(createDefaultCcConfigV6());
+                    setCfgNotice("已重置为全部关闭（纯净原厂状态）。");
+                  }}
+                >
+                  <RotateCcw size={14} /> 全部关闭
+                </button>
+              </div>
+
+              {cfgNotice && (
+                <div className="banner-warn" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span>{cfgNotice}</span>
+                  <button className="link-btn" onClick={() => setCfgNotice("")}>
+                    关闭
+                  </button>
+                </div>
+              )}
+
+              {warnings.length > 0 && (
+                <div className="banner-warn">
+                  {warnings.map((w, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <AlertTriangle size={14} color="var(--accent)" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="cc-shell">
+                {/* Left 8-Category Mirror Sidebar */}
+                <div className="cc-cat-nav">
+                  {CAMERA_MENU_PAGES.map((p) => {
+                    const cnt = countActiveOnPage(p, cfg);
+                    const isActive = p.index === ccPageIdx;
+                    return (
+                      <button
+                        key={p.id}
+                        className={`cc-cat-btn ${isActive ? "active" : ""}`}
+                        onClick={() => setCcPageIdx(p.index)}
+                      >
+                        <span>
+                          {p.index + 1}. {p.title}
+                        </span>
+                        <span className="cc-cat-count">{cnt}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Right Exact Menu Rows */}
+                <div>
+                  <div className="card" style={{ padding: "16px 18px" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                      <div>
+                        <strong style={{ fontSize: 16 }}>
+                          {activePage.index + 1}. {activePage.title}
+                        </strong>
+                        <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
+                          {activePage.subtitle}
+                        </div>
+                      </div>
+                      <span className="badge">{activePage.pluginFile}</span>
+                    </div>
+
+                    {activePage.items.map((item) => {
+                      const val = item.get(cfg);
+                      const isOn = val > 0;
                       return (
-                        <div key={grp.id} style={{ borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent)", marginBottom: 6 }}>
-                            {isZh ? grp.titleZh : grp.titleEn}
+                        <div key={item.id} className={`cc-row ${isOn ? "active" : ""}`}>
+                          <div className="cc-row-main">
+                            <div className="cc-row-title">
+                              <span className={`cc-dot ${isOn ? "on" : ""}`} />
+                              <span>{item.title}</span>
+                            </div>
+                            <div className="cc-row-desc">{item.desc}</div>
+                            {item.tip && <div className="cc-row-tip">{item.tip}</div>}
                           </div>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
-                            {items.map((item) => {
-                              const starred = isVideoFormatStarred(rawCfg.vidFavMask, item.bit);
-                              return (
-                                <button
-                                  key={item.bit}
-                                  type="button"
-                                  className="btn"
-                                  style={{
-                                    justifyContent: "space-between",
-                                    padding: "7px 10px",
-                                    fontSize: 12,
-                                    borderColor: starred ? "var(--accent)" : undefined,
-                                    background: starred ? "rgba(245, 158, 11, 0.14)" : undefined,
-                                  }}
-                                  title={`${item.qidHex} · ${item.detailZh}`}
-                                  onClick={() => {
-                                    setRawCfg((prev) => ({
-                                      ...prev,
-                                      vidFavMask: toggleVideoFormatStar(prev.vidFavMask, item.bit),
-                                    }));
-                                  }}
-                                >
-                                  <span>{starred ? "★ " : "☆ "}{isZh ? item.labelZh : item.labelEn}</span>
-                                  <span style={{ opacity: 0.65, fontSize: 11 }}>{item.official ? "官方" : "解锁"}</span>
-                                </button>
-                              );
-                            })}
+
+                          <div className="cc-control">
+                            {item.kind === "toggle" || item.kind === "plugin_bit" ? (
+                              <button
+                                type="button"
+                                className={`switch ${isOn ? "on" : ""}`}
+                                style={{ border: "none", cursor: "pointer" }}
+                                aria-label={item.title}
+                                onClick={() => setCfg((prev) => item.set(prev, isOn ? 0 : 1))}
+                              />
+                            ) : (
+                              <select
+                                className={`cc-select ${isOn ? "on" : ""}`}
+                                value={val}
+                                onChange={(e) => {
+                                  const nextVal = Number(e.target.value);
+                                  setCfg((prev) => item.set(prev, nextVal));
+                                }}
+                              >
+                                {(item.options || []).map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </div>
                         </div>
                       );
                     })}
                   </div>
+
+                  {/* Embedded 44-Format Video Favorites Selector right inside Page 0 (视频音频) */}
+                  {activePage.id === "video" && (
+                    <div className="card">
+                      <div
+                        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }}
+                        onClick={() => setShowFavEditor((v) => !v)}
+                      >
+                        <div>
+                          <strong style={{ fontSize: 15 }}>
+                            44 项视频规格收藏夹（含 3K OG 3:2 与 FHD 120/100p 录音）
+                          </strong>
+                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                            已收藏 <strong>{starredCount} / {VIDEO_FORMAT_CATALOG.length}</strong> 项 · 每档均标明传感器画幅（OG 3:2 / Full / APS-C / APS-C 4:3）。当上方「原机视频菜单显示筛选」设为「仅显收藏规格」时，相机原生菜单只显示打勾规格。
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <button
+                            className="btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCfg((prev) => ({ ...prev, vidFavMask: buildOfficialVideoMask() }));
+                            }}
+                          >
+                            仅官方规格
+                          </button>
+                          {showFavEditor ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                        </div>
+                      </div>
+
+                      {showFavEditor && (
+                        <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+                          {VIDEO_GROUPS.map((grp) => {
+                            const entries = VIDEO_FORMAT_CATALOG.filter((e) => e.group === grp.id);
+                            return (
+                              <div key={grp.id}>
+                                <div
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    color: grp.id === "3K" || grp.id === "6K" ? "var(--accent)" : "var(--text)",
+                                    marginBottom: 8,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                  }}
+                                >
+                                  <span>{grp.titleZh}</span>
+                                  {grp.id === "3K" && (
+                                    <span className="badge badge-warn">2880×1920 3:2 低果冻</span>
+                                  )}
+                                </div>
+                                <div className="grid-2" style={{ gap: 8 }}>
+                                  {entries.map((ent) => {
+                                    const checked = isVideoFormatStarred(cfg.vidFavMask, ent.bit);
+                                    return (
+                                      <div
+                                        key={ent.bit}
+                                        className={`mod-item ${checked ? "checked" : ""}`}
+                                        style={{ marginBottom: 0, padding: "9px 12px" }}
+                                        onClick={() =>
+                                          setCfg((prev) => ({
+                                            ...prev,
+                                            vidFavMask: toggleVideoFormatStar(prev.vidFavMask, ent.bit),
+                                          }))
+                                        }
+                                      >
+                                        <div style={{ minWidth: 0 }}>
+                                          <div style={{ fontSize: 13, fontWeight: 600, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                                            <span>{ent.labelZh}</span>
+                                            <span
+                                              className={`badge ${ent.sensorArea === "OG 3:2" ? "badge-ok" : ent.sensorArea.startsWith("APS-C") ? "badge-warn" : ""}`}
+                                            >
+                                              {ent.sensorArea}
+                                            </span>
+                                            {ent.official && <span className="badge">官方</span>}
+                                            {ent.allI && <span className="badge badge-warn">ALL-I</span>}
+                                          </div>
+                                          <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                                            {ent.detailZh}
+                                          </div>
+                                        </div>
+                                        <div className={`switch ${checked ? "on" : ""}`} />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              )}
-            </>
+              </div>
+            </div>
           )}
 
-          {tab === "assets" && (
-            <>
+          {/* ===================== TAB 3: ASSETS & OFFICIAL RECOVERY ===================== */}
+          {tab === "assets_usb" && (
+            <div>
               <div className="page-header">
                 <div>
-                  <h1 className="page-title">{isZh ? "预置 LUT、菜单壁纸与自定义音效" : "LUT, Wallpaper & SFX"}</h1>
+                  <h1 className="page-title">个人素材与官方还原工具</h1>
                   <p className="page-desc">
-                    {isZh
-                      ? "按需选择本地 LUT 文件、菜单壁纸和 WAV 提示音（支持常用采样率自动适配），写卡时将一键同步至正确目录。"
-                      : "Select LUTs, menu wallpaper, and WAV sounds to sync automatically during SD deployment."}
+                    管理自定义 LUT、菜单壁纸、提示音；如需回退松下官方原厂固件，可在下方一键制作官方还原 SD 卡。
                   </p>
                 </div>
               </div>
 
               <div className="card">
                 <div className="card-title">
-                  <Palette size={17} />
-                  <span>{isZh ? "自定义 3D LUT (.cube / .vlt / .s5l，最多 100 枚)" : "Custom 3D LUTs"}</span>
+                  <Palette size={17} color="var(--accent)" /> 个人素材同步（随写卡一并复制到 SD 卡）
                 </div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const files = await window.s5Desktop?.pickFiles({
-                        title: "选择 LUT 文件",
-                        extensions: ["cube", "vlt", "s5l"],
-                        multi: true,
-                      });
-                      if (files?.length) setLutPaths(files.slice(0, 100));
-                    }}
-                  >
-                    <FolderOpen size={14} />
-                    <span>{isZh ? "选择 LUT 文件" : "Pick LUTs"}</span>
-                  </button>
-                  <span style={{ color: "var(--text-muted)" }}>
-                    {isZh ? `已选 ${lutPaths.length} 个文件` : `${lutPaths.length} selected`}
-                  </span>
-                </div>
-              </div>
+                <div className="grid-2">
+                  <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-elev)" }}>
+                    <strong>自定义 3D LUT（.cube，最多 100 枚）</strong>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0 10px" }}>
+                      将同步到 SD 卡 <code>LUT/</code> 目录，机内按 Fn 键实时调用。已选 {lutPaths.length} 个。
+                    </div>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        const res = await window.s5Desktop?.pickFiles({
+                          title: "选择 .cube LUT 文件",
+                          extensions: ["cube", "CUBE"],
+                          multi: true,
+                        });
+                        if (res?.length) setLutPaths(res);
+                      }}
+                    >
+                      选择 .cube 文件
+                    </button>
+                  </div>
 
-              <div className="grid-2">
-                <div className="card">
-                  <div className="card-title">{isZh ? "自定义菜单背景壁纸 (MENU_BG.BIN)" : "Menu Wallpaper"}</div>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const files = await window.s5Desktop?.pickFiles({
-                        title: "选择 MENU_BG.BIN",
-                        extensions: ["bin", "BIN"],
-                      });
-                      if (files?.[0]) setMenuBgPath(files[0]);
-                    }}
-                  >
-                    <FolderOpen size={14} />
-                    <span>{menuBgPath ? menuBgPath.split(/[/\\]/).pop() : isZh ? "选择壁纸文件" : "Pick Wallpaper"}</span>
-                  </button>
-                </div>
-
-                <div className="card">
-                  <div className="card-title">{isZh ? "自定义提示音 (最多 28 组 WAV)" : "Custom WAV Sounds"}</div>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const files = await window.s5Desktop?.pickFiles({
-                        title: "选择 WAV 提示音",
-                        extensions: ["wav", "WAV"],
-                        multi: true,
-                      });
-                      if (files?.length) setSoundPaths(files.slice(0, 28));
-                    }}
-                  >
-                    <FolderOpen size={14} />
-                    <span>{isZh ? `已选 ${soundPaths.length} 个 WAV` : `${soundPaths.length} WAVs`}</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-
-          {tab === "deploy" && (
-            <>
-              <div className="page-header">
-                <div>
-                  <h1 className="page-title">{isZh ? "一键写卡与安全弹出" : "One-Click SD Deploy & Safe Eject"}</h1>
-                  <p className="page-desc">
-                    {isZh
-                      ? "全程流式写入并强制刷盘校验，自动清理隐藏残留文件；支持「仅增量更新插件」免重刷底座。"
-                      : "Fsync-verified streaming writes, hidden file cleanup, incremental plugin updates & verified safe eject."}
-                  </p>
+                  <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-elev)" }}>
+                    <strong>菜单壁纸 & 自定义提示音</strong>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)", margin: "4px 0 10px" }}>
+                      壁纸：{menuBgPath ? menuBgPath.split(/[\\/]/).pop() : "未选择"} ｜ 提示音：{soundPaths.length} 个 WAV
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button
+                        className="btn"
+                        onClick={async () => {
+                          const res = await window.s5Desktop?.pickFiles({
+                            title: "选择 MENU_BG.BIN",
+                            extensions: ["bin", "BIN"],
+                            multi: false,
+                          });
+                          if (res?.[0]) setMenuBgPath(res[0]);
+                        }}
+                      >
+                        选壁纸
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={async () => {
+                          const res = await window.s5Desktop?.pickFiles({
+                            title: "选择 WAV 提示音",
+                            extensions: ["wav", "WAV"],
+                            multi: true,
+                          });
+                          if (res?.length) setSoundPaths(res);
+                        }}
+                      >
+                        选 WAV 音效
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <div className="card">
-                <div className="card-title">{isZh ? "第一步：选择写入模式" : "Step 1: Deploy Mode"}</div>
-                <div className="grid-2">
-                  <div
-                    className={`mod-item ${deployMode === "plugins_only" ? "checked" : ""}`}
-                    onClick={() => setDeployMode("plugins_only")}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {isZh ? "仅增量更新核心与独立插件（推荐已装 v1.1.0 底座）" : "Incremental Plugin Update Only"}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
-                        {isZh
-                          ? "只更新 S5_MOD.BIN、选中的 S5_MODS/*.S5P 和 S5_CC.CFG，插卡开机即生效，无需重刷底座。"
-                          : "Updates S5_MOD.BIN, selected .S5P plugins & S5_CC.CFG without reflashing base."}
-                      </div>
-                    </div>
-                    <CheckCircle2 size={18} color={deployMode === "plugins_only" ? "var(--accent)" : "var(--border)"} />
-                  </div>
-
-                  <div
-                    className={`mod-item ${deployMode === "full_with_base" ? "checked" : ""}`}
-                    onClick={() => setDeployMode("full_with_base")}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {isZh ? "完整部署（v1.1.0 底座固件 + 核心 + 独立插件）" : "Full Deploy (Base + Core + Plugins)"}
-                      </div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
-                        {isZh
-                          ? "首次安装或从旧版 v1.0.x 升级必选，写入底座镜像后需在相机内运行一次固件更新。"
-                          : "Required for first-time install or upgrading from v1.0.x base."}
-                      </div>
-                    </div>
-                    <CheckCircle2 size={18} color={deployMode === "full_with_base" ? "var(--accent)" : "var(--border)"} />
-                  </div>
+                <div className="card-title">
+                  <ShieldCheck size={17} color="var(--green)" /> 一键无损回退松下官方 V2.90 固件
                 </div>
-
-                {deployMode === "full_with_base" && (
-                  <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    {(["stock_ecdsa", "permanent_ecdsa"] as BaseVariantId[]).map((v) => {
-                      const info = bundledBases.find((b) => b.variant === v);
-                      const avail = info ? info.available : false;
-                      return (
-                        <button
-                          key={v}
-                          className={`btn ${baseVariant === v ? "btn-primary" : ""}`}
-                          onClick={() => setBaseVariant(v)}
-                        >
-                          <span>
-                            {v === "stock_ecdsa" ? "标准安全版底座 (推荐)" : "免绕过便捷版底座"} ·{" "}
-                            {avail ? `就绪 (${(info!.bytes / 1048576).toFixed(1)} MB)` : "未内置镜像"}
-                          </span>
-                        </button>
-                      );
-                    })}
+                <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
+                  任何时候想彻底恢复出厂原厂状态，只需下载松下官方初代 S5 V2.90 固件（<code>S5___V29.bin</code>），用下方工具制作官方还原卡，插入相机按播放键刷回即可。
+                </p>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <button className="btn" onClick={() => window.s5Desktop?.openExternal(PANASONIC_V29_URL)}>
+                    <ExternalLink size={14} /> 前往松下官网下载 V2.90
+                  </button>
+                  <button className="btn" onClick={handlePickV29}>
+                    <FolderOpen size={14} /> 选择官方 S5___V29.bin
+                  </button>
+                  <button className="btn btn-primary" disabled={!v29Path || !sdRoot} onClick={handleMakeRescueSd}>
+                    制作官方还原 SD 卡
+                  </button>
+                </div>
+                {rescueLog.length > 0 && (
+                  <div className="log-box" style={{ marginTop: 10 }}>
+                    {rescueLog.join("\n")}
                   </div>
                 )}
               </div>
 
               <div className="card">
-                <div className="card-title">{isZh ? "第二步：目标 SD 卡与执行写入" : "Step 2: Target SD & Write"}</div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-                  <button className="btn" onClick={handlePickSd}>
-                    <FolderOpen size={15} />
-                    <span>{sdRoot || (isZh ? "选择 SD 卡根目录" : "Choose SD Root")}</span>
-                  </button>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-                    <input type="checkbox" checked={autoEject} onChange={(e) => setAutoEject(e.target.checked)} />
-                    <span>{isZh ? "写完并校验通过后自动安全弹出" : "Verified Safe Eject after write"}</span>
-                  </label>
-                  <button className="btn btn-primary" disabled={deployBusy || !sdRoot} onClick={handleDeploy}>
-                    <HardDrive size={15} />
-                    <span>
-                      {deployBusy
-                        ? isZh
-                          ? "正在写入与校验..."
-                          : "Writing..."
-                        : isZh
-                        ? `开始写入 (${selectedPluginFilenames.length} 个插件)`
-                        : `Deploy (${selectedPluginFilenames.length} plugins)`}
-                    </span>
-                  </button>
+                <div className="card-title">
+                  <Usb size={17} color="var(--cyan)" /> 高级选项：USB 服务模式诊断（普通用户无需操作）
                 </div>
-                <div className="log-box">{deployLog.length ? deployLog.join("\n") : "准备就绪，选择 SD 卡根目录后即可开始写入。"}</div>
+                <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 10 }}>
+                  仅当你需要查看当前机身底座类型或配合原厂验证底座做临时版本号解锁时使用。
+                  {winDriver?.status === "needs_zadig" && (
+                    <span style={{ color: "var(--accent)", marginLeft: 6 }}>
+                      Windows 提示：{winDriver.detailZh}
+                    </span>
+                  )}
+                </p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="btn" disabled={usbBusy} onClick={handleUsbConnect}>
+                    <Usb size={14} /> 检测 USB 服务模式
+                  </button>
+                  <button className="btn" disabled={usbBusy} onClick={handleUsbBypass}>
+                    启用临时版本号解锁
+                  </button>
+                  <button className="btn" disabled={usbBusy} onClick={handleUsbRestore}>
+                    恢复原始版本号
+                  </button>
+                  {platform === "win32" && (
+                    <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
+                      <ExternalLink size={14} /> 下载 Zadig 驱动工具
+                    </button>
+                  )}
+                </div>
+                {usbState && (
+                  <div style={{ marginTop: 8, fontSize: 12.5 }}>
+                    连接状态：{usbState.connected ? "已连接 DC-S5" : "未检测到相机"}
+                  </div>
+                )}
+                {usbLog.length > 0 && (
+                  <div className="log-box" style={{ marginTop: 10 }}>
+                    {usbLog.join("\n")}
+                  </div>
+                )}
               </div>
-            </>
+            </div>
           )}
 
-          {tab === "rescue_about" && (
-            <>
+          {/* ===================== TAB 4: BEGINNER GUIDE, DISCLAIMER & CREDITS ===================== */}
+          {tab === "guide_about" && (
+            <div>
               <div className="page-header">
                 <div>
-                  <h1 className="page-title">{isZh ? "安全救砖工具箱与上游开源致谢" : "Rescue Kit & Upstream Credits"}</h1>
+                  <h1 className="page-title">安装教程、相机操作速查与免责声明</h1>
                   <p className="page-desc">
-                    {isZh
-                      ? `LumiPrism 光棱 v${APP_VERSION} · 作者 @${APP_AUTHOR} · 诚挚致谢每一位为初代 Lumix DC-S5 生态贡献心血的开源作者`
-                      : `LumiPrism v${APP_VERSION} by @${APP_AUTHOR} · Sincere gratitude to every open-source contributor`}
+                    简洁易懂的操作说明；深度底层技术文档请见项目仓库 <code>docs/DEVELOPER_ARCHITECTURE.md</code>。
                   </p>
                 </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const r = await window.s5Desktop?.checkLatestRelease();
-                      setReleaseInfo(r);
-                    }}
-                  >
-                    <RefreshCw size={14} />
-                    <span>{isZh ? "检查更新" : "Check Update"}</span>
-                  </button>
-                  <button className="btn" onClick={() => openUrl(REPO_URL)}>
-                    <ExternalLink size={14} />
-                    <span>GitHub</span>
-                  </button>
-                </div>
+                <button className="btn" onClick={handleCheckUpdate}>
+                  <RefreshCw size={14} /> 检查新版
+                </button>
               </div>
 
               {releaseInfo && (
                 <div className="banner-warn">
-                  {releaseInfo.ok
-                    ? releaseInfo.hasUpdate
-                      ? `发现新版本 v${releaseInfo.latestVersion}！`
-                      : `当前 v${releaseInfo.currentVersion} 已是最新稳定版本。`
-                    : `检查更新失败：${releaseInfo.error}`}
+                  {releaseInfo.hasUpdate
+                    ? `发现新版本 v${releaseInfo.latestVersion}！`
+                    : `当前已是最新版本 v${APP_VERSION}。`}
                 </div>
               )}
 
               <div className="card">
                 <div className="card-title">
-                  <ShieldAlert size={17} />
-                  <span>{isZh ? "四级无忧恢复与通道 4 救砖卡制作" : "4-Level Recovery & Channel-4 Rescue Kit"}</span>
+                  <CheckCircle2 size={17} color="var(--green)" /> 相机内控制中心按键速查
                 </div>
-                <div className="grid-2" style={{ marginBottom: 14 }}>
-                  {RESCUE_LEVELS.map((r) => (
-                    <div key={r.level} style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)" }}>
-                      <span className="badge badge-ok">{r.level}</span>{" "}
-                      <strong>{isZh ? r.titleZh : r.titleEn}</strong>
-                      <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 6 }}>
-                        {isZh ? r.stepsZh : r.stepsEn}
-                      </p>
-                    </div>
-                  ))}
+                <div className="grid-2" style={{ fontSize: 13 }}>
+                  <div>
+                    <div>• <strong>打开控制中心</strong>：相机「设置（扳手）→ 在线手册」</div>
+                    <div>• <strong>切换大分类页</strong>：前拨盘 或 后上拨盘</div>
+                    <div>• <strong>上下选择菜单行</strong>：后转轮 或 方向键 上/下</div>
+                    <div>• <strong>开关 / 切换档位</strong>：SET 键 或 方向键 左/右</div>
+                  </div>
+                  <div>
+                    <div>• <strong>查看当前项详细说明</strong>：按 <code>DISP</code> 键</div>
+                    <div>• <strong>触屏操作</strong>：后背屏直接点选或手指按住上下滑动</div>
+                    <div>• <strong>自动保存 & 自动加载</strong>：退出菜单即自动保存到 SD 卡，每次开机自动生效</div>
+                    <div>• <strong>随时秒退拍摄</strong>：半按快门立即关闭菜单并直接对焦拍摄</div>
+                  </div>
                 </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-                  <button className="btn" onClick={() => openUrl(PANASONIC_V29_URL)}>
-                    <ExternalLink size={14} />
-                    <span>{isZh ? "松下官网下载原版 V2.90" : "Official V2.90"}</span>
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      const files = await window.s5Desktop?.pickFiles({
-                        title: "选择官方原版 S5___V29.bin",
-                        extensions: ["bin", "BIN"],
-                      });
-                      if (files?.[0]) setV29Path(files[0]);
-                    }}
-                  >
-                    <FolderOpen size={14} />
-                    <span>{v29Path ? v29Path.split(/[/\\]/).pop() : isZh ? "选择 S5___V29.bin" : "Select V2.90"}</span>
-                  </button>
-                  <button className="btn" onClick={handlePickSd}>
-                    <span>{sdRoot || (isZh ? "选择 SD 卡" : "Select SD")}</span>
-                  </button>
-                  <button className="btn btn-primary" onClick={handleMakeRescue}>
-                    <span>{isZh ? "一键制作 MC801.upd 救砖卡" : "Create MC801.upd"}</span>
-                  </button>
-                </div>
-                {rescueLog.length > 0 && <div className="log-box">{rescueLog.join("\n")}</div>}
               </div>
 
               <div className="card">
                 <div className="card-title">
-                  <Heart size={17} color="var(--red)" />
-                  <span>{isZh ? "参考上游与社区开源致谢（完整署名）" : "Upstream Projects & Community Credits"}</span>
+                  <ShieldAlert size={17} color="var(--accent)" /> 免责声明
                 </div>
-                <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
-                  {isZh
-                    ? "本项目的实现与演进深深受益于以下开源仓库、插件作者与底层研究先驱，特此逐一完整署名并致以最诚挚的感谢："
-                    : "This project stands on the shoulders of the following open-source repositories, plugin authors, and researchers:"}
+                <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
+                  1. 本项目（lumix-s5-all-in-one 与 LumiPrism 光棱）为社区开源项目，完全免费，与松下（Panasonic）官方无任何隶属或合作关系。<br />
+                  2. 固件底座刷写前请确保相机电池电量 ≥ 50%，更新期间严禁断电、关机或拔出 SD 卡。<br />
+                  3. 所有功能开关均可在机内「插件底座 → 一键恢复原厂」瞬间关闭；如需彻底还原出厂系统，可在「素材与官方还原工具」页刷回松下官方 V2.90 固件。<br />
+                  4. 本软件按「现状」提供，不作任何明示或暗示的担保；请用户充分理解操作步骤并自行承担使用风险。
                 </p>
-                {UPSTREAM_CREDITS.map((c, idx) => (
-                  <div key={idx} className="credit-row">
+              </div>
+
+              <div className="card">
+                <div className="card-title">
+                  <Heart size={17} color="var(--red)" /> 开源致谢（按社区贡献致敬）
+                </div>
+                {UPSTREAM_CREDITS.map((c) => (
+                  <div key={c.project} className="credit-row">
                     <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {c.project}{" "}
-                        <span className="badge" style={{ marginLeft: 6 }}>
-                          {c.author}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
-                        {isZh ? c.contributionZh : c.contributionEn}
-                      </div>
+                      <strong>{c.project}</strong>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>{c.contributionZh}</div>
                     </div>
-                    <button className="link-btn" onClick={() => openUrl(c.url)}>
-                      <span>GitHub</span>
-                      <ExternalLink size={12} />
+                    <button className="link-btn" onClick={() => window.s5Desktop?.openExternal(c.url)}>
+                      GitHub <ExternalLink size={12} />
                     </button>
                   </div>
                 ))}
+                <div style={{ marginTop: 12, fontSize: 12, color: "var(--text-muted)", display: "flex", justifyContent: "space-between" }}>
+                  <span>作者：{APP_AUTHOR} · MIT 开源协议</span>
+                  <button className="link-btn" onClick={() => window.s5Desktop?.openExternal(REPO_URL)}>
+                    访问项目主页 <ExternalLink size={12} />
+                  </button>
+                </div>
               </div>
-            </>
+            </div>
           )}
         </main>
       </div>

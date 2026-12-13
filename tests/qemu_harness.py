@@ -481,23 +481,45 @@ class S5QemuHarness:
                 self.ret(0)
             elif pc == OPEN:
                 path = self.read_cstr(r2)
-                # Real 03_program.bin @ 0x067DBF0A..0x067DBF12:
-                # if bit0 (READ) is set and any of bits 0x0D00 is set -> 0xA403
+                # Real 03_program.bin @ 0x067DBF0A..0x067DBF12 & fopen("wb") @ 0x063E3CA8..0x063E3CD8:
+                #   0x0001 = O_RDONLY (0xA406 if missing)
+                #   0x0402 = O_WRONLY | O_CREAT (creates new file; 0xA406 if already exists!)
+                #   0x0802 = O_WRONLY | O_TRUNC (truncates existing file; 0xA406 if missing!)
+                #   0x0002 = O_WRONLY (writes existing file; 0xA406 if missing!)
+                #   0x0800 = legacy create-if-not-exists (0xA405 if exists)
                 if (r3 & 1) and (r3 & 0x0D00):
                     self.ret(0xA403)
                     return
                 is_read = (r3 & 0x000F) == 0x0001
-                if is_read and path not in self.files:
-                    self.ret(0xA406)
-                    return
-                if not is_read and self.readonly:
-                    self.ret(0xA406)
-                    return
-                if r3 == 0x800 and path in self.files:
-                    self.ret(0xA405)
-                    return
-                if not is_read:
-                    self.files[path] = b""
+                if is_read:
+                    if path not in self.files:
+                        self.ret(0xA406)
+                        return
+                else:
+                    if self.readonly:
+                        self.ret(0xA406)
+                        return
+                    if r3 == 0x0800:
+                        if path in self.files:
+                            self.ret(0xA405)
+                            return
+                        self.files[path] = b""
+                    elif r3 == 0x0402:
+                        if path in self.files:
+                            self.ret(0xA406)
+                            return
+                        self.files[path] = b""
+                    elif r3 == 0x0802:
+                        if path not in self.files:
+                            self.ret(0xA406)
+                            return
+                        self.files[path] = b""
+                    elif r3 == 0x0002:
+                        if path not in self.files:
+                            self.ret(0xA406)
+                            return
+                    else:
+                        self.files[path] = b""
                 self.fd += 1
                 self.fds[self.fd] = [path, 0]
                 e.write_mem(r1, struct.pack("<I", self.fd))

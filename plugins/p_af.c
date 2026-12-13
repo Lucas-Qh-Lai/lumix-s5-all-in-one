@@ -567,40 +567,89 @@ static uint32_t af_s4_exit_hook(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t 
     return res;
 }
 
-/* ---- Hook 6: Multi-Profile SD-Card CDNN Model Loader + 11-Mode ARM Subject Category Filter ---- */
-static uint32_t af_cdnn_load_hook(uint32_t nand_addr, uint8_t *dst, uint32_t max_len) {
-    uint8_t pidx = (g_af_cdnn_prof < 11u) ? k_subj_pack_idx[g_af_cdnn_prof] : 0u;
-    if (pidx > 0u && g_af_api && dst && max_len >= 64u) {
-        static const char *const k_multi_paths[4] = {
-            "A:\\S5_AF\\ALL_SUBJECTS.BIN",
-            "A:\\S5_AF\\SMALL_EYE.BIN",
-            "A:\\S5_AF\\VEHICLE.BIN",
-            "A:\\S5_AF\\WILDLIFE.BIN",
-        };
-        uint32_t cap = (max_len > AF_CDNN_MAX_BYTES) ? AF_CDNN_MAX_BYTES : max_len;
-        uint32_t got = 0u;
-        const char *path = (nand_addr == 0x44200000u)
-                               ? "A:\\S5_AF_SNG.BIN"
-                               : k_multi_paths[(pidx - 1u) & 3u];
-        int ok = g_af_api->fs_read_file(path, dst, cap, &got);
-        if ((!ok || got < 64u) && nand_addr != 0x44200000u && pidx == 1u) {
-            /* Legacy root path fallback for Universal Multi-Subject pack */
-            got = 0u;
-            ok = g_af_api->fs_read_file("A:\\S5_AF_MULTI.BIN", dst, cap, &got);
+/* ---- Hook 6: Multi-Profile SD-Card CDNN Model Loader + Live In-Place Hot-Swap + 11-Mode Filter ---- */
+#define AF_CDNN_MODEL1_PTR_VA 0x08AA7AE4u /* 0x08AA7AD8 + 0x0C: live 4 MiB CEVA-XM4 model1 DRAM buffer */
+#define AF_CDNN_FLASH_MULTI   0x43E00000u /* stock 6-class Human+Animal flash model */
+
+static uint8_t g_loaded_pack_idx = 0u; /* 0=stock flash, 1=ALL, 2=SMALL_EYE, 3=VEHICLE, 4=WILDLIFE */
+
+static int af_stream_pack_into_buf(uint8_t pidx, uint8_t *dst, uint32_t max_len, uint16_t exp_cls, int is_sng) {
+    if (!g_af_api || !dst || max_len < 64u || pidx == 0u) return 0;
+    static const char *const k_multi_a[4] = {
+        "A:\\S5_AF\\ALL_SUBJECTS.BIN",
+        "A:\\S5_AF\\SMALL_EYE.BIN",
+        "A:\\S5_AF\\VEHICLE.BIN",
+        "A:\\S5_AF\\WILDLIFE.BIN",
+    };
+    static const char *const k_multi_b[4] = {
+        "B:\\S5_AF\\ALL_SUBJECTS.BIN",
+        "B:\\S5_AF\\SMALL_EYE.BIN",
+        "B:\\S5_AF\\VEHICLE.BIN",
+        "B:\\S5_AF\\WILDLIFE.BIN",
+    };
+    uint32_t cap = (max_len > AF_CDNN_MAX_BYTES) ? AF_CDNN_MAX_BYTES : max_len;
+    uint32_t got = 0u;
+    const char *pa = is_sng ? "A:\\S5_AF_SNG.BIN" : k_multi_a[(pidx - 1u) & 3u];
+    const char *pb = is_sng ? "B:\\S5_AF_SNG.BIN" : k_multi_b[(pidx - 1u) & 3u];
+
+    int ok = g_af_api->fs_read_file(pa, dst, cap, &got);
+    if (!ok || got < 64u) {
+        got = 0u;
+        ok = g_af_api->fs_read_file(pb, dst, cap, &got);
+    }
+    if ((!ok || got < 64u) && !is_sng && pidx == 1u) {
+        got = 0u;
+        ok = g_af_api->fs_read_file("A:\\S5_AF_MULTI.BIN", dst, cap, &got);
+    }
+    if (ok && got >= 64u) {
+        uint32_t magic       = *(const volatile uint32_t *)(const void *)dst;
+        uint32_t scratch_req = *(const volatile uint32_t *)(const void *)(dst + 12u);
+        uint16_t ncls        = *(const volatile uint16_t *)(const void *)(dst + 16u);
+        if (magic == AF_CDNN_MAGIC && scratch_req <= 0x01D08000u && ncls == exp_cls) {
+            g_af_api->dcache_clean_inv((uint32_t)(uintptr_t)dst, got);
+            g_af_cdnn_loaded++;
+            if (!is_sng) g_loaded_pack_idx = pidx;
+            return 1;
         }
-        if (ok && got >= 64u) {
-            uint32_t magic = *(const volatile uint32_t *)(const void *)dst;
-            uint32_t scratch_req = *(const volatile uint32_t *)(const void *)(dst + 12u);
-            uint16_t ncls = *(const volatile uint16_t *)(const void *)(dst + 16u);
-            uint16_t exp_cls = (nand_addr == 0x44200000u) ? 2u : 6u;
-            if (magic == AF_CDNN_MAGIC && scratch_req <= 0x01D08000u && ncls == exp_cls) {
-                g_af_api->dcache_clean_inv((uint32_t)(uintptr_t)dst, got);
-                g_af_cdnn_loaded++;
-                return 0u;
+    }
+    return 0;
+}
+
+/* Hot-swap the live 4 MiB CEVA-XM4 DRAM model buffer @ *(0x08AA7AE4) immediately when user
+ * switches AI subject category in LumiPrism menu — no camera reboot required! */
+static void af_cdnn_hot_reload_if_needed(uint8_t want_pack) {
+    if (want_pack == g_loaded_pack_idx) return;
+    uint32_t live_va = *(const volatile uint32_t *)(uintptr_t)AF_CDNN_MODEL1_PTR_VA;
+    uint32_t live_lo = live_va & 0x7FFFFFFFu;
+    /* Only hot-swap if boot allocator 0x067E05BC has already mapped a valid Bank-0/DRAM model buffer */
+    if (live_lo < 0x06000000u || live_lo >= 0x40000000u) return;
+
+    uint8_t *dst = (uint8_t *)(uintptr_t)live_va;
+    if (want_pack > 0u) {
+        (void)af_stream_pack_into_buf(want_pack, dst, AF_CDNN_MAX_BYTES, 6u, 0);
+    } else if (g_loaded_pack_idx != 0u) {
+        /* Restore stock Panasonic flash model when user switches back to Stock (0) */
+        if (mod_read_u16(AF_CDNN_LOAD_TGT) != 0u) {
+            uint32_t rc = ((uint32_t (*)(uint32_t, uint8_t *, uint32_t))(uintptr_t)(AF_CDNN_LOAD_TGT | 1u))(
+                AF_CDNN_FLASH_MULTI, dst, AF_CDNN_MAX_BYTES);
+            if (rc == 0u && g_af_api) {
+                g_af_api->dcache_clean_inv(live_va, AF_CDNN_MAX_BYTES);
+                g_loaded_pack_idx = 0u;
             }
         }
     }
-    return ((uint32_t (*)(uint32_t, uint8_t *, uint32_t))(uintptr_t)(AF_CDNN_LOAD_TGT | 1u))(nand_addr, dst, max_len);
+}
+
+static uint32_t af_cdnn_load_hook(uint32_t nand_addr, uint8_t *dst, uint32_t max_len) {
+    uint8_t pidx = (g_af_cdnn_prof < 11u) ? k_subj_pack_idx[g_af_cdnn_prof] : 0u;
+    int is_sng = (nand_addr == 0x44200000u) ? 1 : 0;
+    uint16_t exp_cls = is_sng ? 2u : 6u;
+    if (pidx > 0u && af_stream_pack_into_buf(pidx, dst, max_len, exp_cls, is_sng)) {
+        return 0u;
+    }
+    uint32_t rc = ((uint32_t (*)(uint32_t, uint8_t *, uint32_t))(uintptr_t)(AF_CDNN_LOAD_TGT | 1u))(nand_addr, dst, max_len);
+    if (rc == 0u && !is_sng) g_loaded_pack_idx = 0u;
+    return rc;
 }
 
 static inline void af_copy_det(AfDspDet16 *dst, const AfDspDet16 *src) {
@@ -1207,28 +1256,55 @@ static void af_dsp_out_filter_hook(AfDspOutHdr *hdr) {
     ((void (*)(AfDspOutHdr *))(uintptr_t)(AF_DSP_OUT_TGT | 1u))(hdr);
 }
 
-/* Hook 6c (0x06702BA0 -> 0x06702382): Clear separate hardware face/eye detector (0x090C714C)
- * whenever the selected subject category excludes humans ((mask & 0x03) == 0)! */
+/* Hook 6c (0x06702BA0 -> 0x06702382): COMPLETELY disable stock hardware Face/Eye ISP detector (0x090C714C)
+ * whenever ANY custom trained AI model is selected (g_af_cdnn_prof > 0) so ONLY our trained CEVA-XM4
+ * CDNN model drives subject detection & AF — zero stock-model interference! */
 static void af_hw_face_guard_hook(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(AF_HW_FACE_TGT | 1u))(r0, r1, r2, r3);
-    if (g_af_cdnn_prof > 0u && (g_af_slot_mask & 0x03u) == 0u) {
+    if (g_af_cdnn_prof > 0u) {
         ((void (*)(void))(uintptr_t)(AF_HW_FACE_CLR_FN | 1u))();
         g_af_hits++;
+        return;
     }
+    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(AF_HW_FACE_TGT | 1u))(r0, r1, r2, r3);
+}
+
+/* Hook 6f (0x06702C6A -> 0x066FAF5E): AF Focus-Area Takeover Gate!
+ * Disassembly-verified: 0x066FAF5E decides whether CDNN detections take over the hardware AF focus area.
+ * Stock firmware returns 0 outside Face/Eye Detect (mode 8) or Tracking (mode 25).
+ * When our custom AI model (or Tap-to-Track) has an active subject and camera is in AF (not MF),
+ * allow our AI subject box to genuinely take over the AF focus area! */
+#define AF_SUBJ_TAKEOVER_BL   0x06702C6Au /* bl 0x066FAF5E */
+#define AF_SUBJ_TAKEOVER_TGT  0x066FAF5Eu
+#define AF_SNG_MODEL_EN_VA    0x08AA7B70u /* u8: stock 2-class single-human flash model submit flag */
+#define AF_AF_MODE_VA         0x08CC1818u /* 0=AFS, 1=AFC, 2=MF */
+
+static uint8_t g_saved_sng_en = 0u;
+static uint8_t g_sng_en_saved = 0u;
+
+static uint32_t af_subj_takeover_hook(const uint8_t *af_cfg, const uint8_t *af_st) {
+    uint32_t stock_ok = ((uint32_t (*)(const uint8_t *, const uint8_t *))(uintptr_t)(AF_SUBJ_TAKEOVER_TGT | 1u))(af_cfg, af_st);
+    if (stock_ok) return 1u;
+    if ((g_af_cdnn_prof > 0u && g_ai_snap_cnt > 0u) || g_trk_active) {
+        /* Respect MF mode and internal AF pause/busy guards (0x090C7AA2, 0x090C5D30+0x620, af_cfg[0x67]==3) */
+        if (*(const volatile uint8_t *)(uintptr_t)AF_AF_MODE_VA == 2u) return 0u;
+        if (*(const volatile uint8_t *)(uintptr_t)0x090C7AA2u != 0u) return 0u;
+        if (*(const volatile uint32_t *)(uintptr_t)(0x090C5D30u + 0x620u) != 0u) return 0u;
+        if (af_cfg && af_cfg[0x67] == 3u) return 0u;
+        g_af_hits++;
+        return 1u;
+    }
+    return 0u;
 }
 
 /* Hook 6d (7 call sites of 0x06703208): Auto-enable Groups 2..3 consumption whenever a custom
- * non-human / multi-subject category OR arbitrary Tap-to-Track is active! */
+ * non-human / multi-subject category OR arbitrary Tap-to-Track is active (works across ALL AF modes
+ * where CEVA-XM4 runs, not restricted only to Face/Eye Detect mode!). */
 static uint32_t af_animal_en_hook(const void *cfg) {
     if (g_trk_active) {
         return 1u;
     }
     if (g_af_cdnn_prof > 0u && (g_af_slot_mask & 0x3Cu) != 0u) {
-        uint8_t mode = *(const volatile uint8_t *)(uintptr_t)AF_AREA_MODE_VA;
-        uint8_t sub  = *(const volatile uint8_t *)(uintptr_t)AF_SUBJ_ENUM_VA;
-        if (mode == 8u || ((mode == 6u || mode == 17u) && sub != 0u)) {
-            return 1u;
-        }
+        return 1u;
     }
     return ((uint32_t (*)(const void *))(uintptr_t)(AF_ANM_EN_TGT | 1u))(cfg);
 }
@@ -1254,6 +1330,10 @@ static void paf_rollback_all(const S5CoreApi *api) {
     g_trk_active     = 0u;
     g_trk_pending    = 0u;
     g_ai_snap_cnt    = 0u;
+    if (g_sng_en_saved) {
+        *(volatile uint8_t *)(uintptr_t)AF_SNG_MODEL_EN_VA = g_saved_sng_en;
+        g_sng_en_saved = 0u;
+    }
     volatile S5AfLiveBus *bus = af_live_bus();
     bus->box_cnt    = 0u;
     bus->mode_state = 0u;
@@ -1315,11 +1395,21 @@ static int paf_apply(const S5CoreApi *api, const CcState *st) {
             paf_try_hook_bl(api, MOD_ID_P_AF_CDNN, AF_CDNN_SNG_BL,   AF_CDNN_LOAD_TGT, (uint32_t)(uintptr_t)&af_cdnn_load_hook);
             active_mask |= (1u << 1);
         }
+        /* Hot-swap live 4 MiB CEVA-XM4 model buffer in-place whenever selected AI pack changes! */
+        af_cdnn_hot_reload_if_needed(k_subj_pack_idx[g_af_cdnn_prof]);
         /* Install 6-bit subject router + multi-subject touch select + live OSD bus publisher */
         paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_DSP_OUT_BL, AF_DSP_OUT_TGT, (uint32_t)(uintptr_t)&af_dsp_out_filter_hook);
         if (g_af_cdnn_prof > 0u) {
             paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_HW_FACE_BL, AF_HW_FACE_TGT, (uint32_t)(uintptr_t)&af_hw_face_guard_hook);
+            /* Disable stock 2-class single-human flash model so ONLY our custom AI model runs */
+            if (!g_sng_en_saved) {
+                g_saved_sng_en = *(const volatile uint8_t *)(uintptr_t)AF_SNG_MODEL_EN_VA;
+                g_sng_en_saved = 1u;
+            }
+            *(volatile uint8_t *)(uintptr_t)AF_SNG_MODEL_EN_VA = 0u;
         }
+        /* Allow custom AI / Tap-to-Track detections to genuinely take over the AF focus area */
+        paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_SUBJ_TAKEOVER_BL, AF_SUBJ_TAKEOVER_TGT, (uint32_t)(uintptr_t)&af_subj_takeover_hook);
         for (uint32_t i = 0u; i < 7u; ++i) {
             paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, k_anm_en_sites[i], AF_ANM_EN_TGT, (uint32_t)(uintptr_t)&af_animal_en_hook);
         }
@@ -1329,6 +1419,9 @@ static int paf_apply(const S5CoreApi *api, const CcState *st) {
             active_mask |= (1u << 4);
         }
         active_mask |= (1u << 3);
+    } else {
+        /* Switched back to Stock (0) -> restore stock flash model into live buffer if custom pack was loaded */
+        af_cdnn_hot_reload_if_needed(0u);
     }
 
     api->report_status(S5_PID_AF, active_mask ? S5_PSTAT_ACTIVE : S5_PSTAT_IDLE_OFF, 0u,
@@ -1349,6 +1442,7 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
             return arg ? paf_apply(api, (const CcState *)arg) : 0;
         case S5_PCMD_UNLOAD:
             paf_rollback_all(api);
+            af_cdnn_hot_reload_if_needed(0u);
             api->report_status(S5_PID_AF, S5_PSTAT_IDLE_OFF, 0u, g_af_hits, 0u, g_af_damped_cnt, g_af_cdnn_loaded);
             return 1;
         case S5_PCMD_TICK:

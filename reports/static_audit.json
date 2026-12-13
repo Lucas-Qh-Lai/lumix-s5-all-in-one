@@ -1,6 +1,6 @@
 {
-  "guards_count": 147,
-  "guards_passed": 147,
+  "guards_count": 156,
+  "guards_passed": 156,
   "guards_all_passed": true,
   "caves_count": 9,
   "caves_passed": 9,
@@ -491,17 +491,52 @@
       "passed": true
     },
     {
-      "name": "v110_still_preburst_enq_bl",
-      "va": "0x065c2d0c",
-      "expected": "96f1cffd",
-      "actual": "96f1cffd",
+      "name": "v110_eshut_sfx_mailbox_prologue",
+      "va": "0x0647845e",
+      "expected": "70b5",
+      "actual": "70b5",
       "passed": true
     },
     {
-      "name": "v110_es_12bit_sensor_bl",
-      "va": "0x064a812c",
-      "expected": "78f0b5fb",
-      "actual": "78f0b5fb",
+      "name": "v110_af_subj_takeover_bl",
+      "va": "0x06702c6a",
+      "expected": "f8f778f9",
+      "actual": "f8f778f9",
+      "passed": true
+    },
+    {
+      "name": "v110_af_hw_face_clear_fn",
+      "va": "0x06703234",
+      "expected": "044840f2",
+      "actual": "044840f2",
+      "passed": true
+    },
+    {
+      "name": "v110_vg_create_image",
+      "va": "0x065d9e78",
+      "expected": "2de9fc41",
+      "actual": "2de9fc41",
+      "passed": true
+    },
+    {
+      "name": "v110_vg_destroy_image",
+      "va": "0x065d9ea0",
+      "expected": "10b50446",
+      "actual": "10b50446",
+      "passed": true
+    },
+    {
+      "name": "v110_vg_image_subdata",
+      "va": "0x065d9ef0",
+      "expected": "2de9f04f",
+      "actual": "2de9f04f",
+      "passed": true
+    },
+    {
+      "name": "v110_vg_set_pixels",
+      "va": "0x065da020",
+      "expected": "2de9ff5f",
+      "actual": "2de9ff5f",
       "passed": true
     },
     {
@@ -645,10 +680,38 @@
       "passed": true
     },
     {
+      "name": "v110_jt_00c6_fhd120",
+      "va": "0x067e70e8",
+      "expected": "fa030000",
+      "actual": "fa030000",
+      "passed": true
+    },
+    {
+      "name": "v110_jt_00c7_fhd100",
+      "va": "0x067e70ec",
+      "expected": "fa030000",
+      "actual": "fa030000",
+      "passed": true
+    },
+    {
       "name": "v110_jt_00d4",
       "va": "0x067e7120",
       "expected": "fa030000",
       "actual": "fa030000",
+      "passed": true
+    },
+    {
+      "name": "v110_pal_fps_admit_4",
+      "va": "0x066b78b4",
+      "expected": "0228f8d00628f6d0",
+      "actual": "0228f8d00628f6d0",
+      "passed": true
+    },
+    {
+      "name": "v110_pal_dir1_ptr_cnt",
+      "va": "0x06fb0780",
+      "expected": "c8fffa0616000000",
+      "actual": "c8fffa0616000000",
       "passed": true
     },
     {

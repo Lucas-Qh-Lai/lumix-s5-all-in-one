@@ -8,11 +8,13 @@ import {
   CC_CFG_SIZE,
   CC_CFG_VERSION,
   createDefaultCcConfigV6,
+  createRecommendedDefaultCcConfigV6,
   decodeCcDiskCfgV6,
   encodeCcDiskCfgV6,
   parseProfileJson,
   serializeProfileJson,
 } from "../src/core/ccConfigV5.js";
+import { CAMERA_MENU_PAGES } from "../src/core/cameraMenuSchema.js";
 import {
   applySelectionToConfigV6,
   configV6ToSelection,
@@ -58,11 +60,27 @@ test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/impo
   assert.equal(view.getUint32(4, true), CC_CFG_VERSION);
 
   let favMask = buildOfficialVideoMask();
-  assert.equal(VIDEO_FORMAT_CATALOG.length, 40);
+  assert.equal(VIDEO_FORMAT_CATALOG.length, 44);
   assert.equal(isVideoFormatStarred(favMask, 0), false); // 6K OG is unlocked, not official
+  assert.equal(isVideoFormatStarred(favMask, 40), false); // 3K OG 48.00p (0x009D)
   favMask = toggleVideoFormatStar(favMask, 0);
+  favMask = toggleVideoFormatStar(favMask, 40);
   assert.equal(isVideoFormatStarred(favMask, 0), true);
-  assert.ok(countStarredVideoFormats(favMask) >= 16);
+  assert.equal(isVideoFormatStarred(favMask, 40), true);
+  assert.ok(countStarredVideoFormats(favMask) >= 17);
+
+  // Verify user-approved recommended preset: falseColor OFF, lutSlot=0 (preserve color at boot), 3K OG=3, 8 camera menu pages
+  const rec = createRecommendedDefaultCcConfigV6();
+  assert.equal(rec.falseColorEn, 0);
+  assert.equal(rec.colorEngineMode, 0);
+  assert.equal(rec.lutSlot, 0);
+  assert.equal(rec.lutHotkey, 1);
+  assert.equal(rec.video3kOg, 3);
+  assert.equal(rec.afTouchTrackEn, 1);
+  assert.equal(rec.burstHplusDial2, 1);
+  assert.equal(rec.burstEshutSound, 1);
+  assert.deepEqual(decodeCcDiskCfgV6(encodeCcDiskCfgV6(rec)), rec);
+  assert.equal(CAMERA_MENU_PAGES.length, 8);
 
   const custom = {
     ...def,
@@ -72,7 +90,13 @@ test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/impo
     afEnhanceMode: 1,
     afDampingLvl: 2,
     afAfsMode: 3,
-    burstAfcMode: 3,
+    afBoxOsdHide: 1,
+    afTouchTrackEn: 1,
+    burstHplusDial2: 1,
+    burstEsMode: 2,
+    burstAfcMode: 2,
+    burstBracketFast: 1,
+    burstEshutSound: 1,
     burst6kBoost: 1,
     vidFavMask: favMask,
     sdPlaybackFix: 1,
@@ -106,10 +130,29 @@ test("2. Module catalog enforces pruned removals (no CinemaScope/Fn2/LiDAR) and 
     assert.equal(v, false, `Expected ${k} to be OFF by default in v1.1.0`);
   }
 
-  const sel = { ...defSel, video_unlock: true, af_enhance: true, sd_speed_pb: true, shutoff: true, dual_iso: true };
+  const sel = {
+    ...defSel,
+    video_unlock: true,
+    af_enhance: true,
+    af_box_osd_hide: true,
+    burst_hplus_dial2: true,
+    burst_es: true,
+    burst_afc_12bit: true,
+    burst_bracket_fast: true,
+    burst_eshut_sound: true,
+    sd_speed_pb: true,
+    shutoff: true,
+    dual_iso: true,
+  };
   const cfg = applySelectionToConfigV6(sel, 0xff);
   assert.equal(cfg.videoUnlock, 1);
   assert.equal(cfg.afEnhanceMode, 3);
+  assert.equal(cfg.afBoxOsdHide, 1);
+  assert.equal(cfg.burstHplusDial2, 1);
+  assert.equal(cfg.burstEsMode, 2);
+  assert.equal(cfg.burstAfcMode, 2);
+  assert.equal(cfg.burstBracketFast, 1);
+  assert.equal(cfg.burstEshutSound, 1);
   assert.equal(cfg.sdPlaybackFix, 1);
   assert.equal(cfg.shutoffMode, 2);
   assert.equal(cfg.dualisoMode, 1); // Previously a bug (always 0)!
@@ -117,6 +160,12 @@ test("2. Module catalog enforces pruned removals (no CinemaScope/Fn2/LiDAR) and 
   const back = configV6ToSelection(cfg);
   assert.equal(back.video_unlock, true);
   assert.equal(back.af_enhance, true);
+  assert.equal(back.af_box_osd_hide, true);
+  assert.equal(back.burst_hplus_dial2, true);
+  assert.equal(back.burst_es, true);
+  assert.equal(back.burst_afc_12bit, true);
+  assert.equal(back.burst_bracket_fast, true);
+  assert.equal(back.burst_eshut_sound, true);
   assert.equal(back.sd_speed_pb, true);
   assert.equal(back.shutoff, true);
   assert.equal(back.dual_iso, true);
@@ -175,6 +224,22 @@ test("3. Multi-file .S5P incremental SD deploy, probe, and read-back config veri
   const readBack = await readConfigFromSd(fakeSd);
   assert.equal(readBack.ok, true);
   assert.equal(readBack.cfg?.sdPlaybackFix, 1);
+
+  // Upgrade with preserveExistingConfig=true MUST keep existing S5_CC.CFG intact!
+  const zeroCfg = createDefaultCcConfigV6();
+  const upg = await deployToSdCard({
+    sdRoot: fakeSd,
+    distDir: fakeDist,
+    deployMode: "plugins_only",
+    baseVariant: "permanent_ecdsa",
+    cfg: zeroCfg,
+    selectedPluginFilenames: PLUGIN_FILES.map((p) => p.filename),
+    preserveExistingConfig: true,
+    autoEject: false,
+  });
+  assert.equal(upg.ok, true);
+  const readAfterUpg = await readConfigFromSd(fakeSd);
+  assert.equal(readAfterUpg.cfg?.sdPlaybackFix, 1);
 
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

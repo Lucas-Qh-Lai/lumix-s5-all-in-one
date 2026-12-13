@@ -19,8 +19,10 @@
 #define PMGR_FN_FS_READ   0x06432F01u
 #define PMGR_FN_FS_WRITE  0x067302D5u
 #define PMGR_FN_FS_CLOSE  0x067DA161u
-#define PMGR_FS_MODE_READ 0x0001u
-#define PMGR_FS_MODE_WR   0x0002u
+#define PMGR_FS_MODE_READ   0x0001u
+#define PMGR_FS_MODE_WR     0x0002u
+#define PMGR_FS_MODE_CREAT  0x0402u /* Verified 0x063E3C9E: O_WRONLY | O_CREAT (returns 0xA406 if exists) */
+#define PMGR_FS_MODE_TRUNC  0x0802u /* Verified 0x063E3CC8: O_WRONLY | O_TRUNC (overwrites existing file) */
 
 typedef uint32_t (*pmgr_fs_parse_fn)(const char *path, uint32_t *drv, const char **rel, uint16_t *flag);
 typedef uint32_t (*pmgr_fs_open_fn)(uint32_t drv, uint32_t *fd, const char *rel, uint32_t mode);
@@ -113,7 +115,15 @@ static int pmgr_api_fs_write_file(const char *path, const uint8_t *src, uint32_t
     const char *rel = 0;
     uint16_t flag = 0u;
     if (p_parse(path, &drv, &rel, &flag) != 0u) return 0;
-    if (p_open(drv, &fd, rel, PMGR_FS_MODE_WR) != 0u) return 0;
+    /* Exact Panasonic stock fopen("wb") sequence (0x063E3CA8..0x063E3CD8):
+     * 1) O_WRONLY|O_CREAT (0x0402) creates new file (returns 0xA406 if file already exists)
+     * 2) O_WRONLY|O_TRUNC (0x0802) opens & truncates existing file
+     * 3) Fallback 0x0002 for mock/legacy harnesses */
+    if (p_open(drv, &fd, rel, PMGR_FS_MODE_CREAT) != 0u &&
+        p_open(drv, &fd, rel, PMGR_FS_MODE_TRUNC) != 0u &&
+        p_open(drv, &fd, rel, PMGR_FS_MODE_WR) != 0u) {
+        return 0;
+    }
 
     uint32_t off = 0u;
     int ok = 1;

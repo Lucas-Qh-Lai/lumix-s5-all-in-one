@@ -18,7 +18,7 @@
 #define CC_VIS_VID_FAV     6u  /* Video format favorites & visibility manager */
 
 #define CC_VID_FAV_BYTES   6u  /* 48-bit favorite/visibility mask for canonical MOV QIDs */
-#define CC_VID_CAT_COUNT   40u /* 40 canonical official + unlocked MOV video formats */
+#define CC_VID_CAT_COUNT   44u /* 44 canonical official + unlocked MOV video formats (incl. 3K OG 48/50/60p + FHD 120/100p w/ audio) */
 
 #define CC_MAX_SD_LUTS     100u
 #define CC_NAME_LEN        32u
@@ -41,7 +41,7 @@ typedef struct {
 
     /* Page 0: Video & Audio (S5_VID.S5P) */
     uint8_t  video_unlock;       /* +0x0C: 0=off, 1=6K OG + 5.9K + No 30m limit */
-    uint8_t  video_3k_og;        /* +0x0D: 0=off, 1=3K Open Gate 48/50/59.94p (with Issue #123 still-aspect fix) */
+    uint8_t  video_3k_og;        /* +0x0D: 0=off, 1=48p(NTSC), 2=60p/50p, 3=all 48/50/60p (2880x1920 3:2) */
     uint8_t  video_true24p;      /* +0x0E: 0=off, 1=True 24.00p full suite */
     uint8_t  video_s35_48p;      /* +0x0F: 0=off, 1=Super35 4K 48p */
     uint8_t  video_alli;         /* +0x10: 0=off, 1=ALL-I 13 formats */
@@ -144,8 +144,12 @@ typedef struct {
     uint8_t  vid_fav_scroll;     /* +0x9B: scroll top in CC_VIS_VID_FAV sub-screen */
     uint8_t  anim_phase;         /* +0x9C: UI transition animation countdown (0..6) */
     uint8_t  prev_page;          /* +0x9D: previous page index for smooth transition */
-    uint8_t  af_touch_track_en;  /* +0x9E: 0=auto(AI mode), 1=always AI box+touch select, 2=+Tap-to-Track arbitrary */
-    uint8_t  pad_ext[1];         /* +0x9F */
+    uint8_t  af_touch_track_en;  /* +0x9E: 0=stock touch AF(0 conflict), 1=multi-subject tap only, 2=arbitrary Tap-to-Track */
+    uint8_t  af_box_osd_hide;    /* +0x9F: 0=auto draw AI boxes in clean LiveView, 1=hide AI box overlay */
+    uint8_t  burst_hplus_dial2;  /* +0xA0: 0=off, 1=Dial-II dedicated H+ high-speed E-Shutter (keeps Dial-I stock H) */
+    uint8_t  burst_bracket_fast; /* +0xA1: 0=off, 1=Exposure/Focus bracketing speedup (5VD -> 1VD) */
+    uint8_t  burst_eshut_sound;  /* +0xA2: 0=stock silent, 1=audible electronic shutter click during H+/E-Shutter burst */
+    uint8_t  pad_ext[1];         /* +0xA3 */
 } CcState;
 
 _Static_assert(sizeof(CcState) <= 256, "CcState exceeds 256B reserved before CC_LUT_LIST_ADDR");
@@ -175,7 +179,7 @@ typedef struct {
     uint8_t  af_cdnn_sd_en;      /* +0x18 */
     uint8_t  hhrs_mode;          /* +0x19 */
     uint8_t  hhrs_ext_exp;       /* +0x1A */
-    uint8_t  burst_es_mode;      /* +0x1B */
+    uint8_t  burst_es_mode;      /* +0x1B: bits[1:0]=es_burst(0..2), bit4=hplus_dial2, bit5=bracket_fast */
     uint8_t  livend_mode;        /* +0x1C */
     uint8_t  timelapse_ae;       /* +0x1D */
     uint8_t  dualiso_mode;       /* +0x1E */
@@ -225,10 +229,10 @@ typedef struct {
     uint8_t  style_lut_map[8];   /* +0x4A..+0x51 */
     char     sd_fname[CC_NAME_LEN]; /* +0x52..+0x71 */
     uint8_t  video_menu_preset;  /* +0x72: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated */
-    uint8_t  af_afs_mode;        /* +0x73: bits[1:0]=af_afs_mode(0..3), bits[5:4]=af_touch_track_en(0..2) */
+    uint8_t  af_afs_mode;        /* +0x73: bits[1:0]=af_afs_mode(0..3), bits[5:4]=af_touch_track_en(0..2), bit6=af_box_osd_hide */
     uint8_t  vid_fav_mask[CC_VID_FAV_BYTES]; /* +0x74..+0x79: 48-bit video format favorites mask */
-    uint8_t  burst_afc_mode;     /* +0x7A: 0=stock, 1=AF-C Fast(2VD), 2=AF-C Max(1VD), 3=AF-C+12bit ES */
-    uint8_t  burst_6k_boost;     /* +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost */
+    uint8_t  burst_afc_mode;     /* +0x7A: bits[1:0]=afc_burst(0..2), bit4=burst_eshut_sound */
+    uint8_t  burst_6k_boost;     /* +0x7B: 0=stock, 1=6K Photo 260M Short-GOP Boost */
     uint32_t checksum;           /* +0x7C..+0x7F */
 } CcDiskCfg;
 

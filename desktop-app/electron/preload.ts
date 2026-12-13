@@ -25,5 +25,6 @@ contextBridge.exposeInMainWorld("s5Desktop", {
   usbBypassFallback: (targetVer?: number) => ipcRenderer.invoke("s5:usb-bypass", targetVer),
   usbRestoreFallback: () => ipcRenderer.invoke("s5:usb-restore"),
   checkLatestRelease: () => ipcRenderer.invoke("s5:check-release"),
+  openDistFolder: () => ipcRenderer.invoke("s5:open-dist-folder"),
   openExternal: (url: string) => ipcRenderer.invoke("s5:open-external", url),
 });

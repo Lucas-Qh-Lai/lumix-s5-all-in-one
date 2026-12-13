@@ -162,28 +162,55 @@ def run_suite() -> dict:
         h.gui_key(10)       # BACK returns to CC_VIS_MENU
         assert h.state_byte(0x04) == 1
 
-        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Mode -> 1=Favorites)
+        # Page 0: toggle rows 0 (video_unlock), 1 (3K OG -> 3=All 48/50/60p), 2 (True 24p), 4 (ALL-I), 10 (Cinema), 11 (3D NR), 12 (Menu Mode -> 1=Favorites)
         for r in (0, 1, 2, 4, 10, 11, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)  # SET
-        assert h.state_byte(0x0C) == 1 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
+        # Step Row 1 (video_3k_og) from 1 -> 3 (All 48/50/60p)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([1]))
+        h.gui_key(7)  # 2 = 60/50p
+        h.gui_key(7)  # 3 = All 48/50/60p
+        assert h.state_byte(0x0C) == 1 and h.state_byte(0x0D) == 3 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
         assert h.state_byte(0x90) == 1, "video_menu_preset not switched to 1 (Favorites Only)"
         assert h.e.read_mem(0x06693104, 4) != bytes.fromhex("bef73bff"), "Native video menu_copy hook missing"
-        # Check jump table patches for 4K-A / True 24p (0x03FA -> 0x03FC)
+        # Check jump table patches for 4K-A / True 24p / 3K OG 48p / FHD 119.88p & 100.00p w/ audio (0x03FA -> 0x03FC)
+        assert struct.unpack("<I", h.e.read_mem(0x067E7044, 4))[0] == 0x03FC, "JT 0x009D (3K OG 48p) not unlocked"
         assert struct.unpack("<I", h.e.read_mem(0x067E7088, 4))[0] == 0x03FC, "JT 0x00AE not unlocked"
+        assert struct.unpack("<I", h.e.read_mem(0x067E70E8, 4))[0] == 0x03FC, "JT 0x00C6 (FHD 119.88p w/ audio) not unlocked"
+        assert struct.unpack("<I", h.e.read_mem(0x067E70EC, 4))[0] == 0x03FC, "JT 0x00C7 (FHD 100.00p PAL w/ audio) not unlocked"
         assert struct.unpack("<I", h.e.read_mem(0x067E7120, 4))[0] == 0x03FC, "JT 0x00D4 not unlocked"
-        # Check NTSC FPS admission patch 0x066B7898 == 0x219B & Cinema 0x06514FBC == 0xE006
-        assert struct.unpack("<H", h.e.read_mem(0x066B7898, 2))[0] == 0x219B
+        # Check REAL 3K Open Gate 2880x1920 HEVC encoder descriptors + PB1 T4 UTF-16LE labels + PB3 FPS admit + LV 3:2 hook!
+        assert struct.unpack("<II", h.e.read_mem(0x06A09150, 8)) == (2880, 1920), "3K OG 48p HEVC 2880x1920 patch missing!"
+        assert struct.unpack("<II", h.e.read_mem(0x06A08840, 8)) == (2880, 1920), "3K OG 60p HEVC 2880x1920 patch missing!"
+        t4_48 = h.e.read_mem(0x074DC4C6, 44).decode("utf-16le", errors="ignore").split("\x00", 1)[0]
+        t4_60 = h.e.read_mem(0x074DBFFA, 44).decode("utf-16le", errors="ignore").split("\x00", 1)[0]
+        assert t4_48 == "2880x1920(3:2),48.00p", f"PB1 T4 3K OG 48p label mismatch: {t4_48!r}"
+        assert t4_60 == "2880x1920(3:2),59.94p", f"PB1 T4 3K OG 60p label mismatch: {t4_60!r}"
+        assert struct.unpack("<H", h.e.read_mem(0x078945EE, 2))[0] == 0x2001, "PB3 48p FPS admit missing!"
+        assert h.e.read_mem(0x0679FA9A, 4) != bytes.fromhex("2de9f041"), "3K OG LiveView 3:2 aspect hook missing!"
+        # Check NTSC FPS admission patch (0x066B7898: movw r1, #0x02BB -> True 24p + 48p + FHD 119.88p) & PAL (0x066B78B4: 100.00p)
+        assert struct.unpack("<HH", h.e.read_mem(0x066B7898, 4)) == (0xF240, 0x21BB)
+        assert struct.unpack("<HH", h.e.read_mem(0x066B78B4, 4)) == (0xB110, 0x21A2)
+        # Check cloned NTSC DIR1 (44 entries incl. 0x0E/0x5E/0x8E b=73 c=120) & PAL DIR1 (25 entries incl. 0x0E/0x5E/0x8E b=73 c=100)
+        assert struct.unpack("<I", h.e.read_mem(0x06FB077C, 4))[0] == 44, "NTSC DIR1 count expected 44!"
+        assert struct.unpack("<I", h.e.read_mem(0x06FB0784, 4))[0] == 25, "PAL DIR1 count expected 25!"
         assert struct.unpack("<H", h.e.read_mem(0x06514FBC, 2))[0] == 0xE006
-        # Verify pointer redirected to S5_VID.S5P aligned table (has 0x00ED, 0x00EE, 0x00F2, C4K 60p 0x008B; NO 0x00EF/0x00F0)
+        # Verify pointer redirected to S5_VID.S5P aligned table (has 0x00ED, 0x00EE, 0x00F2, 3K OG 0x009D & 0x008B, FHD 120p 0x00C6; NO 0x00EF/0x00F0)
         ntsc_wl_ptr = struct.unpack("<I", h.e.read_mem(0x06462C34, 4))[0]
         assert ntsc_wl_ptr != 0x06F15E30
         wl_words = struct.unpack("<64H", h.e.read_mem(ntsc_wl_ptr & 0x7FFFFFFF, 128))
-        assert 0x00ED in wl_words and 0x00EE in wl_words and 0x00F2 in wl_words and 0x008B in wl_words
+        assert 0x00C6 in wl_words, "FHD 119.88p (0x00C6) missing from NTSC WL!"
+        pal_wl_ptr = struct.unpack("<I", h.e.read_mem(0x06462C40, 4))[0]
+        pal_wl_words = struct.unpack("<48H", h.e.read_mem(pal_wl_ptr & 0x7FFFFFFF, 96))
+        assert 0x00C7 in pal_wl_words, "FHD 100.00p PAL (0x00C7) missing from PAL WL!"
+        assert 0x00ED in wl_words and 0x00EE in wl_words and 0x00F2 in wl_words and 0x009D in wl_words and 0x008B in wl_words
         assert 0x00EF not in wl_words and 0x00F0 not in wl_words
-        results["bug1_video_unlock_favorites_c4k60_no_54k"] = {"passed": True, "ntsc_wl_ptr": hex(ntsc_wl_ptr)}
+        results["bug1_video_unlock_3kog_2880x1920_favorites_no_54k"] = {"passed": True, "ntsc_wl_ptr": hex(ntsc_wl_ptr)}
 
-        # 4. P15 AF-C + AF-S + 11-Mode AI Subject Category Filter: verify ALL 21 AF hooks + orphan G3->G2 promotion!
+        # 4. P15 AF-C + AF-S + 11-Mode AI Subject Category Filter + Stock-Detector Disable + AF Takeover!
+        # Seed live 4 MiB CDNN buffer pointer (0x08AA7AE4) & stock 2-class model flag (0x08AA7B70=1)
+        h.e.write_mem(0x08AA7AE4, struct.pack("<I", 0x0A100000))
+        h.e.write_mem(0x08AA7B70, b"\x01")
         h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0 = AF-C mode
         h.gui_key(7)  # SET -> mode=1 (Video Anti-Pulse)
         assert h.state_byte(0x18) == 1
@@ -196,20 +223,33 @@ def run_suite() -> dict:
         for _ in range(7):
             h.gui_key(7)
         assert h.state_byte(0x1A) == 7, f"af_cdnn_sd_en expected 7 (Moto Only), got {h.state_byte(0x1A)}"
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))     # Page 1, Row 4 = Live AI Box + Touch Select + Arbitrary Tap-to-Track
-        h.gui_key(7)  # 1 = Always AI Box + Touch Select
-        h.gui_key(7)  # 2 = Full: AI Box + Touch Select + Arbitrary Tap-to-Track
+        # Verify stock 2-class flash model (0x08AA7B70) is IMMEDIATELY disabled when custom AI is active!
+        assert h.e.read_mem(0x08AA7B70, 1)[0] == 0, "Stock 2-class model 0x08AA7B70 was NOT disabled when custom AI active!"
+        # Verify default af_touch_track_en == 0 NEVER hijacks LiveView touches (0 conflict with stock Touch AF!)
+        assert h.state_byte(0x9E) == 0, "Default af_touch_track_en MUST be 0 (zero Touch AF conflict)!"
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([0]))     # CC_VIS_OFF
+        h.e.write_mem(0x0B392E98, struct.pack("<H", 0x1001))
+        h.e.write_mem(0x08AA0CA7, b"\x00")
+        h.e.write_mem(0x08C98790, struct.pack("<I", 1))  # Real S5: 1 = Rear LCD active
+        stock_touch_before = len(h.stock_rear_touch)
+        h.rear_touch(320, 240, event=1)
+        assert len(h.stock_rear_touch) == stock_touch_before + 1, "Default af_touch_track_en=0 hijacked stock Touch AF!"
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))     # Back to CC_VIS_MENU
+
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([5]))     # Page 1, Row 5 = Touch Target Mode (0=Stock, 1=Multi-Box, 2=Tap-to-Track)
+        h.gui_key(7)  # 1 = Multi-Subject AI Box Tap only
+        h.gui_key(7)  # 2 = Full: Multi-Box + Arbitrary Tap-to-Track
         assert h.state_byte(0x9E) == 2, f"af_touch_track_en expected 2, got {h.state_byte(0x9E)}"
-        # Verify ALL 10 AF-C + 2 AF-S + 10 ARM Subject Filter / Live Y-Plane Submit hooks are installed!
+        # Verify ALL 10 AF-C + 2 AF-S + 11 ARM Subject Filter / Live Y-Plane / AF Takeover hooks are installed!
         for af_va, orig_hex in (
             (0x0661148E, "15f093f9"), (0x06602560, "fff7d1fe"), (0x0660257E, "fff73efc"),
             (0x0660276A, "fff748fb"), (0x065FEF2E, "24f021fc"), (0x066115DE, "fff7dcfe"),
             (0x0661154C, "fff725ff"), (0x065FF0BA, "fdf703fa"), (0x065FE542, "fff759fd"),
             (0x065FE57E, "fff73bfd"), (0x065FE5BC, "fff71cfd"), (0x06606A18, "f7f752fc"),
             (0x067F3720, "75f71efb"), (0x067F380C, "49f7a2f9"), (0x06702BA0, "fff7effb"),
-            (0x06702478, "00f0c6fe"), (0x06702BDC, "00f014fb"), (0x06701824, "01f0f0fc"),
-            (0x06701840, "01f0e2fc"), (0x06701860, "01f0d2fc"), (0x066F9CA2, "09f0b1fa"),
-            (0x06703188, "00f03ef8"),
+            (0x06702C6A, "f8f778f9"), (0x06702478, "00f0c6fe"), (0x06702BDC, "00f014fb"),
+            (0x06701824, "01f0f0fc"), (0x06701840, "01f0e2fc"), (0x06701860, "01f0d2fc"),
+            (0x066F9CA2, "09f0b1fa"), (0x06703188, "00f03ef8"),
         ):
             assert h.e.read_mem(af_va, 4) != bytes.fromhex(orig_hex), f"AF hook @ {hex(af_va)} missing!"
 
@@ -283,7 +323,7 @@ def run_suite() -> dict:
         h.e.write_mem(STATE_ADDR + 0x04, bytes([0]))     # CC_VIS_OFF (LiveView shooting!)
         h.e.write_mem(0x0B392E98, struct.pack("<I", 0x1001))  # LiveView OSD screen
         h.e.write_mem(0x08AA0CA7, bytes([0]))            # Not Playback
-        h.e.write_mem(0x08C98790, struct.pack("<I", 0))  # Real S5 EVF flag = 0 (LCD active)
+        h.e.write_mem(0x08C98790, struct.pack("<I", 1))  # Real S5: 1 = Rear LCD active (2 = EVF)
         tap_x_640 = (270 * 640) // 384
         tap_y_480 = (125 * 480) // 256
         h.rear_touch(tap_x_640, tap_y_480, event=1)
@@ -442,18 +482,22 @@ def run_suite() -> dict:
         assert struct.unpack_from("<I", saved_cfg, 0x7C)[0] == cc_checksum_128(saved_cfg)
         results["bug6_live_photo_isolation_and_cfg_v6"] = {"passed": True, "cfg_bytes": len(saved_cfg)}
 
-        # 8. Bug 5 + Real S5 LCD Top-Left 960x640 vs EVF Centered 1024x768 + 2D-RLE Speedup + Continuous Slide Touch!
+        # 8. Bug 5 + Real S5 LCD (disp=1, 960x640 top-left) vs EVF (disp=2, full 1024x768) + 60fps RGB565 VGImage 1-GPU-Call Cache + Continuous Slide Touch!
         vg_geti, vg_seti, vg_setfv, vg_clear, egl_query = (
             0x065D9450, 0x065D93D6, 0x065D93F2, 0x065D9B0C, 0x064C2180
         )
-        for a in (vg_geti, vg_seti, vg_setfv, vg_clear, egl_query):
+        vg_create, vg_destroy, vg_subdata, vg_setpix, vg_wrpix = (
+            0x065D9E78, 0x065D9EA0, 0x065D9EF0, 0x065DA020, 0x065DA06C
+        )
+        for a in (vg_geti, vg_seti, vg_setfv, vg_clear, egl_query,
+                  vg_create, vg_destroy, vg_subdata, vg_setpix, vg_wrpix):
             h.e.breakpoint_add(a)
         egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
+        next_img_id = [1]
 
-        def render_frame_probe(surf_w: int, surf_h: int, evf_active: int) -> tuple[list[tuple[int, int, int, int]], int]:
-            h.e.write_mem(0x08C98790, struct.pack("<I", evf_active))
-            rects_seen: list[tuple[int, int, int, int]] = []
-            setfv_cnt = 0
+        def render_frame_probe(surf_w: int, surf_h: int, disp_mode: int) -> dict:
+            h.e.write_mem(0x08C98790, struct.pack("<I", disp_mode))
+            info = {"clears": [], "created": [], "subdata": 0, "setpix": [], "wrpix": 0}
             h.e.write_reg(0, 1)
             h.e.write_reg(1, 1)
             h.e.write_reg("sp", 0x0A002FF0)
@@ -461,7 +505,7 @@ def run_suite() -> dict:
             h.e.write_reg("cpsr", 0x600001D3)
             h.jump(egl_cb)
             while True:
-                h.e.resume(timeout=20)
+                h.e.resume(timeout=30)
                 pc = h.e.read_reg("pc")
                 if pc == 0x0A003F00:
                     break
@@ -471,32 +515,65 @@ def run_suite() -> dict:
                     h.ret(1)
                 elif pc == vg_geti:
                     h.ret(1)
-                elif pc == vg_seti:
-                    h.ret()
-                elif pc == vg_setfv:
-                    setfv_cnt += 1
+                elif pc == vg_seti or pc == vg_setfv or pc == vg_destroy:
                     h.ret()
                 elif pc == vg_clear:
-                    rects_seen.append((h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2), h.e.read_reg(3)))
+                    info["clears"].append((h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2), h.e.read_reg(3)))
+                    h.ret()
+                elif pc == vg_create:
+                    fmt, w, hh = h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2)
+                    iid = next_img_id[0]
+                    next_img_id[0] += 1
+                    info["created"].append((iid, fmt, w, hh))
+                    h.ret(iid)
+                elif pc == vg_subdata:
+                    info["subdata"] += 1
+                    h.ret()
+                elif pc == vg_setpix:
+                    dx, dy, src, sx = h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2), h.e.read_reg(3)
+                    sp = h.e.read_reg("sp")
+                    sy, w, hh = struct.unpack("<3I", h.e.read_mem(sp, 12))
+                    info["setpix"].append((dx, dy, src, sx, sy, w, hh))
+                    h.ret()
+                elif pc == vg_wrpix:
+                    info["wrpix"] += 1
                     h.ret()
                 else:
                     h.handle(pc)
-            return rects_seen, setfv_cnt
+            return info
 
-        # 8a. Real S5 Rear LCD on 1024x768 surface (EVF=0): full 1024x768 clear + UI pinned at top-left (x=0, y_top=0 -> vg_y=712)!
+        # 8a. Real S5 Rear LCD (disp_mode=1) on 1024x768 surface: VGImage is native 960x640, blitted to top-left (dx=0, dy=128)!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([0, 0]))  # Page 0
-        lcd_rects, lcd_setfv = render_frame_probe(1024, 768, 0)
-        assert lcd_rects[0] == (0, 0, 1024, 768), f"LCD full-surface clear failed: {lcd_rects[0]}"
-        assert lcd_rects[1] == (0, 768 - 56, 960, 56), f"LCD header not top-left aligned (0,0,960,56): {lcd_rects[1]}"
-        assert len(lcd_rects) < 3400, f"2D-RLE speedup regression: {len(lcd_rects)} vgClear calls (expected <3400)"
+        lcd_f1 = render_frame_probe(1024, 768, 1)
+        assert lcd_f1["created"] and lcd_f1["created"][0][1:] == (3, 960, 640), f"LCD VGImage not VG_sRGB_565(3) 960x640: {lcd_f1}"
+        assert lcd_f1["setpix"] == [(0, 128, lcd_f1["created"][0][0], 0, 0, 960, 640)], f"LCD blit not top-left (0,128): {lcd_f1['setpix']}"
+        assert lcd_f1["subdata"] == 40, f"Expected 40 16-row strips for 640px LCD, got {lcd_f1['subdata']}"
 
-        # 8b. Real S5 EVF on 1024x768 surface (EVF=1): full 1024x768 clear + UI centered (pad_x=32, pad_y=64 -> vg_y=648)!
-        evf_rects, _ = render_frame_probe(1024, 768, 1)
-        assert evf_rects[0] == (0, 0, 1024, 768), f"EVF full-surface clear failed: {evf_rects[0]}"
-        assert evf_rects[1] == (32, 768 - 64 - 56, 960, 56), f"EVF header not centered (32,64): {evf_rects[1]}"
+        # 8a2. IDLE FRAME FAST PATH: 2nd identical frame MUST issue 1 SINGLE vgSetPixels, 0 vgImageSubData, and <=2 margin clears!
+        lcd_f2 = render_frame_probe(1024, 768, 1)
+        assert lcd_f2["subdata"] == 0 and len(lcd_f2["setpix"]) == 1 and len(lcd_f2["clears"]) <= 2, (
+            f"60fps VGImage cache miss on idle frame: {lcd_f2}"
+        )
 
-        # 8c. Re-render LCD frame so touch regions match LCD (0,0,960,640), then verify continuous finger-slide (event=3)!
-        render_frame_probe(1024, 768, 0)
+        # 8b. Real S5 EVF (disp_mode=2) on 1024x768 surface: recreates full-bleed 1024x768 VGImage blitted at (0,0)!
+        evf_f1 = render_frame_probe(1024, 768, 2)
+        assert evf_f1["created"] and evf_f1["created"][0][1:] == (3, 1024, 768), f"EVF VGImage not full 1024x768: {evf_f1}"
+        assert evf_f1["setpix"] == [(0, 0, evf_f1["created"][0][0], 0, 0, 1024, 768)], f"EVF blit not full-bleed (0,0): {evf_f1['setpix']}"
+
+        # 8b2. Native Panasonic menu gate: when menu is closed (vis=0) AND native menu flag (0x0B392E90[0]=1) is set, ZERO AI boxes drawn!
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([0]))     # CC_VIS_OFF
+        h.e.write_mem(0x0B392E98, struct.pack("<H", 0x1001))
+        h.e.write_mem(0x0B392E90, b"\x01")               # Native Panasonic Menu open!
+        nat_menu_f = render_frame_probe(1024, 768, 1)
+        assert len(nat_menu_f["clears"]) == 0 and nat_menu_f["wrpix"] == 0, (
+            f"AI/HUD overlay leaked into native Panasonic menu: {nat_menu_f}"
+        )
+        h.e.write_mem(0x0B392E90, b"\x00")
+        h.e.write_mem(0x0B392E98, struct.pack("<H", 0))  # Restore non-LiveView menu screen state
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))     # Back to CC_VIS_MENU
+
+        # 8c. Re-render LCD frame (disp_mode=1) so touch regions match LCD (0,0,960,640), then verify continuous finger-slide (event=3)!
+        render_frame_probe(1024, 768, 1)
         # Touch Sidebar Tab 0 (x=60/960*640=40, y=80/640*480=60), then SLIDE down without lifting to Tab 3 (y=280/640*480=210)!
         h.rear_touch(40, 60, event=1)
         assert h.state_byte(0x05) == 0
@@ -504,7 +581,7 @@ def run_suite() -> dict:
         assert h.state_byte(0x05) == 3, f"Continuous sidebar slide failed: page={h.state_byte(0x05)} (expected 3)"
         h.rear_touch(40, 210, event=2)  # lift finger
         # Re-render Page 3, then press Value Pill on Row 1 (lut_slot) & scrub right (event=3, dx=+60px) -> lut_slot steps!
-        render_frame_probe(1024, 768, 0)
+        render_frame_probe(1024, 768, 1)
         slot_before = h.state_byte(0x23)
         # Row 1 value pill is at x ~ 750/960*640=500, y ~ 178/640*480=134
         h.rear_touch(500, 134, event=1)
@@ -517,10 +594,11 @@ def run_suite() -> dict:
         )
         # Restore Page 3 lut_slot=0 for deterministic downstream tests
         h.e.write_mem(STATE_ADDR + 0x23, bytes([0]))
-        results["bug5_lcd_evf_viewport_2drle_speed_and_slide_touch"] = {
+        results["bug5_lcd_evf_rgb565_1call_cache_native_menu_hide_and_slide_touch"] = {
             "passed": True,
-            "lcd_vg_clear_calls": len(lcd_rects),
-            "lcd_vg_setfv_calls": lcd_setfv,
+            "lcd_dirty_strips": lcd_f1["subdata"],
+            "lcd_idle_gpu_calls": len(lcd_f2["setpix"]),
+            "evf_vg_image": list(evf_f1["created"][0][1:]),
         }
 
         # 9. Bug 7 (Persistent Shutoff mode=2: verifies S4/S6 BL hooks installed)
@@ -532,40 +610,42 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x066C113C, 4) != bytes.fromhex("78f161fd")
         results["bug7_persistent_shutoff_mode2"] = {"passed": True}
 
-        # 9b. S5_PHOTO.S5P deep verification (HHRS 0x501, Dial-II H+ E-Shutter, AF-C Burst + 12-bit ES, Normal Pre-Burst + 6K 260M, Live ND16, TL-AE, HZOOM, Beauty)
+        # 9b. S5_PHOTO.S5P deep verification: ALL 6 independent burst switches COMBINED SIMULTANEOUSLY + zero unsafe stack-arg hooks!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
-        for r in (0, 2, 3, 4, 5, 6, 8, 9):
+        for r in (0, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
-        # Step burst_afc_mode (row 3) from 1 -> 3 & preburst_mode (row 4) from 1 -> 3 (Normal+6K Dual Boost)
+        # Step burst_es_mode (row 3) -> 2 (Max) and burst_afc_mode (row 4) -> 2 (Max)
         h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
-        h.gui_key(7)  # 2
-        h.gui_key(7)  # 3
+        h.gui_key(7)  # 2 = Max E-Shutter speedup
         h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))
-        h.gui_key(7)  # 2 = Normal 12f JPG
-        h.gui_key(7)  # 3 = Normal + 6K 260M Dual Boost
+        h.gui_key(7)  # 2 = Max AF-C speedup
         assert h.state_byte(0x1B) == 1  # hhrs_mode (0x501 8-frame)
-        assert h.state_byte(0x1D) == 1  # burst_es_mode (1 = Dial-II Dedicated H+, Dial-I stock H!)
-        assert h.state_byte(0x92) == 3  # burst_afc_mode (AF-C Max + 12-bit ES)
-        assert h.state_byte(0x93) == 3  # burst_6k_boost (3 = Normal Pre-Burst + 6K 260M short-GOP)
+        assert h.state_byte(0xA0) == 1  # burst_hplus_dial2 (Dial-II H+)
+        assert h.state_byte(0x1D) == 2  # burst_es_mode (2 = Max E-Shutter)
+        assert h.state_byte(0x92) == 2  # burst_afc_mode (2 = Max AF-C, mechanical + electronic!)
+        assert h.state_byte(0xA1) == 1  # burst_bracket_fast
+        assert h.state_byte(0xA2) == 1  # burst_eshut_sound (hardware SFX click!)
+        assert h.state_byte(0x93) == 1  # burst_6k_boost (6K Photo 260M short-GOP)
         assert h.state_byte(0x1E) == 1  # livend_mode (ND2)
         assert h.state_byte(0x1F) == 1  # timelapse_ae (30s)
         assert h.state_byte(0x21) == 1  # hzoom_step (1.10x)
         assert h.state_byte(0x22) == 1  # beauty_mode (natural)
         assert h.e.read_mem(0x067360B6, 4) != bytes.fromhex("72f507f8"), "Dial-II H+ auto E-Shutter commit hook missing"
-        assert h.e.read_mem(0x065C2D0C, 4) != bytes.fromhex("96f1cffd"), "Normal-Photo Pre-Burst enqueue hook missing"
         assert h.e.read_mem(0x064A847C, 4) != bytes.fromhex("fff7bdfd"), "PR #111 E-Shutter hook missing"
         assert h.e.read_mem(0x067360E8, 4) != bytes.fromhex("e9f742fc"), "AF-C inter-frame hold hook missing"
-        assert h.e.read_mem(0x064A812C, 4) != bytes.fromhex("78f0b5fb"), "12-bit calibrated E-shutter hook missing"
+        # CRITICAL ANTI-CORRUPTION GUARD: unsafe >4-arg sites 0x064A812C & 0x065C2D0C MUST stay 100% stock!
+        assert h.e.read_mem(0x064A812C, 4) == bytes.fromhex("78f0b5fb"), "UNSAFE 9-arg 0x064A812C was hooked (causes colored stripes!)"
+        assert h.e.read_mem(0x065C2D0C, 4) == bytes.fromhex("96f1cffd"), "UNSAFE 7-arg 0x065C2D0C was hooked!"
         assert struct.unpack("<I", h.e.read_mem(0x06A077E8, 4))[0] == 260000000, "6K Photo 260M bitrate patch missing"
         assert struct.unpack("<I", h.e.read_mem(0x06A0780C, 4))[0] == 3, "6K Photo GOP=3 patch missing"
         assert h.e.read_mem(0x06794B3E, 4) != bytes.fromhex("fff734ff"), "Live ND hook missing"
-        assert h.e.read_mem(0x0671051A, 4) != bytes.fromhex("fff75bf9"), "Time-Lapse AE hook missing"
+        assert h.e.read_mem(0x0671051A, 4) != bytes.fromhex("fff75bf9"), "Time-Lapse AE stack-safe trampoline missing"
         assert h.e.read_mem(0x065C14B8, 4) != bytes.fromhex("07f07cfc"), "HZOOM hook missing"
         assert h.e.read_mem(0x0677A6E6, 4) != bytes.fromhex("a9f06bfe"), "Portrait Beauty CDU hook missing"
         photo_rec = h.e.read_mem(PLUGIN_STAT + 2 * 44, 16)
         assert photo_rec[2] == 2, f"Expected S5_PHOTO ACTIVE (2), got {photo_rec[2]}"
-        results["p_photo_all_engines_and_burst_6k_hooked"] = {"passed": True}
+        results["p_photo_all_engines_independent_burst_no_stripe_hooks"] = {"passed": True}
 
         # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 Slot 14 / K1S1 Slot 15 + Dither + Dual-LUT + PhotoStyle bind + Playback guard)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
@@ -633,20 +713,25 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x063C1982, 4) == orig_prog[0x063C1982 - 0x06280000:0x063C1982 - 0x06280000 + 4]
         results["p_sys_sd_lang_mbg_sfx_flow_gps"] = {"passed": True}
 
-        # Save rich S5_CC.CFG v6 snapshot to disk for C <-> TypeScript binary equivalence verification!
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([7, 9]))
-        h.gui_key(7)
+        # Auto-save on menu exit (BACK) MUST overwrite A:\S5_CC.CFG via strict 0x0402 -> 0x0802!
+        h.files.pop("A:\\S5_CC.CFG", None)  # Force fresh 0x0402 O_CREAT path first!
+        h.gui_key(10)  # BACK exits menu -> triggers auto-save!
+        assert h.state_byte(0x04) == 0
+        assert "A:\\S5_CC.CFG" in h.files and len(h.files["A:\\S5_CC.CFG"]) == 128, "Auto-save on BACK (0x0402 create) failed!"
+        assert h.open_control_center() == 1
+        h.gui_key(10)  # Second BACK exit -> exercises 0x0402(exists->A406) -> 0x0802(O_TRUNC) overwrite!
         rich_cfg = h.files["A:\\S5_CC.CFG"]
-        assert len(rich_cfg) == 128
+        assert len(rich_cfg) == 128 and struct.unpack_from("<I", rich_cfg, 0x7C)[0] == cc_checksum_128(rich_cfg)
         (out_dir / "S5_CC_rich_v6.CFG").write_bytes(rich_cfg)
-        results["exported_rich_cfg_v6_for_ts_verify"] = {"passed": True, "size": len(rich_cfg)}
+        assert h.open_control_center() == 1
+        results["autosave_on_exit_0402_0802_and_rich_cfg_v6"] = {"passed": True, "size": len(rich_cfg)}
 
-        # 10. Rear Touch EVF eye-sensor anti-mistouch guard (verified 0x08C98790) + Atomic Factory Reset -> 0 hooks!
-        h.e.write_mem(0x08C98790, struct.pack("<I", 1))  # EVF active
+        # 10. Rear Touch EVF eye-sensor anti-mistouch guard (Real S5: 0x08C98790 == 2 is EVF, 1 is LCD!) + Atomic Factory Reset -> 0 hooks!
+        h.e.write_mem(0x08C98790, struct.pack("<I", 2))  # Real S5 EVF active (mode 2)
         page_before = h.state_byte(0x05)
         h.rear_touch(40, 60, event=1)
-        assert h.state_byte(0x05) == page_before, "EVF active flag (0x08C98790) failed to block rear touch!"
-        h.e.write_mem(0x08C98790, struct.pack("<I", 0))  # Back to Rear LCD
+        assert h.state_byte(0x05) == page_before, "EVF active flag (0x08C98790==2) failed to block rear touch!"
+        h.e.write_mem(0x08C98790, struct.pack("<I", 1))  # Back to Rear LCD (mode 1)
 
         # Factory Reset (Page 7, Row 11 -> SET opens modal -> SET confirms)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([7, 11]))
@@ -655,11 +740,24 @@ def run_suite() -> dict:
         h.gui_key(7)  # Confirm Reset All
         hooks_after = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
         assert hooks_after == 0, f"Factory Reset left {hooks_after} hooks active!"
-        # Verify patched sites are 100% back to factory bytes (including all 12 AF hooks, Burst, 6K Photo, JT, & Always-On 120Hz)!
+        # Stock 2-class model flag 0x08AA7B70 MUST be restored to 1 after Factory Reset!
+        assert h.e.read_mem(0x08AA7B70, 1)[0] == 1, "Factory Reset failed to restore stock 2-class model flag 0x08AA7B70!"
+        # Verify patched sites are 100% back to factory bytes (including 3K OG 2880x1920, AF hooks, Burst, 6K Photo, JT, & Always-On 120Hz)!
+        assert struct.unpack("<II", h.e.read_mem(0x06A09150, 8)) == (3840, 2160), "3K OG 48p HEVC not rolled back!"
+        assert struct.unpack("<II", h.e.read_mem(0x06A08840, 8)) == (4096, 2160), "3K OG 60p HEVC not rolled back!"
+        assert h.e.read_mem(0x0679FA9A, 4) == bytes.fromhex("2de9f041"), "3K OG LV aspect hook not rolled back!"
+        assert h.e.read_mem(0x074DC4C6, 44).decode("utf-16le", errors="ignore").split("\x00", 1)[0] == "3840x2160(16:9),47.95p"
+        assert struct.unpack("<H", h.e.read_mem(0x078945EE, 2))[0] == 0x68C0, "PB3 48p FPS admit not rolled back!"
         assert h.e.read_mem(0x06514FBC, 2) == struct.pack("<H", 0xD006)
         assert h.e.read_mem(0x06693104, 4) == bytes.fromhex("bef73bff")
         assert struct.unpack("<I", h.e.read_mem(0x067E7088, 4))[0] == 0x03FA
+        assert struct.unpack("<I", h.e.read_mem(0x067E70E8, 4))[0] == 0x03FA, "JT 0x00C6 (FHD 120p) not rolled back!"
+        assert struct.unpack("<I", h.e.read_mem(0x067E70EC, 4))[0] == 0x03FA, "JT 0x00C7 (FHD 100p) not rolled back!"
         assert struct.unpack("<I", h.e.read_mem(0x067E7120, 4))[0] == 0x03FA
+        assert struct.unpack("<I", h.e.read_mem(0x06FB077C, 4))[0] == 39, "NTSC DIR1 count not rolled back to 39!"
+        assert struct.unpack("<I", h.e.read_mem(0x06FB0784, 4))[0] == 22, "PAL DIR1 count not rolled back to 22!"
+        assert struct.unpack("<H", h.e.read_mem(0x066B7898, 2))[0] == 0xB138, "NTSC FPS admit not rolled back!"
+        assert struct.unpack("<H", h.e.read_mem(0x066B78B4, 2))[0] == 0x2802, "PAL FPS admit not rolled back!"
         assert h.e.read_mem(0x0661148E, 4) == bytes.fromhex("15f093f9")
         assert h.e.read_mem(0x06602560, 4) == bytes.fromhex("fff7d1fe")
         assert h.e.read_mem(0x0660257E, 4) == bytes.fromhex("fff73efc")
@@ -669,6 +767,7 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x067F3720, 4) == bytes.fromhex("75f71efb")
         assert h.e.read_mem(0x067F380C, 4) == bytes.fromhex("49f7a2f9")
         assert h.e.read_mem(0x06702BA0, 4) == bytes.fromhex("fff7effb")
+        assert h.e.read_mem(0x06702C6A, 4) == bytes.fromhex("f8f778f9")
         assert h.e.read_mem(0x06702478, 4) == bytes.fromhex("00f0c6fe")
         assert h.e.read_mem(0x067360B6, 4) == bytes.fromhex("72f507f8")
         assert h.e.read_mem(0x065C2D0C, 4) == bytes.fromhex("96f1cffd")
@@ -682,16 +781,26 @@ def run_suite() -> dict:
         assert struct.unpack("<I", h.e.read_mem(0x06FAF8E8 + 0x0C, 4))[0] == 60
         results["atomic_factory_reset_0_hooks_and_evf_touch_guard"] = {"passed": True}
 
-    # 11. Cold-boot reload of saved S5_CC.CFG -> verify non-persistent live_photo_mode ALWAYS boots OFF!
+    # 11. Zero-Button-Press Cold-Boot Autoload via ldr_egl_swap_overlay -> verify S5_CC.CFG auto-restores & live_photo_mode stays OFF!
     with S5QemuHarness(build_dir, out_dir / "run2_coldboot") as h2:
-        h2.files["A:\\S5_CC.CFG"] = saved_cfg
+        h2.files["A:\\S5_CC.CFG"] = rich_cfg
         h2.ready_drive(0, True)
-        h2.physical_key(mask=8)
-        assert h2.state_byte(0x50) == 1, "Saved S5_CC.CFG v6 failed to autoload on cold boot!"
+        # Simulate 64 eglSwapBuffers frames on power-on WITHOUT pressing ANY physical button!
+        h2.e.write_mem(0x0B392E90, b"\x01")  # Skip HUD draw on boot test
+        ldr_egl = h2.syms["ldr_egl_swap_overlay"]
+        for _ in range(64):
+            h2.call(ldr_egl, 1, 1)
+            if h2.e.read_mem(TABLE_ADDR + 8, 1)[0] == 1:
+                break
+        assert h2.e.read_mem(TABLE_ADDR + 8, 1)[0] == 1, "Zero-button-press power-on autoload via eglSwapBuffers failed!"
+        assert h2.state_byte(0x50) == 1, "Saved S5_CC.CFG v6 failed to autoload on zero-button cold boot!"
         assert h2.state_byte(0x0C) == 1, "video_unlock did not restore from S5_CC.CFG v6"
+        assert h2.state_byte(0xA0) == 1 and h2.state_byte(0xA1) == 1 and h2.state_byte(0xA2) == 1, (
+            "Newly split burst flags (hplus_dial2/bracket_fast/eshut_sound) did not restore from S5_CC.CFG v6!"
+        )
         assert h2.state_byte(0x44) == 1, "sd_playback_fix did not restore from S5_CC.CFG v6"
         assert h2.state_byte(0x2F) == 0, "NON-PERSISTENT SAFETY VIOLATED: live_photo_mode stayed ON after reboot!"
-        results["coldboot_cfg_v6_restore_and_live_photo_auto_off"] = {"passed": True}
+        results["coldboot_zero_button_autoload_and_live_photo_auto_off"] = {"passed": True}
 
     summary = {
         "version": "1.1.0",

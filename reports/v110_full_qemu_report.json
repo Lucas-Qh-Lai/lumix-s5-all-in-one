@@ -24,9 +24,9 @@
     "dual_dials_disp_help_and_half_shutter_instant_exit": {
       "passed": true
     },
-    "bug1_video_unlock_favorites_c4k60_no_54k": {
+    "bug1_video_unlock_3kog_2880x1920_favorites_no_54k": {
       "passed": true,
-      "ntsc_wl_ptr": "0x87151ae0"
+      "ntsc_wl_ptr": "0x871535c0"
     },
     "af_live_box_bus_and_touch_multi_subject_select": {
       "passed": true,
@@ -65,15 +65,20 @@
       "passed": true,
       "cfg_bytes": 128
     },
-    "bug5_lcd_evf_viewport_2drle_speed_and_slide_touch": {
+    "bug5_lcd_evf_rgb565_1call_cache_native_menu_hide_and_slide_touch": {
       "passed": true,
-      "lcd_vg_clear_calls": 3087,
-      "lcd_vg_setfv_calls": 95
+      "lcd_dirty_strips": 40,
+      "lcd_idle_gpu_calls": 1,
+      "evf_vg_image": [
+        3,
+        1024,
+        768
+      ]
     },
     "bug7_persistent_shutoff_mode2": {
       "passed": true
     },
-    "p_photo_all_engines_and_burst_6k_hooked": {
+    "p_photo_all_engines_independent_burst_no_stripe_hooks": {
       "passed": true
     },
     "p_color_arri_logc3_dither_bind_playback_guard": {
@@ -85,14 +90,14 @@
     "p_sys_sd_lang_mbg_sfx_flow_gps": {
       "passed": true
     },
-    "exported_rich_cfg_v6_for_ts_verify": {
+    "autosave_on_exit_0402_0802_and_rich_cfg_v6": {
       "passed": true,
       "size": 128
     },
     "atomic_factory_reset_0_hooks_and_evf_touch_guard": {
       "passed": true
     },
-    "coldboot_cfg_v6_restore_and_live_photo_auto_off": {
+    "coldboot_zero_button_autoload_and_live_photo_auto_off": {
       "passed": true
     }
   }
