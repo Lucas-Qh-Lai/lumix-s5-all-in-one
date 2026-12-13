@@ -241,6 +241,8 @@ static uint32_t pvid_organize_ui_list(uint16_t *arr, uint32_t cnt, uint8_t prese
 }
 
 /* Dynamic hook on 0x06693104 (BL 0x06651F7E menu_copy) for native MOV menu auto-sort/curated view */
+static uint16_t g_vid_menu_copy_tmp[92];
+
 static void pvid_menu_copy_hook(uint16_t *dst, const uint16_t *src) {
     ((void (*)(uint16_t *, const uint16_t *))(uintptr_t)(VID_MENU_COPY_TGT | 1u))(dst, src);
     if (!dst || g_vid_menu_preset == 0u) return;
@@ -249,15 +251,16 @@ static void pvid_menu_copy_hook(uint16_t *dst, const uint16_t *src) {
         src_va != (((uint32_t)(uintptr_t)g_ntsc_ui_buf) | 0x80000000u) &&
         src_va != (((uint32_t)(uintptr_t)g_pal_ui_buf) | 0x80000000u))
         return;
-    uint16_t tmp[92];
     uint32_t cnt = 0u;
     while (cnt < 92u && dst[cnt * 4u] != 0xFFFFu) {
-        tmp[cnt] = dst[cnt * 4u];
+        g_vid_menu_copy_tmp[cnt] = dst[cnt * 4u];
         cnt++;
     }
-    uint32_t new_cnt = pvid_organize_ui_list(tmp, cnt, g_vid_menu_preset);
+    if (cnt == 0u) return;
+    uint32_t new_cnt = pvid_organize_ui_list(g_vid_menu_copy_tmp, cnt, g_vid_menu_preset);
+    if (new_cnt == 0u) return;
     for (uint32_t i = 0u; i < new_cnt; ++i) {
-        dst[i * 4u + 0u] = tmp[i];
+        dst[i * 4u + 0u] = g_vid_menu_copy_tmp[i];
         dst[i * 4u + 1u] = 0x0104u;
         dst[i * 4u + 2u] = 0u;
         dst[i * 4u + 3u] = 0u;
@@ -675,7 +678,11 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
 /* Periodic tick: self-heal PB1/PB3 3K OG patches + enforce Issue #123 still-photo aspect guard */
 static void pvid_tick(const S5CoreApi *api, const CcState *st) {
     if (!g_vid_3k_og_active && !g_vid_desqueeze_active) return;
-    if (g_vid_3k_og_active && *(const volatile uint8_t *)(uintptr_t)VID_REC_ACTIVE_U8 == 0u) {
+    /* Never run live PB1/PB3 code-patching + ICIALLUIS while native menu or Playback is open */
+    const volatile uint8_t *osd = (const volatile uint8_t *)(uintptr_t)0x0B392E90u;
+    int menu_or_pb = (*(const volatile uint8_t *)(uintptr_t)0x08AA0CA7u == 2u) ||
+                     osd[0] || osd[1] || osd[2] || osd[0x43] || osd[0x44];
+    if (g_vid_3k_og_active && !menu_or_pb && *(const volatile uint8_t *)(uintptr_t)VID_REC_ACTIVE_U8 == 0u) {
         pvid_og3k_heal_tick(api);
     }
     uint32_t mode_flags = *(const volatile uint32_t *)(uintptr_t)VID_MODE_FLAGS_U32;

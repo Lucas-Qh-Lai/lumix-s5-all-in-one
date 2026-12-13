@@ -150,6 +150,7 @@ typedef struct {
     uint8_t  burst_bracket_fast; /* +0xA1: 0=off, 1=Exposure/Focus bracketing speedup (5VD -> 1VD) */
     uint8_t  burst_eshut_sound;  /* +0xA2: 0=stock silent, 1=audible electronic shutter click during H+/E-Shutter burst */
     uint8_t  video_unlimit_rec;  /* +0xA3: 0=stock 30m limit, 1=standalone unlimited video recording time */
+    uint8_t  lv_lut_beef_ready;  /* +0xA4: RAM-ONLY bit0=S5_COLOR 0xBEEF active, bit1=S5_MON FalseColor active */
 } CcState;
 
 _Static_assert(sizeof(CcState) <= 256, "CcState exceeds 256B reserved before CC_LUT_LIST_ADDR");

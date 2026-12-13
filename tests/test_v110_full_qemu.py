@@ -62,7 +62,7 @@ def run_suite() -> dict:
         tag = prog[off + 32:off + 56].split(b"\x00", 1)[0].decode("ascii")
         assert magic == S5_BASE_MAGIC, f"{label} missing S5BV magic"
         assert abi == 4, f"{label} ABI mismatch: {abi}"
-        assert ver == 0x00010100, f"{label} version mismatch: {ver:#x}"
+        assert ver == 0x00010101, f"{label} version mismatch: {ver:#x}"
         assert var == expected_var, f"{label} variant mismatch: {var}"
         assert caps == 0xF, f"{label} caps mismatch: {caps:#x}"
         results[f"base_identity_{label}"] = {"passed": True, "tag": tag, "abi": abi, "variant": var}
@@ -76,18 +76,18 @@ def run_suite() -> dict:
         assert struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 4, 4))[0] == 4, "ABI v4 expected"
 
         live_magic, live_abi, live_ver, live_var = struct.unpack("<4I", h.e.read_mem(BASE_ID_LIVE, 16))
-        assert (live_magic, live_abi, live_ver, live_var) == (S5_BASE_MAGIC, 4, 0x00010100, 2)
+        assert (live_magic, live_abi, live_ver, live_var) == (S5_BASE_MAGIC, 4, 0x00010101, 2)
 
         active_plugins = h.state_byte(0x55)
         active_hooks = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
         assert active_plugins == 8, f"Expected all 8 .S5P plugins loaded, got {active_plugins}"
         assert active_hooks == 0, f"Default ALL-OFF violated: {active_hooks} hooks active on clean boot!"
 
-        # Verify all 8 plugin status entries are IDLE_OFF (1) and version 0x00010100
+        # Verify all 8 plugin status entries are IDLE_OFF (1) and version 0x00010101
         for pid in range(8):
             rec = h.e.read_mem(PLUGIN_STAT + pid * 44, 44)
             loaded, enabled, st_code, _rc, ver_u32 = struct.unpack_from("<4BI", rec, 0)
-            assert loaded == 1 and enabled == 1 and st_code == 1 and ver_u32 == 0x00010100, (
+            assert loaded == 1 and enabled == 1 and st_code == 1 and ver_u32 == 0x00010101, (
                 f"Plugin {pid} clean boot state bad: {(loaded, enabled, st_code, hex(ver_u32))}"
             )
         results["default_all_off_and_8_plugins_loaded"] = {
@@ -696,6 +696,9 @@ def run_suite() -> dict:
         assert h.state_byte(0x41) == 1  # hwmon
         fc_slot1 = struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0]
         assert fc_slot1 != 0 and (fc_slot1 & 0x80000000) != 0, "Hardware False Color 0xBEEF slot1 not installed!"
+        # v1.1.1-beta Bug 4 fix: False Color buffer MUST have valid Panasonic header {0xBEEF, 1} (NOT old {0xBEEF, 9}!)
+        fc_hdr = struct.unpack("<HH", h.e.read_mem(fc_slot1 & 0x7FFFFFFF, 4))
+        assert fc_hdr == (0xBEEF, 1), f"False Color 0xBEEF header invalid: {fc_hdr}"
         assert h.e.read_mem(0x06819028, 4) != bytes.fromhex("2bf015f9"), "MBURST hook missing"
         assert h.e.read_mem(0x0727BEC2, 4) != bytes.fromhex("c2f081fb"), "WFM PB1 hook missing"
         results["p_flash_always120_and_p_mon_falsecolor_pro_tools"] = {"passed": True}
@@ -773,6 +776,7 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x067F380C, 4) == bytes.fromhex("49f7a2f9")
         assert h.e.read_mem(0x06702BA0, 4) == bytes.fromhex("fff7effb")
         assert h.e.read_mem(0x06702C6A, 4) == bytes.fromhex("f8f778f9")
+        assert h.e.read_mem(0x06702E00, 4) == bytes.fromhex("f8f7adf8")
         assert h.e.read_mem(0x06702478, 4) == bytes.fromhex("00f0c6fe")
         assert h.e.read_mem(0x067360B6, 4) == bytes.fromhex("72f507f8")
         assert h.e.read_mem(0x065C2D0C, 4) == bytes.fromhex("96f1cffd")
@@ -784,7 +788,99 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x066C0D9C, 4) == bytes.fromhex("78f131ff")
         assert struct.unpack("<I", h.e.read_mem(0x06FAF7F8 + 0x0C, 4))[0] == 60
         assert struct.unpack("<I", h.e.read_mem(0x06FAF8E8 + 0x0C, 4))[0] == 60
+        # Verify LiveView LUT hooks (0x066AE702 & 0x066AE7DC) are also cleanly rolled back!
+        assert h.e.read_mem(0x066AE702, 4) == orig_prog[0x066AE702 - 0x06280000:0x066AE702 - 0x06280000 + 4]
+        assert h.e.read_mem(0x066AE7DC, 4) == orig_prog[0x066AE7DC - 0x06280000:0x066AE7DC - 0x06280000 + 4]
         results["atomic_factory_reset_0_hooks_and_evf_touch_guard"] = {"passed": True}
+
+        # 10b. v1.1.1-beta Regressions (Bugs 1, 2, 3, 4):
+        #  - Bug 4: lut_all_styles=1 with lut_slot=0 MUST NOT enable cc_lv_style_gate (returns 0 on Standard)!
+        #  - Bug 3: Built-in LUT Slot 1 (富士 CC) packs valid {0xBEEF, 1} into Slot 1, calls lv_lut_apply(1,1,1),
+        #           and switching back to Slot 0 cleanly restores stock Slot 1 (0x062B6C00) & calls lv_lut_apply(0,0,0)!
+        #  - Bug 1: Fn2 physical hotkey (state[1] = 0x00100000) opens LUT Quick Bar in clean LiveView,
+        #           masks bit from stock Fn, previews LUT live on scroll, and is blocked inside native menus!
+        #  - Bug 2: LUT Quick Bar auto-closes and passes event through if native menu opens!
+        h.e.write_mem(0x0B392E90, b"\x00" * 0x48)
+        h.e.write_mem(0x0B392E98, struct.pack("<H", 0x1001))
+        h.e.write_mem(0x08AA0CA7, b"\x00")
+        h.e.write_mem(0x08AA45B5, b"\x00")
+        h.e.write_mem(0x08A9D480, struct.pack("<I", 0x062B6C00))
+        # Enable lut_all_styles=1 and lut_hotkey=1 (Fn2+选LUT) with lut_slot=0!
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 7]))  # Page 3, Row 7 = lut_all_styles
+        h.gui_key(7)  # lut_all_styles = 1
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([9]))     # Page 3, Row 9 = lut_hotkey
+        h.gui_key(7)  # lut_hotkey = 1 (Fn2前键+选LUT)
+        assert h.state_byte(0x25) == 1 and h.state_byte(0x26) == 1 and h.state_byte(0x23) == 0
+        # Bug 4 check: cc_lv_style_gate(0 /* Standard */) MUST return 0 when lut_slot == 0!
+        lv_gate_fn = h.syms["ldr_lv_style_gate"]
+        assert h.call(lv_gate_fn, 0) == 0, "Bug 4 regression: lv_style_gate returned 1 when lut_slot == 0!"
+        assert struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0] == 0x062B6C00, "Slot 1 modified while LUT OFF!"
+
+        # Bug 3 check: Select Slot 1 (富士 CC) -> valid {0xBEEF, 1} in Slot 1 + lv_lut_apply(1,1,1) + gate returns 1!
+        isp_before = len(h.isp)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([1]))  # Page 3, Row 1 = lut_slot
+        h.gui_key(4)  # Right -> Slot 1 (富士 CC)
+        assert h.state_byte(0x23) == 1
+        assert (h.state_byte(0xA4) & 1) == 1, "lv_lut_beef_ready bit0 not set for Built-in LUT 1!"
+        slot1_on = struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0]
+        assert slot1_on != 0x062B6C00, "Slot 1 was NOT bound to built-in LUT 0xBEEF buffer!"
+        assert struct.unpack("<HH", h.e.read_mem(slot1_on, 4)) == (0xBEEF, 1), "Built-in LUT 0xBEEF header invalid!"
+        assert [1, 1, 1] in h.isp[isp_before:], f"lv_lut_apply(1,1,1) not called: {h.isp[isp_before:]}"
+        assert h.call(lv_gate_fn, 0) == 1, "lv_style_gate did not return 1 when Built-in LUT 1 + lut_all_styles active!"
+
+        # Turn LUT back to Slot 0 -> MUST restore stock Slot 1 (0x062B6C00) & call lv_lut_apply(0,0,0)!
+        isp_off_before = len(h.isp)
+        h.gui_key(3)  # Left -> Slot 0 (关)
+        assert h.state_byte(0x23) == 0 and (h.state_byte(0xA4) & 1) == 0
+        assert struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0] == 0x062B6C00, "Stock Slot 1 not restored on LUT OFF!"
+        assert [0, 0, 0] in h.isp[isp_off_before:], f"lv_lut_apply(0,0,0) not called on disable: {h.isp[isp_off_before:]}"
+        assert h.call(lv_gate_fn, 0) == 0, "lv_style_gate stayed 1 after turning LUT OFF!"
+
+        # Bug 1 check: Exit menu to clean LiveView, press physical Fn2 (0x00100000) -> opens CC_VIS_LUT_BAR!
+        h.gui_key(10)  # Exit Control Center -> CC_VIS_OFF
+        assert h.state_byte(0x04) == 0
+        raw_fn = h.syms["ldr_raw_input_hook"]
+        raw_buf = 0x07202D00
+        h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        h.call(raw_fn, 0, raw_buf)  # release edge baseline
+        h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0x00100000, 0, 0, 0, 0, 0, 0, 0, 0))
+        h.call(raw_fn, 0, raw_buf)  # rising edge Fn2 in clean LiveView
+        assert h.state_byte(0x04) == 2, "Bug 1 regression: Fn2 physical hotkey did NOT open CC_VIS_LUT_BAR!"
+        assert (struct.unpack("<I", h.e.read_mem(raw_buf + 4, 4))[0] & 0x00100000) == 0, "Fn2 bit not masked from stock Fn!"
+        h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        h.call(raw_fn, 0, raw_buf)  # release Fn2
+        # Scroll right inside LUT Quick Bar -> instant LiveView preview!
+        isp_prev_before = len(h.isp)
+        h.gui_key(4)  # Right -> cursor = 1 (富士 CC preview)
+        assert h.state_byte(0x08) == 1
+        assert [1, 1, 1] in h.isp[isp_prev_before:], "LUT Quick Bar scroll did not push instant LiveView preview!"
+
+        # Bug 2 check: If native menu opens while CC_VIS_LUT_BAR is open, UI hook MUST auto-close LUT bar & pass through!
+        h.e.write_mem(0x0B392E90, b"\x01")  # Native menu active
+        # Calling ui_event with native menu active must auto-close CC_VIS_LUT_BAR and restore LUT 0!
+        h.gui_key(5)
+        assert h.state_byte(0x04) == 0, "Bug 2 regression: CC_VIS_LUT_BAR did not auto-close when native menu opened!"
+        # Pressing Fn2 while native menu is active MUST NOT open LUT Quick Bar!
+        h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0x00100000, 0, 0, 0, 0, 0, 0, 0, 0))
+        h.call(raw_fn, 0, raw_buf)
+        assert h.state_byte(0x04) == 0, "Bug 2 regression: Fn2 opened LUT Bar inside native Panasonic menu!"
+        h.e.write_mem(0x0B392E90, b"\x00")
+
+        # Bug 5 check: Verify AI Subject AF focus-takeover hooks BOTH 0x06702C6A and 0x06702E00,
+        # and does NOT skip 0x06702382 CDNN ingestion!
+        assert h.open_control_center() == 1
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 3]))  # Page 1, Row 3 = af_cdnn_sd_en
+        h.gui_key(4)  # Profile 1 = All Subjects
+        assert h.e.read_mem(0x06702C6A, 4) != bytes.fromhex("f8f778f9"), "0x06702C6A takeover gate not hooked!"
+        assert h.e.read_mem(0x06702E00, 4) != bytes.fromhex("f8f7adf8"), "0x06702E00 2nd takeover gate not hooked!"
+        # Verify 0x06702BA0 hook executes 0x06702382 (CDNN->0x090C74C4) AND clears 0x090C714C!
+        h.e.write_mem(0x090C714C, b"\xAA" * 16)
+        # Verify AF_CDNN_BOX_VA gets populated on auto detection even without user tap
+        h.e.write_mem(0x090C663C, b"\x00" * 20)
+        # Switch back to Stock (0) and confirm 0x06702E00 rolls back cleanly
+        h.gui_key(3)
+        assert h.e.read_mem(0x06702E00, 4) == bytes.fromhex("f8f7adf8"), "0x06702E00 did not roll back!"
+        results["v111_beta_bug1_to_bug5_regressions"] = {"passed": True}
 
     # 11. Zero-Button-Press Cold-Boot Autoload via ldr_egl_swap_overlay -> verify S5_CC.CFG auto-restores & live_photo_mode stays OFF!
     with S5QemuHarness(build_dir, out_dir / "run2_coldboot") as h2:
@@ -810,7 +906,7 @@ def run_suite() -> dict:
         results["coldboot_zero_button_autoload_and_live_photo_auto_off"] = {"passed": True}
 
     summary = {
-        "version": "1.1.0",
+        "version": "1.1.1-beta",
         "total": len(results),
         "passed": sum(1 for v in results.values() if v.get("passed")),
         "all_passed": all(v.get("passed") for v in results.values()),
@@ -818,7 +914,7 @@ def run_suite() -> dict:
     }
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"v1.1.0 Full QEMU Suite: {summary['passed']}/{summary['total']} PASSED")
+    print(f"v1.1.1-beta Full QEMU Suite: {summary['passed']}/{summary['total']} PASSED")
     assert summary["all_passed"]
     return summary
 

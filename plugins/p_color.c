@@ -24,19 +24,36 @@
 #include "../mod/mod_mem.h"
 #include "../mod/s5_shared_state.h"
 #include "../src/arri_logc3_lut.h"
+#include "../src/builtin_luts_9.h"
+#include "../src/beef9_map.h"
 
-#define MOD_ID_P_COL_PBLUT 45u
+#define MOD_ID_P_COL_PBLUT   45u
+#define MOD_ID_P_COL_LV      46u
 
 #define COL_PBLUT_VA         0x066AE770u /* stock 0xD013 -> 0xE013 */
+#define COL_LV_HLG_GATE_VA   0x066AE702u /* BL 0x066A2034 (is_hlg_style inside 0x066AE6EC) */
+#define COL_LV_APPLY_CALL_VA 0x066AE7DCu /* BL 0x066AE6BC (lv_lut_apply inside 0x066AE6EC) */
+#define COL_FN_IS_HLG        0x066A2035u /* Thumb |1 */
+#define COL_FN_LV_APPLY      0x066AE6BDu /* Thumb |1 */
+
 #define COL_STYLE_BASE_VA    0x08CC1864u /* u8: Photo Style (0=Std, 1=Vivid, ..., 0x16=V-Log) */
 #define COL_STYLE_SLOT_VA    0x08CC185Au /* u8: Custom style slot */
 #define COL_LIVE_CLOCK_VA    0x08AA047Au /* {u16 yr, u8 mon, day, hr, min, sec} */
 #define COL_SD_BEEF_BUF_VA   (S5_MOD_STATE_ADDR + 0x2200u)
 
+/* Verified DC-S5 V2.90 LiveView 9^3 AVIO hardware registers (upstream LumiMod/Luminol s5_lv_lut.h) */
+#define COL_VA_LV_SLOT_PTRS  0x08A9D47Cu /* uint32_t[8]: Slot 1..4 0xBEEF pointers */
+#define COL_VA_LV_FORCE_DIRT 0x08A9D471u /* uint8_t[2]:  LCD/HDMI force-push flags */
+#define COL_VA_LV_DISP_MODE  0x08AA0CA7u /* 2 = Playback/Auto Review, !=2 = Live View */
+#define COL_VA_LV_LCD_DIRTY  0x08AA0CB6u
+#define COL_VA_LV_HDMI_DIRTY 0x08AA0CB9u
+#define COL_VA_LV_SUPPRESS   0x08AA45B5u /* !=0 -> 0x066B40B6 skips AVIO_ViewAssistSet */
+
 /* Custom command structs exchanged with Core hook.c / control_center.c */
 #define COL_CMD_PROCESS_YUV  1u
 #define COL_CMD_REBAKE_LUT   2u
 #define COL_CMD_QUERY_STYLE  3u
+#define COL_CMD_LV_PREVIEW   4u /* Fast <0.1ms LiveView 9^3 0xBEEF preview (used by LUT Quick Bar) */
 
 typedef struct {
     uint32_t subcmd;
@@ -50,8 +67,18 @@ typedef struct {
     uint8_t  pad[2];
 } ColorProcessReq;
 
-/* 17^3 Direct-YCbCr lookup table (17*17*17 = 4913 nodes * 3 bytes = 14,739 bytes) */
+/* 17^3 Direct-YCbCr lookup table (17*17*17 = 4913 nodes * 3 bytes = 14,739 bytes)
+ * + Hardware-verified 9^3 0xBEEF LiveView ISP lookup table (1472 * 2 = 2,944 bytes, 32B aligned) */
 static uint8_t  g_lut17_ycbcr[4913u * 3u] __attribute__((aligned(32)));
+static uint16_t g_lv_beef9[S5_LV_BEEF9_WORDS] __attribute__((aligned(32)));
+static uint32_t g_lv_saved_slot1   = 0u;
+static uint32_t g_lv_apply_hits    = 0u;
+static uint8_t  g_lv_applied       = 0u;
+static uint8_t  g_lv_pending_dirty = 0u;
+static uint8_t  g_lv_pending_dis   = 0u;
+static uint8_t  g_lv_want_active   = 0u;
+static uint8_t  g_lv_pb_suppress   = 0u;
+static uint8_t  g_lv_hooks_in      = 0u;
 static uint8_t  g_lut17_valid      = 0u;
 static uint8_t  g_col_engine       = 0u;
 static uint8_t  g_col_dither       = 0u;
@@ -196,44 +223,225 @@ static void col_eval_lut9(const uint8_t *tbl, int32_t r, int32_t g, int32_t b,
     *or_ = out[0]; *og_ = out[1]; *ob_ = out[2];
 }
 
-/* Built-in slot parametric transform for LUT slots 1..15 (supports Dual-LUT chaining).
- * Slot 14 = Exact Panasonic V-Log/V-Gamut -> ARRI LogC3 (EI 800) / AWG3
- * Slot 15 = Exact Panasonic V-Log/V-Gamut -> ARRI K1S1 Rec.709 Monitoring LUT */
+/* Built-in 9x9x9 3D LUT transform for LUT slots 1..15 (supports Dual-LUT chaining):
+ * Slots 1..13 = Community-proven & film-grade 9x9x9 RGB LUTs (src/builtin_luts_9.h)
+ * Slot 14     = Exact Panasonic V-Log/V-Gamut -> ARRI LogC3 (EI 800) / AWG3
+ * Slot 15     = Exact Panasonic V-Log/V-Gamut -> ARRI K1S1 Rec.709 Monitoring LUT */
 static void col_eval_builtin_slot(uint8_t slot, int32_t r, int32_t g, int32_t b,
                                   int32_t *or_, int32_t *og_, int32_t *ob_) {
     if (slot == 0u || slot > 15u) { *or_ = r; *og_ = g; *ob_ = b; return; }
+    if (slot <= 13u) { col_eval_lut9(k_builtin_lut9[slot - 1u], r, g, b, or_, og_, ob_); return; }
     if (slot == 14u) { col_eval_lut9(k_lut9_vlog_to_arri_logc3_awg3, r, g, b, or_, og_, ob_); return; }
-    if (slot == 15u) { col_eval_lut9(k_lut9_vlog_to_arri_k1s1_709,  r, g, b, or_, og_, ob_); return; }
-    /* Map slots 1..15 onto distinct cinematic looks (Rec709, Teal/Orange, Bleach, Fuji, Kodak, etc.) */
-    static const int16_t k_rgb[15][4] = {
-        /* r_q8, g_q8, b_q8, sat_q8 */
-        { 256, 256, 256, 256 }, /* 1: Rec.709 Clean */
-        { 268, 254, 240, 266 }, /* 2: Warm Cinema */
-        { 244, 262, 272, 250 }, /* 3: Teal & Cool */
-        { 260, 256, 248, 232 }, /* 4: Kodak 2383 */
-        { 248, 264, 258, 248 }, /* 5: Classic Chrome */
-        { 270, 256, 242, 282 }, /* 6: Velvia Vivid */
-        { 256, 256, 256,   0 }, /* 7: Leica Monochrom */
-        { 252, 258, 244, 212 }, /* 8: Bleach Bypass */
-        { 264, 252, 262, 244 }, /* 9: Cyberpunk Neon */
-        { 258, 262, 242, 238 }, /* 10: Forest Matte */
-        { 272, 260, 236, 254 }, /* 11: Golden Hour */
-        { 240, 252, 276, 240 }, /* 12: Moody Night */
-        { 262, 254, 250, 224 }, /* 13: Soft Portrait */
-        { 256, 260, 252, 260 }, /* 14: Eterna Cinema */
-        { 266, 258, 246, 248 }, /* 15: Vintage Print */
-    };
-    const int16_t *p = k_rgb[slot - 1u];
-    int32_t r1 = (r * p[0]) >> 8;
-    int32_t g1 = (g * p[1]) >> 8;
-    int32_t b1 = (b * p[2]) >> 8;
-    int32_t luma = (77 * r1 + 150 * g1 + 29 * b1) >> 8;
-    r1 = luma + (((r1 - luma) * p[3]) >> 8);
-    g1 = luma + (((g1 - luma) * p[3]) >> 8);
-    b1 = luma + (((b1 - luma) * p[3]) >> 8);
-    *or_ = col_clamp(r1, 0, 255);
-    *og_ = col_clamp(g1, 0, 255);
-    *ob_ = col_clamp(b1, 0, 255);
+    col_eval_lut9(k_lut9_vlog_to_arri_k1s1_709, r, g, b, or_, og_, ob_);
+}
+
+/* ---- Hardware-Verified DC-S5 LiveView 9^3 0xBEEF State Machine (s5_lv_lut) ---- */
+typedef int  (*pcol_style_fn)(uint32_t style);
+typedef void (*pcol_lv_apply_fn)(uint32_t slot, uint32_t lcd_en, uint32_t hdmi_en);
+
+static inline int pcol_beef_valid(void) {
+    return (g_lv_beef9[0] == 0xBEEFu && g_lv_beef9[1] == 1u);
+}
+
+static inline void pcol_lv_mark_dirty_only(void) {
+    *(volatile uint8_t *)(uintptr_t)COL_VA_LV_LCD_DIRTY  = 1u;
+    *(volatile uint8_t *)(uintptr_t)COL_VA_LV_HDMI_DIRTY = 1u;
+}
+
+static inline void pcol_lv_mark_force_dirty(void) {
+    volatile uint8_t *fd = (volatile uint8_t *)(uintptr_t)COL_VA_LV_FORCE_DIRT;
+    fd[0] = 1u;
+    fd[1] = 1u;
+    pcol_lv_mark_dirty_only();
+}
+
+static inline uint32_t pcol_self_beef_addr(void) {
+    return (uint32_t)(uintptr_t)&g_lv_beef9[0];
+}
+
+static void pcol_lv_bind_slot1(void) {
+    volatile uint32_t *slots = (volatile uint32_t *)(uintptr_t)COL_VA_LV_SLOT_PTRS;
+    uint32_t self_va = pcol_self_beef_addr();
+    mod_dcache_clean_inv(self_va, S5_LV_BEEF9_WORDS * 2u);
+    if (slots[1] != self_va && slots[1] != 0u)
+        g_lv_saved_slot1 = slots[1];
+    slots[1] = self_va;
+    mod_dcache_clean_inv(COL_VA_LV_SLOT_PTRS + 4u, 4u);
+}
+
+static void pcol_lv_restore_slot1(void) {
+    volatile uint32_t *slots = (volatile uint32_t *)(uintptr_t)COL_VA_LV_SLOT_PTRS;
+    uint32_t self_va = pcol_self_beef_addr();
+    if (slots[1] == self_va && g_lv_saved_slot1 != 0u) {
+        slots[1] = g_lv_saved_slot1;
+        mod_dcache_clean_inv(COL_VA_LV_SLOT_PTRS + 4u, 4u);
+    }
+}
+
+static inline void pcol_set_shared_ready(int ready) {
+    volatile CcState *mst = (volatile CcState *)(uintptr_t)S5_MOD_STATE_ADDR;
+    if (ready) mst->lv_lut_beef_ready |= 0x01u;
+    else       mst->lv_lut_beef_ready &= (uint8_t)~0x01u;
+}
+
+/* Pack active 9^3 0xBEEF octant-mapped LiveView LUT in <0.1 ms (zero FPU, 32B cache-clean). */
+static int pcol_pack_lv_beef9(const CcState *st, uint8_t slot_in, uint8_t engine_mode) {
+    static const uint8_t k_str_q8[4] = { 255u, 192u, 128u, 64u };
+    int32_t a = (int32_t)k_str_q8[st->lut_strength_idx & 3u];
+    uint8_t dual = (engine_mode == 0u) ? st->lut_dual_slot : 0u;
+    uint8_t film = st->film_stock_idx & 7u;
+
+    if (engine_mode == 0u && slot_in == 16u) {
+        /* Copy pre-parsed SD custom 0xBEEF buffer if valid */
+        const uint16_t *sd = (const uint16_t *)(uintptr_t)COL_SD_BEEF_BUF_VA;
+        if (sd[0] != 0xBEEFu || sd[1] != 1u) {
+            g_lv_beef9[0] = 0u;
+            g_lv_beef9[1] = 0u;
+            return 0;
+        }
+        for (uint32_t i = 0u; i < S5_LV_BEEF9_WORDS; ++i)
+            g_lv_beef9[i] = sd[i];
+        mod_dcache_clean_inv(pcol_self_beef_addr(), S5_LV_BEEF9_WORDS * 2u);
+        return 1;
+    }
+
+    if (engine_mode == 2u || (engine_mode == 0u && (slot_in == 0u || slot_in > 15u))) {
+        g_lv_beef9[0] = 0u;
+        g_lv_beef9[1] = 0u;
+        return 0;
+    }
+
+    for (uint32_t i = 2u; i < S5_LV_BEEF9_WORDS; ++i)
+        g_lv_beef9[i] = 0u;
+
+    for (uint32_t bi = 0u; bi < 9u; ++bi) {
+        int32_t b0 = (int32_t)((bi * 255u + 4u) / 8u);
+        for (uint32_t gi = 0u; gi < 9u; ++gi) {
+            int32_t g0 = (int32_t)((gi * 255u + 4u) / 8u);
+            for (uint32_t ri = 0u; ri < 9u; ++ri) {
+                int32_t r0 = (int32_t)((ri * 255u + 4u) / 8u);
+                int32_t r1 = r0, g1 = g0, b1 = b0;
+                if (engine_mode == 1u) {
+                    spktr_eval_81wl_rgb(r0, g0, b0, &k_film_stocks[film], &r1, &g1, &b1);
+                } else {
+                    col_eval_builtin_slot(slot_in, r0, g0, b0, &r1, &g1, &b1);
+                    if (dual > 0u && dual <= 15u) {
+                        int32_t r2, g2, b2;
+                        col_eval_builtin_slot(dual, r1, g1, b1, &r2, &g2, &b2);
+                        r1 = r2; g1 = g2; b1 = b2;
+                    }
+                }
+                int32_t ro = col_clamp(r0 + (((r1 - r0) * a) >> 8), 0, 255);
+                int32_t go = col_clamp(g0 + (((g1 - g0) * a) >> 8), 0, 255);
+                int32_t bo = col_clamp(b0 + (((b1 - b0) * a) >> 8), 0, 255);
+                s5_beef9_put_rgb8(g_lv_beef9, ri, gi, bi, (uint32_t)ro, (uint32_t)go, (uint32_t)bo);
+            }
+        }
+    }
+    g_lv_beef9[0] = 0xBEEFu;
+    g_lv_beef9[1] = 1u;
+    mod_dcache_clean_inv(pcol_self_beef_addr(), S5_LV_BEEF9_WORDS * 2u);
+    return 1;
+}
+
+/* Synchronize AVIO LiveView 9^3 hardware LUT safely (NEVER pre-zeroes 0x08BDC310/14!). */
+static void pcol_lv_sync(int want_enable) {
+    volatile uint32_t *slots = (volatile uint32_t *)(uintptr_t)COL_VA_LV_SLOT_PTRS;
+    uint8_t disp_mode  = *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_DISP_MODE;
+    uint8_t suppressed = *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_SUPPRESS;
+
+    g_lv_want_active = (want_enable && pcol_beef_valid()) ? 1u : 0u;
+    pcol_set_shared_ready(g_lv_want_active);
+
+    if (!g_lv_want_active) {
+        int was_active = (g_lv_applied != 0u) ||
+                         (slots[1] == pcol_self_beef_addr()) ||
+                         (g_lv_pending_dis != 0u);
+        pcol_lv_restore_slot1();
+        g_lv_applied       = 0u;
+        g_lv_pending_dirty = 0u;
+        if (was_active) {
+            if (disp_mode != 2u && suppressed == 0u) {
+                g_lv_pending_dis = 0u;
+                pcol_lv_mark_force_dirty();
+                ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(0u, 0u, 0u);
+            } else {
+                g_lv_pending_dis = 1u;
+                pcol_lv_mark_dirty_only();
+            }
+        }
+        return;
+    }
+
+    g_lv_pending_dis = 0u;
+    pcol_lv_bind_slot1();
+    g_lv_applied = 1u;
+    if (disp_mode != 2u && suppressed == 0u) {
+        pcol_lv_mark_force_dirty();
+        g_lv_pending_dirty = 0u;
+        ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(1u, 1u, 1u);
+    } else {
+        g_lv_pending_dirty = 1u;
+        pcol_lv_mark_dirty_only();
+    }
+}
+
+/* Hook @ 0x066AE702 (BL 0x066A2034 is_hlg_style inside 0x066AE6EC) */
+static int pcol_on_hlg_gate(uint32_t style) {
+    if (g_lv_want_active && pcol_beef_valid())
+        return 0;
+    if (g_lv_pending_dis &&
+        *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_DISP_MODE != 2u &&
+        *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_SUPPRESS == 0u) {
+        pcol_lv_restore_slot1();
+        pcol_lv_mark_force_dirty();
+        g_lv_pending_dis = 0u;
+    }
+    return ((pcol_style_fn)(uintptr_t)COL_FN_IS_HLG)(style);
+}
+
+/* Hook @ 0x066AE7DC (BL 0x066AE6BC lv_lut_apply inside 0x066AE6EC):
+ *   - Survives ISO/WB/mode resets cleanly when LUT is ON.
+ *   - Always restores stock Slot 1 in Playback (disp_mode == 2) -> zero double-LUT!
+ *   - When LUT is OFF, passes through cleanly without ever turning AVIO 3D-LUT ON! */
+static void pcol_on_lv_apply(uint32_t slot, uint32_t lcd_en, uint32_t hdmi_en) {
+    uint8_t disp_mode = *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_DISP_MODE;
+    if (disp_mode != 2u) {
+        if (g_lv_want_active && pcol_beef_valid()) {
+            pcol_lv_bind_slot1();
+            if (*(const volatile uint8_t *)(uintptr_t)COL_VA_LV_SUPPRESS == 0u) {
+                if (g_lv_pending_dirty) {
+                    pcol_lv_mark_force_dirty();
+                    g_lv_pending_dirty = 0u;
+                }
+            } else {
+                g_lv_pending_dirty = 1u;
+            }
+            g_lv_pending_dis = 0u;
+            g_lv_applied     = 1u;
+            g_lv_apply_hits++;
+            ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(1u, 1u, 1u);
+            return;
+        }
+        pcol_lv_restore_slot1();
+        g_lv_applied = 0u;
+        if (g_lv_pending_dis && *(const volatile uint8_t *)(uintptr_t)COL_VA_LV_SUPPRESS == 0u) {
+            pcol_lv_mark_force_dirty();
+            g_lv_pending_dis = 0u;
+        }
+        ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(slot, lcd_en, hdmi_en);
+        return;
+    }
+
+    /* Playback / Auto Review: restore stock Slot 1 and suppress double-LUT when enabled */
+    if (g_lv_applied) g_lv_pending_dirty = 1u;
+    pcol_lv_restore_slot1();
+    g_lv_applied = 0u;
+    if (g_lv_pb_suppress && (lcd_en != 0u || hdmi_en != 0u)) {
+        ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(0u, 0u, 0u);
+        return;
+    }
+    ((pcol_lv_apply_fn)(uintptr_t)COL_FN_LV_APPLY)(slot, lcd_en, hdmi_en);
 }
 
 /* Bake active color pipeline (Realtime LUT + optional Dual-LUT chain OR 81-wl SpektraFilm)
@@ -431,6 +639,11 @@ static void pcol_draw_polaroid_frame(ColorProcessReq *req) {
 }
 
 static void pcol_rollback_all(const S5CoreApi *api) {
+    pcol_lv_sync(0);
+    if (g_lv_hooks_in) {
+        api->hook_rollback_module(MOD_ID_P_COL_LV);
+        g_lv_hooks_in = 0u;
+    }
     api->hook_rollback_module(MOD_ID_P_COL_PBLUT);
     g_lut17_valid = 0u;
     g_col_engine = 0u;
@@ -438,26 +651,55 @@ static void pcol_rollback_all(const S5CoreApi *api) {
 }
 
 static int pcol_apply(const S5CoreApi *api, const CcState *st) {
-    pcol_rollback_all(api);
+    api->hook_rollback_module(MOD_ID_P_COL_PBLUT);
 
     g_col_engine      = st->color_engine_mode;
     g_col_dither      = st->lut_dither_on ? 1u : 0u;
     g_col_frame_style = st->polaroid_frame;
+    g_lv_pb_suppress  = st->playback_lut_fix ? 1u : 0u;
 
-    int any_active = (st->lut_slot > 0u || st->sd_lut_active || st->playback_lut_fix ||
+    /* Resolve active LUT slot (honoring per-PhotoStyle binding when enabled) */
+    uint8_t slot = st->lut_slot;
+    if (st->lut_style_bind && st->color_engine_mode == 0u) {
+        uint8_t base_style = *(const volatile uint8_t *)(uintptr_t)COL_STYLE_BASE_VA;
+        uint8_t idx = base_style & 7u;
+        if (st->style_lut_map[idx] > 0u) slot = st->style_lut_map[idx];
+    }
+    g_col_active_slot = slot;
+
+    int want_color_lut = (st->color_engine_mode == 1u) ||
+                         (st->color_engine_mode == 0u && slot > 0u);
+    int want_lv = want_color_lut && !st->false_color_en;
+    int any_active = (want_color_lut || st->sd_lut_active || st->playback_lut_fix ||
                       st->color_engine_mode > 0u || st->lut_hotkey || st->lut_dither_on);
 
     if (st->playback_lut_fix && mod_read_u16(COL_PBLUT_VA) == 0xD013u) {
         api->hook_patch_u16(MOD_ID_P_COL_PBLUT, COL_PBLUT_VA, 0xE013u);
     }
 
-    if (st->color_engine_mode == 1u || (st->color_engine_mode == 0u && st->lut_slot > 0u)) {
-        pcol_bake_lut17(st);
+    /* Install LiveView 0x066AE6EC HLG + Apply hooks once when LUT/Color features are in use */
+    if ((want_lv || st->playback_lut_fix || g_lv_applied || g_lv_pending_dis) && !g_lv_hooks_in) {
+        api->hook_patch_bl(MOD_ID_P_COL_LV, COL_LV_HLG_GATE_VA,   (uint32_t)(uintptr_t)&pcol_on_hlg_gate);
+        api->hook_patch_bl(MOD_ID_P_COL_LV, COL_LV_APPLY_CALL_VA, (uint32_t)(uintptr_t)&pcol_on_lv_apply);
+        g_lv_hooks_in = 1u;
+    }
+
+    if (want_color_lut) {
+        int beef_ok = pcol_pack_lv_beef9(st, slot, st->color_engine_mode);
+        if (st->color_engine_mode == 1u || (st->color_engine_mode == 0u && slot <= 15u)) {
+            pcol_bake_lut17(st);
+        } else {
+            g_lut17_valid = 0u;
+        }
+        pcol_lv_sync(want_lv && beef_ok);
+    } else {
+        g_lut17_valid = 0u;
+        pcol_lv_sync(0);
     }
 
     api->report_status(S5_PID_COLOR, any_active ? S5_PSTAT_ACTIVE : S5_PSTAT_IDLE_OFF, 0u,
-                       g_col_bake_hits + g_col_frame_hits,
-                       g_col_engine, g_col_active_slot, g_col_dither);
+                       g_col_bake_hits + g_col_frame_hits + g_lv_apply_hits,
+                       g_col_engine, g_col_active_slot, g_lv_want_active);
     return 1;
 }
 
@@ -466,6 +708,7 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
     if (!api || api->abi_version != S5_MOD_ABI_VERSION) return 0;
     switch (cmd) {
         case S5_PCMD_INIT:
+            pcol_set_shared_ready(0);
             api->report_status(S5_PID_COLOR, S5_PSTAT_IDLE_OFF, 0u, 0u, 0u, 0u, 0u);
             return 1;
         case S5_PCMD_APPLY:
@@ -477,6 +720,23 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
         case S5_PCMD_CUSTOM: {
             ColorProcessReq *req = (ColorProcessReq *)arg;
             if (!req) return 0;
+            if (req->subcmd == COL_CMD_LV_PREVIEW) {
+                /* Instant <0.1ms LiveView 9^3 0xBEEF preview while scrolling LUT Quick Bar */
+                const CcState *st = (const CcState *)(uintptr_t)S5_MOD_STATE_ADDR;
+                uint8_t preview_slot = (uint8_t)(req->width & 0xFFu);
+                if (preview_slot > 0u && !st->false_color_en) {
+                    if (!g_lv_hooks_in) {
+                        api->hook_patch_bl(MOD_ID_P_COL_LV, COL_LV_HLG_GATE_VA,   (uint32_t)(uintptr_t)&pcol_on_hlg_gate);
+                        api->hook_patch_bl(MOD_ID_P_COL_LV, COL_LV_APPLY_CALL_VA, (uint32_t)(uintptr_t)&pcol_on_lv_apply);
+                        g_lv_hooks_in = 1u;
+                    }
+                    int ok = pcol_pack_lv_beef9(st, preview_slot, 0u);
+                    pcol_lv_sync(ok);
+                } else {
+                    pcol_lv_sync(0);
+                }
+                return 1;
+            }
             if (req->subcmd == COL_CMD_PROCESS_YUV) {
                 if (g_col_engine == 2u) {
                     pcol_draw_polaroid_frame(req);
@@ -486,8 +746,8 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
                     g_col_frame_hits++;
                 }
                 api->report_status(S5_PID_COLOR, S5_PSTAT_ACTIVE, 0u,
-                                   g_col_bake_hits + g_col_frame_hits,
-                                   g_col_engine, g_col_active_slot, g_col_dither);
+                                   g_col_bake_hits + g_col_frame_hits + g_lv_apply_hits,
+                                   g_col_engine, g_col_active_slot, g_lv_want_active);
                 return 1;
             }
             return 0;

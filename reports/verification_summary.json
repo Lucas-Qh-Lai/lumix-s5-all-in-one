@@ -6,43 +6,43 @@
   "artifacts": {
     "S5___V30.bin": {
       "size_bytes": 90238464,
-      "sha256": "c8f119a2433760068aafbc0fc5cf8d57128436fcb1ca83bc869019f80c99f038"
+      "sha256": "d160b760a96191cf24d3eb1230ed8f946448160c4519427568f4e70fe895cf79"
     },
     "S5_MOD.BIN": {
-      "size_bytes": 207204,
-      "sha256": "b6093601ff754f34baaf71467f4364a08980c0fe335015f2c2839366fb1b08cc"
+      "size_bytes": 209340,
+      "sha256": "e76fce19c2447f0ff06a47e34649d4cae29a4335e0e32f31997ba59ccc3d64c9"
     },
     "S5_MODS/S5_VID.S5P": {
-      "size_bytes": 13852,
-      "sha256": "e5bfc9ba8543c400057ae2e3cf9bbf913abca1259f2a643946b1ca1688b6cd98"
+      "size_bytes": 13916,
+      "sha256": "f3ca9ab508e2fd7b2be7803fe84562634ff3d98cea4b205d934b74423d049f51"
     },
     "S5_MODS/S5_AF.S5P": {
-      "size_bytes": 9920,
-      "sha256": "8eaacfa96fff7ca85628f1130dd1a4ea5d468df1940002b05057a8c2d842cbc8"
+      "size_bytes": 10012,
+      "sha256": "2b9a6efdc1cd533157c7c42a8e288d9333b4264501bd127b49ea300c0c3c32c3"
     },
     "S5_MODS/S5_PHOTO.S5P": {
       "size_bytes": 3980,
-      "sha256": "9feef12e28e748c6c111bbaeb9b381e35706ce3e93bcf41bc91c7881c23f6310"
+      "sha256": "858a455ab08b385c9a86165aac5b87af79e67a7bbcad0b6c49316698155fbd0e"
     },
     "S5_MODS/S5_COLOR.S5P": {
-      "size_bytes": 8500,
-      "sha256": "a459fbba9df35fcc46e808b96c3d1de10bca0060256ded3187e582a209fdbb52"
+      "size_bytes": 40072,
+      "sha256": "c82430c5039f783d58f32cb73fabf34f095ed75d7c6d7e7c739b83fa68db3bda"
     },
     "S5_MODS/S5_LIVE.S5P": {
       "size_bytes": 2328,
-      "sha256": "265ab80c28e4a6d44e303bbfdfdb8af9166ad89e692b7b253a01e6ad1f8e891f"
+      "sha256": "00b60cb3d7587d6d93827911c0a8f642256fe4de7ad6a918231714882336981d"
     },
     "S5_MODS/S5_FLASH.S5P": {
       "size_bytes": 4928,
-      "sha256": "04e428307f1b4cac4d5bbcfec724d144132d616c2aee2d8cedd0b735f22ad829"
+      "sha256": "e81ab630d31636e117c4d900d348e73ef880b290c3edea45cc98edfe9877a1d7"
     },
     "S5_MODS/S5_MON.S5P": {
-      "size_bytes": 3104,
-      "sha256": "f49e4ea87ee98c7a7a0d22b63d2f9d675a10b8ed2c682950c9ec5f2eba5facf9"
+      "size_bytes": 4760,
+      "sha256": "9084d89f36802b242efa4b5d777d941aae7422f49e58dddb2d35f1fafed8725f"
     },
     "S5_MODS/S5_SYS.S5P": {
       "size_bytes": 6308,
-      "sha256": "f053e3366d7f9525cb91548c1d2ca7d283c795a851208ea0f4b3d5fb2757e6bc"
+      "sha256": "be961d90743dfd25afbc245e6069849baa2465e77f586ac57646b27735ead5d8"
     }
   },
   "suites": {
@@ -61,8 +61,8 @@
     },
     "v110_full_qemu": {
       "passed": true,
-      "passed_count": 19,
-      "total": 19,
+      "passed_count": 20,
+      "total": 20,
       "hardware_tested": false
     }
   },

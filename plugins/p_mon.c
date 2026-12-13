@@ -23,6 +23,7 @@
 #include "../loader/s5_mod_abi.h"
 #include "../mod/mod_mem.h"
 #include "../mod/s5_shared_state.h"
+#include "../src/beef9_map.h"
 
 #define MOD_ID_P_MON_WFM     61u
 #define MOD_ID_P_MON_SHUTOFF 62u
@@ -376,24 +377,27 @@ static uint32_t shutoff_save_hook(uint32_t arg0) {
 #define MON_STBCNT_VA        0x062BF008u /* Lifetime flash count (read-only) */
 #define MON_DRAM_VENDOR_VA   0x062A8002u /* u16: 1=Samsung, 0xFF=Micron */
 
-static uint8_t  g_fc_beef_lut[4096] __attribute__((aligned(32)));
+static uint16_t g_fc_beef_lut[S5_LV_BEEF9_WORDS] __attribute__((aligned(32)));
 static uint32_t g_fc_saved_slot1 = 0u;
 static uint8_t  g_fc_active = 0u;
 static uint8_t  g_peak_zebra_mode = 0u;
 
-/* Build true IRE False-Color 9^3 0xBEEF hardware LUT (0..100% luma bands:
+typedef void (*mon_lv_apply_fn)(uint32_t slot, uint32_t lcd_en, uint32_t hdmi_en);
+
+/* Build true IRE False-Color 9^3 0xBEEF,1 octant-packed hardware LUT (0..100% luma bands:
  * <5% Purple, 10% Blue, 20% Teal, 42-48% Green skin/mid-gray, 52-58% Pink fair skin,
  * 80% Yellow, >=95% Red clip). Applies strictly to LiveView/LCD, NEVER affects recordings! */
 static void mon_build_false_color_beef(void) {
-    uint16_t *hdr = (uint16_t *)g_fc_beef_lut;
-    hdr[0] = 0xBEEFu;
-    hdr[1] = 9u;
-    uint8_t *p = g_fc_beef_lut + 16u;
+    for (uint32_t i = 0u; i < S5_LV_BEEF9_WORDS; ++i)
+        g_fc_beef_lut[i] = 0u;
     for (uint32_t b = 0u; b < 9u; ++b) {
+        uint32_t bv = (b * 255u + 4u) / 8u;
         for (uint32_t g = 0u; g < 9u; ++g) {
+            uint32_t gv = (g * 255u + 4u) / 8u;
             for (uint32_t r = 0u; r < 9u; ++r) {
-                uint32_t y = (77u * (r * 32u) + 150u * (g * 32u) + 29u * (b * 32u)) >> 8;
-                uint8_t rr, gg, bb;
+                uint32_t rv = (r * 255u + 4u) / 8u;
+                uint32_t y = (77u * rv + 150u * gv + 29u * bv) >> 8;
+                uint32_t rr, gg, bb;
                 if (y < 14u)       { rr = 120u; gg =  20u; bb = 180u; } /* <5% Purple crush */
                 else if (y < 36u)  { rr =  25u; gg =  80u; bb = 235u; } /* ~10% Blue shadow */
                 else if (y < 64u)  { rr =  20u; gg = 190u; bb = 210u; } /* ~20% Teal */
@@ -401,26 +405,50 @@ static void mon_build_false_color_beef(void) {
                 else if (y >= 132u && y <= 152u) { rr = 245u; gg = 135u; bb = 185u; } /* 52-58% Pink fair skin */
                 else if (y >= 200u && y < 240u)  { rr = 248u; gg = 225u; bb =  30u; } /* 80-94% Yellow near-clip */
                 else if (y >= 240u)              { rr = 245u; gg =  25u; bb =  25u; } /* >=95% Red clip */
-                else { uint8_t gr = (uint8_t)(y > 255u ? 255u : y); rr = gr; gg = gr; bb = gr; }
-                *p++ = rr; *p++ = gg; *p++ = bb;
+                else { uint32_t gr = (y > 255u) ? 255u : y; rr = gr; gg = gr; bb = gr; }
+                s5_beef9_put_rgb8(g_fc_beef_lut, r, g, b, rr, gg, bb);
             }
         }
     }
+    g_fc_beef_lut[0] = 0xBEEFu;
+    g_fc_beef_lut[1] = 1u;
     mod_dcache_clean_inv((uint32_t)(uintptr_t)g_fc_beef_lut, sizeof(g_fc_beef_lut));
 }
 
 static void mon_false_color_set(int enable) {
     volatile uint32_t *slot1 = (volatile uint32_t *)(uintptr_t)MON_LV_LUT_SLOT1_VA;
+    volatile CcState *mst = (volatile CcState *)(uintptr_t)S5_MOD_STATE_ADDR;
+    uint8_t disp_mode = *(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA;
+    uint8_t suppressed = *(const volatile uint8_t *)(uintptr_t)0x08AA45B5u;
     if (enable) {
         if (!g_fc_active) g_fc_saved_slot1 = *slot1;
         mon_build_false_color_beef();
         *slot1 = ((uint32_t)(uintptr_t)g_fc_beef_lut) | 0x80000000u;
         mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
         g_fc_active = 1u;
+        mst->lv_lut_beef_ready |= 0x02u;
+        if (disp_mode != 2u && suppressed == 0u) {
+            volatile uint8_t *fd = (volatile uint8_t *)(uintptr_t)0x08A9D471u;
+            fd[0] = 1u; fd[1] = 1u;
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB6u = 1u;
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 1u;
+            ((mon_lv_apply_fn)(uintptr_t)0x066AE6BDu)(1u, 1u, 1u);
+        }
     } else if (g_fc_active) {
-        *slot1 = g_fc_saved_slot1;
+        mst->lv_lut_beef_ready &= (uint8_t)~0x02u;
+        if (g_fc_saved_slot1 != 0u)
+            *slot1 = g_fc_saved_slot1;
         mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
         g_fc_active = 0u;
+        if (disp_mode != 2u && suppressed == 0u && !(mst->lv_lut_beef_ready & 0x01u)) {
+            volatile uint8_t *fd = (volatile uint8_t *)(uintptr_t)0x08A9D471u;
+            fd[0] = 1u; fd[1] = 1u;
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB6u = 1u;
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 1u;
+            ((mon_lv_apply_fn)(uintptr_t)0x066AE6BDu)(0u, 0u, 0u);
+        }
+    } else {
+        mst->lv_lut_beef_ready &= (uint8_t)~0x02u;
     }
 }
 

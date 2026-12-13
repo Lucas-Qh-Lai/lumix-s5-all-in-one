@@ -128,9 +128,9 @@ static void cc_get_item_help(uint8_t page, uint8_t row, CcHelpEntry *out) {
         /* 0 */ { "功能: 切换机内色彩核心引擎(实时LUT / 81波长胶片 / 拍立得相纸)",
                   "选项: [实时LUT]走槽位LUT | [物理胶片]走胶片配方 | [拍立得]加边框日期",
                   "提示: 三大引擎按需切换无需重启，实时取景与直出JPEG同步生效" },
-        /* 1 */ { "功能: 选择1-15号内置实时LUT或16号SD卡自定义.cube LUT",
-                  "选项: [关闭] | [1-13风格] | [14:ARRI LogC3] | [15:ARRI K1S1] | [16:SD卡]",
-                  "提示: 17x17x17四面体零VFP高精度插值，支持实时取景与JPEG直出烘焙" },
+        /* 1 */ { "功能: 开机即用15款社区实测/胶片/ARRI内置LUT或16号SD卡.cube LUT",
+                  "选项: [1-4富士CC/NC/Velvia/Eterna] [5-7柯达] [8-13电影/理光/徕卡/日系] [14-15 ARRI]",
+                  "提示: 实时取景9^3硬件ISP与直出JPEG 17^3同步生效，无需拷贝文件即可体验" },
         /* 2 */ { "功能: 启用SD卡 A:\\LUT\\ 目录下的自定义 .cube 3D LUT文件",
                   "选项: [关闭]用内置 | [开启]扫描并加载最多100个自定义.cube文件",
                   "提示: 支持17/33/65点标准.cube；可配合下方Fn快捷键随时弹出切换" },
@@ -152,9 +152,9 @@ static void cc_get_item_help(uint8_t page, uint8_t row, CcHelpEntry *out) {
         /* 8 */ { "功能: 防止回放已烘焙LUT的照片时屏幕再次叠加一遍LUT导致偏色",
                   "选项: [关闭]可能双重叠色 | [开启]进入回放模式自动暂时旁路取景LUT",
                   "提示: 使用实时LUT直出JPEG时强烈建议开启，回放色彩100%准确" },
-        /* 9 */ { "功能: 接管机身Fn键(LUT辅助)为LumiPrism悬浮LUT快捷切换栏",
-                  "选项: [关闭]原厂Fn功能 | [开启]按Fn一键呼出底部LUT栏拨盘/触屏秒切",
-                  "提示: 已修干净退出状态机，关闭快捷栏后不会卡死菜单或按键" },
+        /* 9 */ { "功能: 取景画面一键呼出悬浮LUT快捷栏(全照片格调生效，滚动即时预览)",
+                  "选项: [关] | [Fn2前键+选LUT(推荐)] | [Fn1删除+选LUT] | [仅原厂Fn选LUT]",
+                  "提示: 默认按镜头旁前Fn2键秒开，左右/拨盘实时预览15款内置LUT，SET确认" },
         /* 10 */{ "功能: 选择81波长物理胶片引擎(SpektraFilm)的经典胶卷配方",
                   "选项: 8款经典负片/反转片光谱模拟(Portra/Cinestill/Velvia/黑白等)",
                   "提示: 需将本页第1项[色彩引擎模式]设为[81波长胶片]后正式生效" },
@@ -316,7 +316,7 @@ static void cc_get_item_help(uint8_t page, uint8_t row, CcHelpEntry *out) {
     else if (page == 6u && row < 10u) *out = k_p6[row];
     else if (page == 7u && row < 13u) *out = k_p7[row];
     else {
-        out->line1 = "LumiPrism 光棱控制中心 v1.1.0";
+        out->line1 = "LumiPrism 光棱控制中心 v1.1.1-beta";
         out->line2 = "按上下键/后转轮选行，左右键/SET调值，前后拨盘切换大分类";
         out->line3 = "任意界面半按快门即可零延迟秒退拍摄";
     }

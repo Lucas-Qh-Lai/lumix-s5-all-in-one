@@ -41,7 +41,7 @@ S5_MOD_HDR_MAGIC = 0x444D3553  # "S5MD"
 S5_BASE_ID_MAGIC = 0x56423553  # "S5BV"
 S5_PLUGIN_HDR_MAGIC = 0x31503553  # "S5P1"
 S5_MOD_ABI_VERSION = 4
-S5_VERSION_PACKED = 0x00010100  # v1.1.0
+S5_VERSION_PACKED = 0x00010101  # v1.1.1-beta
 S5_BASE_CAPS_V110 = 0x0000000F  # FN_CLEAN_EXIT | REAR_TOUCH | RAW_CALLBACK | MULTI_PLUGIN
 
 # 8 Independent .S5P plugins linked into non-overlapping slots [0x07150000, 0x071F8000)
@@ -277,7 +277,7 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
 
     # Write 64-byte static S5BaseIdentity block @ 0x070FBFC0 (readable over USB & runtime)
     variant_id = 2 if permanent_ecdsa else 1
-    build_tag = (b"AIO-v1.1.0-PERM" if permanent_ecdsa else b"AIO-v1.1.0-SAFE").ljust(24, b"\x00")[:24]
+    build_tag = (b"AIO-v1.1.1-BETA" if permanent_ecdsa else b"AIO-v1.1.1-SAFE").ljust(24, b"\x00")[:24]
     ldr_crc = zlib.crc32(payload) & 0xFFFFFFFF
     id_body = struct.pack(
         "<8I",

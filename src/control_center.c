@@ -55,10 +55,13 @@
 #define CC_VA_SHUTTER_STATE    0x08AA819Cu /* bit8=half, bit9=full */
 #define CC_VA_OSD_STATE        0x0B392E90u /* [0..2],[0x43..0x44],u16[+4] != 0 -> native menu/Q-menu open */
 #define CC_VA_OSD_SCREEN       0x0B392E98u /* u16: 0x1001=LiveView */
+#define CC_VA_GUI_SCREEN_ID    0x08A9288Cu /* u16: Panasonic GUI screen ID (0x1001=LiveView; 0 in QEMU) */
 #define CC_VA_VA_MODE          0x08AA0CA7u /* u8: 2=Playback */
 #define CC_VA_PHOTO_STYLE      0x08CC1864u /* Photo Style */
 #define CC_VA_LUT_SLOT_PTRS    0x08A9D47Cu /* ISP 0xBEEF slot pointers */
 #define CC_VA_LUT_SEL_ID       0x08CC576Au
+#define CC_RAW_KEY_FN1_DEL     0x00000080u /* Hardware-verified B0: Rear Fn1 / Delete-Back (LiveView only) */
+#define CC_RAW_KEY_FN2         0x00100000u /* Hardware-verified B0: Front lens-side Fn2 */
 
 #ifndef CC_STATE_ADDR
 #define CC_STATE_ADDR          S5_MOD_STATE_ADDR
@@ -106,8 +109,12 @@ static int32_t       g_last_surf_w = 960;
 static int32_t       g_last_surf_h = 640;
 static int32_t       g_ui_fw = 960;
 static int32_t       g_ui_fh = 640;
-static uint8_t       g_pending_ttl_val  = 0u;
-static uint8_t       g_pending_autosave = 0u; /* Deferred safe-context auto-save (e.g. half-shutter exit) */
+static uint8_t       g_pending_ttl_val    = 0u;
+static uint8_t       g_pending_autosave   = 0u; /* Deferred safe-context auto-save (NEVER inside eglSwapBuffers!) */
+static uint8_t       g_saving_cfg         = 0u; /* Non-reentrant SD save guard */
+static uint32_t      g_prev_raw_b0        = 0u; /* Rising-edge detector for physical Fn2 / Fn1 LUT hotkey */
+static uint32_t      g_hotkey_swallow_bit = 0u; /* Mask held hotkey bit so stock Fn action doesn't collide */
+static uint32_t      g_raw_tick_div       = 0u; /* Rate-limiter for pmgr_tick_all in cc_on_raw_input */
 
 /* Color representation: both IEEE754 floats (for LiveView vgClear overlays) and crisp RGB565 */
 typedef struct {
@@ -167,10 +174,61 @@ static inline int cc_is_evf_active(void) {
 static inline int cc_is_clean_liveview(void) {
     if (*(const volatile uint8_t *)(uintptr_t)CC_VA_VA_MODE == 2u) return 0;
     if (*(const volatile uint16_t *)(uintptr_t)CC_VA_OSD_SCREEN != 0x1001u) return 0;
+    uint16_t gui_scr = *(const volatile uint16_t *)(uintptr_t)CC_VA_GUI_SCREEN_ID;
+    if (gui_scr != 0u && gui_scr != 0x1001u) return 0;
     const volatile uint8_t *osd = (const volatile uint8_t *)(uintptr_t)CC_VA_OSD_STATE;
     if (osd[0] || osd[1] || osd[2] || osd[0x43] || osd[0x44]) return 0;
     if (*(const volatile uint16_t *)(uintptr_t)(CC_VA_OSD_STATE + 4u) != 0u) return 0;
     return 1;
+}
+
+/* 15 Built-in Community & Film Style LUT Display Names (Slot 0=Off, 1..15=Built-in, 16=SD LUT) */
+static const char *const k_builtin_lut_names[17] = {
+    "关",
+    "富士 CC",
+    "富士 NC",
+    "富士 Velvia",
+    "富士 Eterna",
+    "柯达 Portra",
+    "柯达 Gold",
+    "柯达 2383",
+    "电影暖调",
+    "理光正片",
+    "徕卡单色",
+    "青橙电影",
+    "森系胶片",
+    "日系清透",
+    "ARRI LogC3",
+    "ARRI K1S1",
+    "SD卡自定义LUT",
+};
+
+typedef struct {
+    uint32_t subcmd;
+    uint8_t *y_plane;
+    uint8_t *uv_plane;
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;
+    uint8_t  is_nv12;
+    uint8_t  is_vlog;
+    uint8_t  pad[2];
+} CcColorCmdReq;
+
+/* Instant (<0.1 ms) LiveView 9^3 0xBEEF preview while scrolling the LUT Quick Bar */
+static void cc_lut_bar_preview(uint8_t slot) {
+    CcColorCmdReq req;
+    req.subcmd   = 4u; /* COL_CMD_LV_PREVIEW */
+    req.y_plane  = 0;
+    req.uv_plane = 0;
+    req.width    = slot;
+    req.height   = 0u;
+    req.stride   = 0u;
+    req.is_nv12  = 0u;
+    req.is_vlog  = 0u;
+    req.pad[0]   = 0u;
+    req.pad[1]   = 0u;
+    (void)pmgr_call_custom(S5_PID_COLOR, &req);
 }
 
 /* Compute exact native visible dimensions for LCD (960x640) vs EVF (full-bleed 1024x768) */
@@ -413,7 +471,7 @@ static void cc_disk_to_state(const CcDiskCfg *cfg, volatile CcState *st) {
     st->lut_slot           = (cfg->lut_slot <= 16u) ? cfg->lut_slot : 0u;
     st->sd_lut_active      = cfg->sd_lut_active ? 1u : 0u;
     st->lut_all_styles     = cfg->lut_all_styles ? 1u : 0u;
-    st->lut_hotkey         = cfg->lut_hotkey ? 1u : 0u;
+    st->lut_hotkey         = (cfg->lut_hotkey <= 3u) ? cfg->lut_hotkey : 1u;
     st->playback_lut_fix   = cfg->playback_lut_fix ? 1u : 0u;
     st->lut_strength_idx   = cfg->lut_strength_idx & 3u;
     st->lut_dither_on      = cfg->lut_dither_on ? 1u : 0u;
@@ -484,10 +542,14 @@ static int cc_load_cfg_from_sd(volatile CcState *st) {
 }
 
 static int cc_save_cfg_to_sd(volatile CcState *st) {
+    if (g_saving_cfg) return 0;
+    g_saving_cfg = 1u;
     CcDiskCfg cfg;
     cc_state_to_disk(st, &cfg);
-    if (pmgr_api_fs_write_file("A:\\S5_CC.CFG", (const uint8_t *)&cfg, sizeof(CcDiskCfg)) ||
-        pmgr_api_fs_write_file("B:\\S5_CC.CFG", (const uint8_t *)&cfg, sizeof(CcDiskCfg))) {
+    int ok = (pmgr_api_fs_write_file("A:\\S5_CC.CFG", (const uint8_t *)&cfg, sizeof(CcDiskCfg)) ||
+              pmgr_api_fs_write_file("B:\\S5_CC.CFG", (const uint8_t *)&cfg, sizeof(CcDiskCfg)));
+    g_saving_cfg = 0u;
+    if (ok) {
         st->dirty = 0u;
         st->cfg_save_err = 0u;
         st->save_count++;
@@ -546,6 +608,7 @@ static int cc_fn_lut_select_handler(void) {
         return 0;
     if (st->visible == CC_VIS_LUT_BAR) {
         st->visible = CC_VIS_OFF;
+        cc_lut_bar_preview(st->lut_slot);
     } else {
         st->visible = CC_VIS_LUT_BAR;
         st->lut_bar_cursor = st->lut_slot;
@@ -556,7 +619,14 @@ static int cc_fn_lut_select_handler(void) {
 
 static int cc_lv_style_gate(uint32_t style) {
     volatile CcState *st = cc_get_state();
-    if (st->lut_all_styles || st->color_engine_mode == 1u || st->false_color_en)
+    /* Bug 4 Fix (v1.1.1-beta): ONLY return 1 when an active 0xBEEF,1 hardware table
+     * is actually packed & enabled! Never return 1 merely because lut_all_styles == 1
+     * when lut_slot == 0, which previously forced Panasonic's AVIO 3D-LUT ON with stale
+     * Slot 1 data and caused spontaneous bizarre color shifts persisting until battery pull! */
+    if (st->lv_lut_beef_ready & 0x02u)
+        return 1; /* False Color active */
+    if ((st->lv_lut_beef_ready & 0x01u) &&
+        (st->lut_all_styles || st->color_engine_mode == 1u || st->lut_style_bind))
         return 1;
     typedef int (*orig_fn)(uint32_t);
     return ((orig_fn)(uintptr_t)0x066A07F5u)(style);
@@ -635,7 +705,7 @@ static void cc_adjust_item(volatile CcState *st, uint8_t page, uint8_t row, int 
             case 6u: st->lut_style_bind   ^= 1u; break;
             case 7u: st->lut_all_styles   ^= 1u; break;
             case 8u: st->playback_lut_fix ^= 1u; break;
-            case 9u: st->lut_hotkey       ^= 1u; break;
+            case 9u: st->lut_hotkey       = (uint8_t)((st->lut_hotkey + 4 + step) % 4); break;
             case 10u: st->film_stock_idx   = (uint8_t)((st->film_stock_idx + 8 + step) % 8); break;
             case 11u: st->polaroid_frame   = (uint8_t)((st->polaroid_frame + 3 + step) % 3); break;
             case 12u: st->beauty_mode      = (uint8_t)((st->beauty_mode + 4 + step) % 4); break;
@@ -799,11 +869,61 @@ static void cc_vid_fav_toggle_all(volatile CcState *st) {
 static void cc_on_raw_input(uint32_t source, const uint32_t *state) {
     (void)source;
     volatile CcState *st = cc_get_state();
-    if (state && (state[1] & 0x300u) && st->visible != CC_VIS_OFF) {
+    uint32_t b0 = state ? state[1] : 0u;
+    uint32_t rising = b0 & ~g_prev_raw_b0;
+    g_prev_raw_b0 = b0;
+
+    /* 1. Half/Full shutter press -> immediately exit Control Center / LUT Bar */
+    if ((b0 & 0x300u) && st->visible != CC_VIS_OFF) {
+        if (st->visible == CC_VIS_LUT_BAR)
+            cc_lut_bar_preview(st->lut_slot);
         if (st->dirty) g_pending_autosave = 1u;
         st->visible = CC_VIS_OFF;
     }
-    pmgr_tick_all(st);
+
+    /* 2. Direct physical LUT Quick Bar hotkey in clean LiveView (works on EVERY Photo Style!):
+     *    lut_hotkey == 1: Front lens-side Fn2 (0x00100000) + native Fn "LUT Select"
+     *    lut_hotkey == 2: Rear Fn1/Del (0x00000080, clean LiveView ONLY) + native Fn "LUT Select" */
+    uint32_t hk_bit = 0u;
+    if (st->lut_hotkey == 1u) hk_bit = CC_RAW_KEY_FN2;
+    else if (st->lut_hotkey == 2u) hk_bit = CC_RAW_KEY_FN1_DEL;
+
+    if (hk_bit != 0u) {
+        if (rising & hk_bit) {
+            if (st->visible == CC_VIS_LUT_BAR) {
+                st->visible = CC_VIS_OFF;
+                cc_lut_bar_preview(st->lut_slot);
+                g_cached_ui_valid = 0u;
+                g_hotkey_swallow_bit = hk_bit;
+            } else if (st->visible == CC_VIS_OFF && cc_is_clean_liveview()) {
+                st->visible = CC_VIS_LUT_BAR;
+                st->lut_bar_cursor = st->lut_slot;
+                g_cached_ui_valid = 0u;
+                g_hotkey_swallow_bit = hk_bit;
+            }
+        }
+        /* Keep swallowing the same physical button bit until released so stock Fn doesn't collide */
+        if (g_hotkey_swallow_bit) {
+            if (b0 & g_hotkey_swallow_bit) {
+                if (state) ((uint32_t *)state)[1] &= ~g_hotkey_swallow_bit;
+            } else {
+                g_hotkey_swallow_bit = 0u;
+            }
+        }
+    } else {
+        g_hotkey_swallow_bit = 0u;
+    }
+
+    /* 3. Flush deferred auto-save safely OUTSIDE eglSwapBuffers (GPU thread) & OUTSIDE native menus */
+    if (g_pending_autosave && st->visible == CC_VIS_OFF && !(b0 & 0x300u) && cc_is_clean_liveview()) {
+        g_pending_autosave = 0u;
+        if (st->dirty) (void)cc_save_cfg_to_sd(st);
+    }
+
+    /* 4. Bug 2 Fix: Rate-limit plugin tick & NEVER run live code-patching/ICIALLUIS while native menu is open */
+    if ((++g_raw_tick_div & 7u) == 0u && st->visible == CC_VIS_OFF && cc_is_clean_liveview()) {
+        pmgr_tick_all(st);
+    }
 }
 
 /* Native UI Event Hook @ 0x066BEEA6 (returns 1 to consume, 0 to pass through to camera) */
@@ -812,6 +932,13 @@ static int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
     volatile CcState *st = cc_get_state();
     if (st->visible == CC_VIS_OFF)
         return 0;
+    /* Safety guard (Bug 2): if LUT Quick Bar was open and camera transitioned to native menu/Playback,
+     * auto-close LUT Bar immediately and pass the event cleanly to Panasonic's native UI! */
+    if (st->visible == CC_VIS_LUT_BAR && !cc_is_clean_liveview()) {
+        st->visible = CC_VIS_OFF;
+        cc_lut_bar_preview(st->lut_slot);
+        return 0;
+    }
     if (event != 0x0F000002u)
         return 0;
 
@@ -820,6 +947,8 @@ static int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
 
     /* Half-press / full-press shutter -> auto-save dirty config & instant exit to shooting! */
     if (key == 0u || key == 1u) {
+        if (st->visible == CC_VIS_LUT_BAR)
+            cc_lut_bar_preview(st->lut_slot);
         if (st->dirty) {
             (void)cc_save_cfg_to_sd(st);
             g_pending_autosave = 0u;
@@ -883,8 +1012,10 @@ static int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
     if (st->visible == CC_VIS_LUT_BAR) {
         if (key == 3u || key == 0x5Eu || key == 0x0Eu || key == 0x10u || key == 0x1Eu || key == 0x2Cu) {
             st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 16u) % 17u);
+            cc_lut_bar_preview(st->lut_bar_cursor);
         } else if (key == 4u || key == 0x5Fu || key == 0x0Fu || key == 0x11u || key == 0x1Fu || key == 0x2Du) {
             st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 1u) % 17u);
+            cc_lut_bar_preview(st->lut_bar_cursor);
         } else if (key == 7u || key == 0x48u) {
             st->lut_slot = st->lut_bar_cursor;
             st->sd_lut_active = (st->lut_slot == 16u) ? 1u : 0u;
@@ -895,6 +1026,7 @@ static int cc_ui_event_hook(uint32_t event, uint32_t param, uint32_t extra) {
             st->visible = CC_VIS_OFF;
         } else if (key == 8u || key == 10u || key == 0x17u) {
             st->visible = CC_VIS_OFF;
+            cc_lut_bar_preview(st->lut_slot);
         }
         return 1;
     }
@@ -1089,8 +1221,15 @@ static int cc_rear_touch_hook(uint16_t *packet) {
             else if (dy >= 34) { cc_vid_fav_move(st, -1); g_touch_drag_y = ty; }
         } else if (g_touch_zone == 6u && st->visible == CC_VIS_LUT_BAR) {
             int32_t dx = tx - g_touch_drag_x;
-            if (dx >= 36) { st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 1u) % 17u); g_touch_drag_x = tx; }
-            else if (dx <= -36) { st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 16u) % 17u); g_touch_drag_x = tx; }
+            if (dx >= 36) {
+                st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 1u) % 17u);
+                cc_lut_bar_preview(st->lut_bar_cursor);
+                g_touch_drag_x = tx;
+            } else if (dx <= -36) {
+                st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 16u) % 17u);
+                cc_lut_bar_preview(st->lut_bar_cursor);
+                g_touch_drag_x = tx;
+            }
         }
         return 1;
     }
@@ -1121,11 +1260,14 @@ static int cc_rear_touch_hook(uint16_t *packet) {
                     st->visible = CC_VIS_OFF;
                 } else if (r->action == 5u) {
                     st->visible = CC_VIS_OFF;
+                    cc_lut_bar_preview(st->lut_slot);
                 } else if (r->action == 3u) {
                     st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 16u) % 17u);
+                    cc_lut_bar_preview(st->lut_bar_cursor);
                     g_touch_zone = 6u;
                 } else if (r->action == 4u) {
                     st->lut_bar_cursor = (uint8_t)((st->lut_bar_cursor + 1u) % 17u);
+                    cc_lut_bar_preview(st->lut_bar_cursor);
                     g_touch_zone = 6u;
                 } else {
                     g_touch_zone = 6u;
@@ -1655,32 +1797,33 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
         lbl = L[row];
         switch (row) {
             case 0u: val = k_coleng[st->color_engine_mode % 3u]; is_on = st->color_engine_mode > 0u || st->lut_slot > 0u; break;
-            case 1u:
-                if (st->lut_slot == 0u) { val = "关"; is_on = 0; }
-                else if (st->lut_slot == 14u) { val = "ARRI LogC3"; is_on = 1; }
-                else if (st->lut_slot == 15u) { val = "ARRI K1S1"; is_on = 1; }
-                else if (st->lut_slot == 16u) { val = "SD卡LUT"; is_on = 1; }
-                else {
-                    val_buf[0] = 'L'; val_buf[1] = 'U'; val_buf[2] = 'T'; val_buf[3] = ' ';
-                    cc_fmt_u32(val_buf + 4, st->lut_slot);
-                    *out_label = lbl; *out_is_on = 1; return;
-                }
+            case 1u: {
+                uint8_t s = (st->lut_slot <= 16u) ? st->lut_slot : 0u;
+                val = k_builtin_lut_names[s];
+                is_on = (s > 0u);
                 break;
+            }
             case 2u: val = k_off_on[st->sd_lut_active]; is_on = st->sd_lut_active; break;
             case 3u: val = k_str[st->lut_strength_idx & 3u]; is_on = 1; break;
             case 4u: val = k_off_on[st->lut_dither_on]; is_on = st->lut_dither_on; break;
             case 5u:
-                if (st->lut_dual_slot == 0u) { val = "关"; is_on = 0; }
+                if (st->lut_dual_slot == 0u || st->lut_dual_slot > 15u) { val = "关"; is_on = 0; }
                 else {
-                    val_buf[0] = '+'; val_buf[1] = 'L'; val_buf[2] = 'U'; val_buf[3] = 'T';
-                    cc_fmt_u32(val_buf + 4, st->lut_dual_slot);
-                    *out_label = lbl; *out_is_on = 1; return;
+                    val = k_builtin_lut_names[st->lut_dual_slot];
+                    is_on = 1;
                 }
                 break;
             case 6u: val = k_off_on[st->lut_style_bind]; is_on = st->lut_style_bind; break;
             case 7u: val = k_off_on[st->lut_all_styles]; is_on = st->lut_all_styles; break;
             case 8u: val = k_off_on[st->playback_lut_fix]; is_on = st->playback_lut_fix; break;
-            case 9u: val = k_off_on[st->lut_hotkey]; is_on = st->lut_hotkey; break;
+            case 9u: {
+                static const char *const k_luthk[4] = {
+                    "关", "Fn2前键+选LUT", "Fn1删除+选LUT", "仅原厂Fn选LUT"
+                };
+                val = k_luthk[st->lut_hotkey & 3u];
+                is_on = (st->lut_hotkey > 0u);
+                break;
+            }
             case 10u: val = k_films[st->film_stock_idx & 7u]; is_on = (st->color_engine_mode == 1u); break;
             case 11u: val = k_frame[st->polaroid_frame % 3u]; is_on = (st->color_engine_mode == 2u); break;
             case 12u: val = k_beauty[st->beauty_mode % 4u]; is_on = st->beauty_mode > 0u; break;
@@ -2162,7 +2305,7 @@ static void cc_render_menu(volatile CcState *st, int32_t sw, int32_t sh) {
     cc_rect(sh, 0, 0, fw, 56, COL_SIDEBAR);
     cc_rect(sh, 0, 54, fw, 2, accent);
     cc_draw_lumiprism_badge(sh, 14, 12, accent);
-    cc_draw_text(sh, 56, 16, "LumiPrism 光棱 v1.1.0", accent);
+    cc_draw_text(sh, 56, 16, "LumiPrism 光棱 v1.1.1-beta", accent);
 
     /* Screen indicator badge (LCD vs EVF) */
     cc_draw_text(sh, fw - 280, 16, cc_is_evf_active() ? "EVF" : "LCD", COL_TEXT);
@@ -2398,17 +2541,9 @@ static void cc_render_lut_bar(volatile CcState *st, int32_t sw, int32_t sh) {
     cc_hud_badge(sh, bx + 18, by + 56, 56, 32, COL_PILL_BG, COL_PILL_BG, " <", COL_TEXT);
     cc_add_touch(bx + 18, by + 52, 56, 44, 3u, 0u);
 
-    char cur_s[32];
-    const char *cname = cur_s;
-    CcRgba ccol = COL_GREEN;
-    if (st->lut_bar_cursor == 0u)       { cname = "关闭LUT (原厂色彩)"; ccol = COL_TEXT; }
-    else if (st->lut_bar_cursor == 14u) { cname = "ARRI LogC3 / AWG3"; }
-    else if (st->lut_bar_cursor == 15u) { cname = "ARRI K1S1 Rec.709"; }
-    else if (st->lut_bar_cursor == 16u) { cname = "SD卡自定义LUT"; }
-    else {
-        cur_s[0] = 'L'; cur_s[1] = 'U'; cur_s[2] = 'T'; cur_s[3] = ' ';
-        cc_fmt_u32(cur_s + 4, st->lut_bar_cursor);
-    }
+    uint8_t cur_slot = (st->lut_bar_cursor <= 16u) ? st->lut_bar_cursor : 0u;
+    const char *cname = (cur_slot == 0u) ? "关闭LUT (原厂色彩)" : k_builtin_lut_names[cur_slot];
+    CcRgba ccol = (cur_slot == 0u) ? COL_TEXT : COL_GREEN;
     cc_hud_badge(sh, bx + 84, by + 56, 360, 32, COL_BG, COL_BG, cname, ccol);
 
     cc_hud_badge(sh, bx + bw - 256, by + 56, 56, 32, COL_PILL_BG, COL_PILL_BG, " >", COL_TEXT);
@@ -2426,10 +2561,22 @@ static void cc_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
     volatile CcState *st = cc_get_state();
     st->frame_ticks++;
 
-    /* Flush any deferred auto-save (e.g. triggered via raw half-shutter exit) in safe UI thread */
-    if (g_pending_autosave) {
-        g_pending_autosave = 0u;
-        if (st->dirty) (void)cc_save_cfg_to_sd(st);
+    /* Bug 2 Fix (v1.1.1-beta):
+     *  1. Auto-close LUT Quick Bar if camera entered native menu or Playback.
+     *  2. Immediately free the 1.5 MiB OpenVG VGImage (`g_menu_img`) whenever LumiPrism menu
+     *     is closed so Panasonic's native menu NEVER runs out of GPU surface handles/VRAM!
+     *  3. NEVER run blocking SD filesystem writes inside eglSwapBuffers (moved to safe UI path). */
+    if (st->visible == CC_VIS_LUT_BAR && !cc_is_clean_liveview()) {
+        st->visible = CC_VIS_OFF;
+        cc_lut_bar_preview(st->lut_slot);
+    }
+    if ((st->visible == CC_VIS_OFF || st->visible == CC_VIS_LUT_BAR) && g_menu_img != 0u) {
+        cc_vg_destroy_img_fn p_destroy = (cc_vg_destroy_img_fn)(uintptr_t)CC_FN_VG_DESTROY_IMG;
+        p_destroy(g_menu_img);
+        g_menu_img = 0u;
+        g_menu_img_w = 0;
+        g_menu_img_h = 0;
+        g_cached_ui_valid = 0u;
     }
 
     int32_t sw = 960, sh = 640;

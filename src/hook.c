@@ -229,7 +229,12 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
         }
     }
 
-    /* Priority 2: SD-card custom LUT (1..100) pre-packed in 0xBEEF buffer or native slot LUT */
+    /* Priority 2: SD-card custom LUT (1..100) pre-packed in 0xBEEF buffer.
+     * SAFETY (v1.1.1-beta Bug 4 fix): NEVER fall through into Priority 2 when LUT is OFF
+     * (lut_slot == 0 && !sd_lut_active && !lut_style_bind), otherwise lut_all_styles == 1
+     * would bake stale native V-Log Slot 1 LUTs onto normal Standard/Natural JPEGs! */
+    if (!st->sd_lut_active && st->lut_slot == 0u && !st->lut_style_bind)
+        return status;
     int is_rtl_style = st->lut_all_styles || is_vlog_hlg || st->lut_style_bind;
     if (!is_rtl_style)
         return status;

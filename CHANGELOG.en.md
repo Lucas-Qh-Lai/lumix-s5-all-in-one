@@ -6,6 +6,32 @@ All notable changes to **LUMIX S5 All-in-One** (for Panasonic Lumix DC-S5 & DC-S
 
 ---
 
+## [1.1.1-beta] — 2026-12-13 (Experimental Pre-Release)
+
+> ⚠️ **Experimental Beta Disclaimer**: This is an experimental pre-release targeting real-camera feedback from `v1.1.0` and has **NOT yet been fully regression-tested on physical hardware**. Some fixes may not resolve the issue or could introduce regressions/instability in other features. Do NOT use for critical/commercial shoots. You can roll back to stable `v1.1.0` at any time by replacing `S5_MOD.BIN` and `S5_MODS/*.S5P` on your SD card.
+
+### Experimental Fixes & Additions
+- **15 Out-of-the-Box Built-in Community & Film Style LUTs (Zero SD `.cube` Setup Needed)**:
+  - Bundles real open-source community `.cube` looks (Fuji CC, Fuji NC, CineWarm, Leica Mono, Teal & Orange) plus calibrated film & ARRI LUTs (Fuji Velvia, Fuji Eterna, Kodak Portra 400, Kodak Gold 200, Kodak 2383, Ricoh Positive, Forest Matte, Airy Japanese, ARRI LogC3, ARRI K1S1);
+  - Implements both hardware 9×9×9 `0xBEEF, 1` octant-packed LiveView ISP sync and 17×17×17 Direct-YCbCr JPEG baking in `S5_COLOR.S5P`.
+- **Fixed LUT Hotkey Not Triggering (Works Across All Photo Styles + Live Scroll Preview)**:
+  - Adds direct physical button triggers in clean LiveView (default `Front Fn2 + Native LUT Select`, optional `Rear Fn1/Del + Native LUT Select`, or `Native Fn Only`) alongside `0x0686A074`, removing Panasonic's stock V-Log-only restriction;
+  - Scrolling the LUT Quick Bar previews each LUT live on LCD/EVF (<0.1 ms 9³ ISP push); `SET` confirms & saves, `BACK` restores original color.
+- **Fixed Spontaneous Bizarre Color Shifts Persisting Across Soft Reboots**:
+  - Fixed `cc_lv_style_gate` returning `1` whenever `lut_all_styles == 1` even when `lut_slot == 0` (LUT OFF), which turned Panasonic's AVIO 3D-LUT ON with stale Slot 1 data; also blocked `hook.c` fallback baking when LUT is OFF;
+  - Adopted the 3-hook `s5_lv_lut` hardware state machine (`0x066AE702` / `0x066AE7C4` / `0x066AE7DC`) with suppression deferral, Playback Slot 1 restoration, and clean disable (`force_dirty + lv_lut_apply(0,0,0)`);
+  - Fixed `S5_MON.S5P` False Color buffer packing (`{0xBEEF, 9}` → valid octant-packed `{0xBEEF, 1}`).
+- **Attempted Fix for Intermittent Native Panasonic Menu Freeze (AF/Shutter Still Working)**:
+  - Frees the 1.5 MiB OpenVG `VGImage` (`vgDestroyImage`) immediately on Control Center close to avoid GPU surface exhaustion in native menus;
+  - Moved SD auto-save completely out of `eglSwapBuffers` (GPU render thread) into a non-reentrant safe UI path;
+  - Rate-limited plugin ticks and blocked live 3K OG self-heal (`ICIALLUIS`) while native menus or Playback are active;
+  - Auto-closes the floating LUT Quick Bar whenever native menus/Playback open, and moved `pvid_menu_copy_hook`'s 184 B `tmp[92]` off the UI stack.
+- **Fixed Custom AI Subject Detections Not Driving Real In-Camera Autofocus**:
+  - Disassembly confirmed `0x06702382` is the sole CEVA-XM4 CDNN → AF tracker (`0x090C74C4`) ingestion function; previously skipping it discarded all custom AI boxes before AF ever saw them. Now `0x06702382` always runs first, followed by clearing ONLY the separate stock hardware face buffer (`0x090C714C` via `0x06703234`);
+  - Hooked BOTH callsites of `0x066FAF5E` (`0x06702C6A` and `0x06702E00`) and enabled 4-group CDNN ingestion (`0x06703208`) for all 10 custom AI profiles (including Eye-Only).
+
+---
+
 ## [1.1.0] — 2026-12-13
 
 ### Architecture & Installation

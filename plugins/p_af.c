@@ -1237,7 +1237,16 @@ static void af_dsp_out_filter_hook(AfDspOutHdr *hdr) {
             }
         }
 
-        /* 4C. Publish ALL live AI boxes (active + secondary candidates!) to S5AfLiveBus for Photo+Video OSD */
+        /* 4C. Mirror top active AI subject box into AF_CDNN_BOX_VA (0x090C663C) for DFD/AF engine
+         *     & publish ALL live AI boxes (active + secondary candidates!) to S5AfLiveBus for OSD */
+        if (active_snap >= 0 && !g_sel_active) {
+            volatile uint32_t *cbox = (volatile uint32_t *)(uintptr_t)AF_CDNN_BOX_VA;
+            cbox[0] = g_ai_snap[active_snap].x1;
+            cbox[1] = g_ai_snap[active_snap].y1;
+            cbox[2] = g_ai_snap[active_snap].x2;
+            cbox[3] = g_ai_snap[active_snap].y2;
+            *(volatile uint8_t *)(uintptr_t)(AF_CDNN_BOX_VA + 0x10u) = 1u;
+        }
         bus->magic      = S5_AF_LIVE_MAGIC;
         bus->img_w      = iw;
         bus->img_h      = ih;
@@ -1256,24 +1265,30 @@ static void af_dsp_out_filter_hook(AfDspOutHdr *hdr) {
     ((void (*)(AfDspOutHdr *))(uintptr_t)(AF_DSP_OUT_TGT | 1u))(hdr);
 }
 
-/* Hook 6c (0x06702BA0 -> 0x06702382): COMPLETELY disable stock hardware Face/Eye ISP detector (0x090C714C)
- * whenever ANY custom trained AI model is selected (g_af_cdnn_prof > 0) so ONLY our trained CEVA-XM4
- * CDNN model drives subject detection & AF — zero stock-model interference! */
+/* Hook 6c (0x06702BA0 -> 0x06702382):
+ * CRITICAL FIX (v1.1.1-beta Bug 5):
+ * Disassembly of 0x06702382 proves it IS the CEVA-XM4 CDNN -> AF tracker ingestion function
+ * (calls 0x0676905A to read 0x08D0E488 and populates 0x090C74C4 [4 groups x 10 boxes])!
+ * Previously returning early without calling 0x06702382 discarded ALL our trained AI model's
+ * detections before Panasonic's AF tracker & 0x066F9BE0 focus-window builder ever saw them!
+ * Now we ALWAYS invoke 0x06702382 so our CEVA-XM4 AI boxes enter 0x090C74C4 and drive real AF,
+ * and THEN clear ONLY the separate stock hardware ISP face buffer (0x090C714C via 0x06703234)! */
 static void af_hw_face_guard_hook(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
+    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(AF_HW_FACE_TGT | 1u))(r0, r1, r2, r3);
     if (g_af_cdnn_prof > 0u) {
         ((void (*)(void))(uintptr_t)(AF_HW_FACE_CLR_FN | 1u))();
         g_af_hits++;
-        return;
     }
-    ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(AF_HW_FACE_TGT | 1u))(r0, r1, r2, r3);
 }
 
-/* Hook 6f (0x06702C6A -> 0x066FAF5E): AF Focus-Area Takeover Gate!
- * Disassembly-verified: 0x066FAF5E decides whether CDNN detections take over the hardware AF focus area.
+/* Hook 6f (0x06702C6A & 0x06702E00 -> 0x066FAF5E): AF Focus-Area Takeover Gate!
+ * Disassembly-verified: BOTH 0x06702C6A (drives 0x066F9BE0 focus-window builder) AND
+ * 0x06702E00 (publishes AF controller subject-takeover status byte [r4+5]) call 0x066FAF5E.
  * Stock firmware returns 0 outside Face/Eye Detect (mode 8) or Tracking (mode 25).
  * When our custom AI model (or Tap-to-Track) has an active subject and camera is in AF (not MF),
  * allow our AI subject box to genuinely take over the AF focus area! */
-#define AF_SUBJ_TAKEOVER_BL   0x06702C6Au /* bl 0x066FAF5E */
+#define AF_SUBJ_TAKEOVER_BL   0x06702C6Au /* bl 0x066FAF5E (focus-window builder gate) */
+#define AF_SUBJ_TAKEOVER2_BL  0x06702E00u /* bl 0x066FAF5E (AF controller status flag) */
 #define AF_SUBJ_TAKEOVER_TGT  0x066FAF5Eu
 #define AF_SNG_MODEL_EN_VA    0x08AA7B70u /* u8: stock 2-class single-human flash model submit flag */
 #define AF_AF_MODE_VA         0x08CC1818u /* 0=AFS, 1=AFC, 2=MF */
@@ -1296,14 +1311,11 @@ static uint32_t af_subj_takeover_hook(const uint8_t *af_cfg, const uint8_t *af_s
     return 0u;
 }
 
-/* Hook 6d (7 call sites of 0x06703208): Auto-enable Groups 2..3 consumption whenever a custom
- * non-human / multi-subject category OR arbitrary Tap-to-Track is active (works across ALL AF modes
- * where CEVA-XM4 runs, not restricted only to Face/Eye Detect mode!). */
+/* Hook 6d (7 call sites of 0x06703208): Auto-enable full 4-group CDNN consumption inside 0x06702382
+ * & 0x066F9BE0 whenever ANY custom AI profile OR arbitrary Tap-to-Track is active!
+ * (Returning 0 causes 0x06702478 -> 0x06702574 to zero out ALL 4 groups in 0x090C74C4!) */
 static uint32_t af_animal_en_hook(const void *cfg) {
-    if (g_trk_active) {
-        return 1u;
-    }
-    if (g_af_cdnn_prof > 0u && (g_af_slot_mask & 0x3Cu) != 0u) {
+    if (g_trk_active || g_af_cdnn_prof > 0u) {
         return 1u;
     }
     return ((uint32_t (*)(const void *))(uintptr_t)(AF_ANM_EN_TGT | 1u))(cfg);
@@ -1408,8 +1420,9 @@ static int paf_apply(const S5CoreApi *api, const CcState *st) {
             }
             *(volatile uint8_t *)(uintptr_t)AF_SNG_MODEL_EN_VA = 0u;
         }
-        /* Allow custom AI / Tap-to-Track detections to genuinely take over the AF focus area */
-        paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_SUBJ_TAKEOVER_BL, AF_SUBJ_TAKEOVER_TGT, (uint32_t)(uintptr_t)&af_subj_takeover_hook);
+        /* Allow custom AI / Tap-to-Track detections to genuinely take over the AF focus area (BOTH callsites!) */
+        paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_SUBJ_TAKEOVER_BL,  AF_SUBJ_TAKEOVER_TGT, (uint32_t)(uintptr_t)&af_subj_takeover_hook);
+        paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, AF_SUBJ_TAKEOVER2_BL, AF_SUBJ_TAKEOVER_TGT, (uint32_t)(uintptr_t)&af_subj_takeover_hook);
         for (uint32_t i = 0u; i < 7u; ++i) {
             paf_try_hook_bl(api, MOD_ID_P_AF_SUBJ, k_anm_en_sites[i], AF_ANM_EN_TGT, (uint32_t)(uintptr_t)&af_animal_en_hook);
         }
