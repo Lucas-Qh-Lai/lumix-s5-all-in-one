@@ -2,7 +2,7 @@
 
 # LUMIX S5 Install & Upgrade Guide
 
-For the original Panasonic **Lumix DC-S5** (`MC801`, stock FW `V2.90`) only. Not compatible with S5II / S5IIX / S1 / S1H / S9.
+Supports **Panasonic Lumix DC-S5 & DC-S5D** (stock FW `V2.90`). Not compatible with S5II / S5IIX / S1 / S1H / S9.
 
 ---
 
@@ -17,37 +17,39 @@ For the original Panasonic **Lumix DC-S5** (`MC801`, stock FW `V2.90`) only. Not
 
 ## Scenario 1: First-Time Install (Stock V2.90 Camera)
 
-First-time installation requires a one-time USB-C unlock from your computer before flashing the unified base `S5___V30.bin`. Once installed, all future plugin and base updates happen directly via SD card without needing a computer USB connection again.
+First-time installation writes the SD card first, enters **USB Service Mode** for a one-time unlock, and then flashes directly from the camera's **Version Disp.** menu while staying powered on. Once flashed, all future updates run directly in-camera without Service Mode or a PC.
 
-### Step 1: One-Time USB-C Unlock
+### Step 1: Write Base & Plugins to SD Card and Insert into Slot 1
 
 1. Open **LumiPrism** on macOS or Windows and select **Install & Upgrade Wizard → First-Time Install**.
-2. Set the camera mode dial to `P / A / S / M`, power on, and connect via USB-C (on Windows, bind the WinUSB driver via Zadig if prompted).
-3. Click **1. Detect & Connect Camera** → **2. Run First-Time Unlock**. Once confirmed, disconnect the USB cable.
+2. Insert the SD card into your computer, click **Select SD Card**, and choose the root directory (not `DCIM`).
+3. Optionally customize toggles in **Camera Control Center Sync** first.
+4. Click **Write Install SD Card** to copy `S5___V30.bin`, `S5_MOD.BIN`, `S5_MODS/*.S5P`, and `S5_CC.CFG`, safely eject, and insert the SD card into **Slot 1**.
 
-### Step 2: Write Base & Plugins to SD Card
+### Step 2: Enter USB Service Mode & Run One-Time Unlock
 
-1. Insert the SD card into your computer, click **Select SD Card**, and choose the root directory (not `DCIM`).
-2. Optionally customize toggles in **Camera Control Center Sync** first.
-3. Click **Write Install SD Card** to copy `S5___V30.bin`, `S5_MOD.BIN`, `S5_MODS/*.S5P`, and `S5_CC.CFG` and safely eject the card.
+1. Turn off **Wi-Fi and Bluetooth** in the camera menu, then power OFF.
+2. Set the left Drive dial to **Single (S)** and the right Mode dial to **P**.
+3. Hold rear **`PLAY (▶)` + `AF-ON`** together, switch Power **ON** into Service Mode, release both buttons, and connect a data-capable USB-C cable (LumiPrism includes an animated rear-button photo guide; on Windows, bind WinUSB via Zadig if prompted).
+4. Click **1. Detect & Connect Camera** → **2. Run First-Time Unlock**. Once confirmed, unplug the USB cable.
 
-### Step 3: Flash Base In-Camera
+### Step 3: Keep Powered ON & Update via Camera Menu
 
-1. Insert the SD card into **Slot 1** and power on.
-2. Press the **Playback (▶)** button and select **Yes** when prompted to update firmware.
+1. **Do NOT power off or remove the battery!** Keep the camera ON after unplugging USB (rebooting clears the RAM unlock).
+2. Press `MENU` → **Setup (Wrench) → Version Disp. → Version Up** and choose **Yes**.
 3. Wait ~**3 minutes** (black screen or flashing is normal — do NOT power off or eject the card) until the camera reboots automatically.
-4. Open **Setup (Wrench) → Online Manual** to enter the LumiPrism Control Center. You may delete `S5___V30.bin` from the SD card after flashing.
+4. Open **Setup (Wrench) → Online Manual (Control Center)** to launch LumiPrism. You may delete `S5___V30.bin` from the SD card after reboot.
 
 ---
 
-## Scenario 2: Routine Upgrade (Base Already Installed — No USB Needed)
+## Scenario 2: Routine Upgrade (Base Already Installed — No Service Mode or USB Needed)
 
 1. Insert the SD card into your computer and open **LumiPrism → Upgrade from Previous Version**.
 2. Select the SD card root; keep **Preserve existing `S5_CC.CFG` and `LUT/`** checked.
    - To also update the firmware base, check **Also update `S5___V30.bin`**.
 3. Click **Upgrade SD Card**, eject safely, and insert into **Slot 1**.
    - Core/plugin update only: loads automatically ~1 second after power-on.
-   - With base update: press **Playback (▶)** on power-on to flash directly in-camera (no PC required).
+   - With base update: power on normally and open **Setup (Wrench) → Version Disp. → Version Up** to flash directly in-camera (no PC required).
 
 ---
 
@@ -81,4 +83,4 @@ If the desktop app cannot access your SD card, drag and drop files directly into
 
 ## Disclaimer
 
-This is an independent open-source community project unaffiliated with Panasonic. Ensure battery ≥ 50% before flashing and never power off or remove the SD card during an update. Provided "as is" without warranty of any kind; by using this software you accept all responsibility and risk.
+This is an independent open-source community project unaffiliated with Panasonic. Real-camera installation and boot testing have verified that following these steps properly will not brick your camera (ensure battery ≥ 50% and never power off or remove the SD card during flashing). However, we do not guarantee every feature works in all setups—please test thoroughly before important shoots. You use this software at your own risk.

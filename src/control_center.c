@@ -253,7 +253,7 @@ static CcRgba cc_accent_color(uint8_t theme) {
 #define CC_PAGE_COUNT 8u
 static const char *const k_page_tabs[CC_PAGE_COUNT] = {
     "视频音频",
-    "对焦AI",
+    "对焦提升",
     "摄影连拍",
     "色彩胶片",
     "实况工坊",
@@ -1759,7 +1759,7 @@ static void cc_get_item_text(const volatile CcState *st, uint8_t page, uint8_t r
         }
     } else {
         static const char *const P[13] = {
-            "插件: S5_VID.S5P 视频", "插件: S5_AF.S5P 对焦AI",
+            "插件: S5_VID.S5P 视频", "插件: S5_AF.S5P 对焦提升",
             "插件: S5_PHOTO.S5P 连拍", "插件: S5_COLOR.S5P 色彩",
             "插件: S5_LIVE.S5P 实况", "插件: S5_FLASH.S5P 闪光",
             "插件: S5_MON.S5P 监看", "插件: S5_SYS.S5P 系统",

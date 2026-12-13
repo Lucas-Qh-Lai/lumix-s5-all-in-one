@@ -24,6 +24,7 @@ import {
   Usb,
 } from "lucide-react";
 import { LumiPrismLogo } from "./components/LumiDeckLogo";
+import { LumixButtonGuide } from "./components/CameraDiagrams";
 import {
   APP_AUTHOR,
   APP_CN_NAME,
@@ -318,7 +319,7 @@ export const App: React.FC = () => {
         <div className="topbar-title">
           <LumiPrismLogo size={18} />
           <span>
-            {APP_NAME} {APP_CN_NAME} v{APP_VERSION} · 松下初代 Lumix DC-S5 (V2.90)
+            {APP_NAME} {APP_CN_NAME} v{APP_VERSION} · 松下 Lumix DC-S5 / S5D (V2.90)
           </span>
         </div>
         <div className="topbar-actions">
@@ -418,7 +419,7 @@ export const App: React.FC = () => {
                     <span className="badge badge-warn">共 4 步 · 需 USB-C</span>
                   </div>
                   <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                    相机目前是原厂 V2.90 固件：先连电脑解锁一次，再写入底座与插件到 SD 卡，最后在相机内按播放键刷入。
+                    原厂 V2.90 机身：先写好 SD 卡插回卡槽 1 → 相机进服务模式连 USB-C 解锁一次 → 保持开机在机内「版本显示」点击更新。
                   </span>
                 </button>
 
@@ -437,49 +438,9 @@ export const App: React.FC = () => {
               </div>
 
               <div className="step-list">
-                {wizardFlow === "first_install" && (
-                  <div className="step-card">
-                    <div className="step-num">1</div>
-                    <div className="step-body">
-                      <strong>用 USB-C 数据线连接相机，执行首次安装解锁</strong>
-                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3, lineHeight: 1.65 }}>
-                        将相机切至 <strong>P / A / S / M</strong> 档并开机，USB 模式设为「电脑 (PC 联机)」或直接进入服务模式连接电脑，依次点击下方两个按钮。此步骤仅首次安装需要，刷入 <code>S5___V30.bin</code> 后以后更新不再需要连电脑。
-                        {winDriver?.status === "needs_zadig" && (
-                          <span style={{ color: "var(--accent)", marginLeft: 6 }}>
-                            Windows 提示：{winDriver.detailZh}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                        <button className="btn" disabled={usbBusy} onClick={handleUsbConnect}>
-                          <Usb size={14} /> 1. 检测并连接相机
-                        </button>
-                        <button className="btn btn-primary" disabled={usbBusy} onClick={handleUsbBypass}>
-                          2. 执行首次安装解锁
-                        </button>
-                        {platform === "win32" && (
-                          <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
-                            <ExternalLink size={14} /> 下载 Zadig 驱动
-                          </button>
-                        )}
-                        {usbState && (
-                          <span className={`badge ${usbState.connected ? "badge-ok" : "badge-warn"}`}>
-                            {usbState.connected ? "已连接 DC-S5" : "未检测到相机"}
-                          </span>
-                        )}
-                      </div>
-                      {usbLog.length > 0 && (
-                        <div className="log-box" style={{ marginTop: 10 }}>
-                          {usbLog.join("\n")}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Select SD card */}
+                {/* Step 1: Select SD card */}
                 <div className="step-card">
-                  <div className="step-num">{wizardFlow === "first_install" ? 2 : 1}</div>
+                  <div className="step-num">1</div>
                   <div className="step-body">
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                       <div>
@@ -529,9 +490,9 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Write SD */}
+                {/* Step 2: Write SD */}
                 <div className="step-card">
-                  <div className="step-num">{wizardFlow === "first_install" ? 3 : 2}</div>
+                  <div className="step-num">2</div>
                   <div className="step-body">
                     <strong>
                       {wizardFlow === "first_install"
@@ -541,7 +502,7 @@ export const App: React.FC = () => {
 
                     {wizardFlow === "first_install" ? (
                       <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.65 }}>
-                        内置底座 <code>S5___V30.bin</code>：{bundledBases.some((b) => b.available) ? "已就绪" : "未找到"} · 本次将自动写入底座 <code>S5___V30.bin</code> + 核心 <code>S5_MOD.BIN</code> + 8 个 <code>S5_MODS/*.S5P</code> 插件 + 当前配置的 <code>S5_CC.CFG</code>（{totalActiveFeatures} 项已开启）。
+                        内置底座 <code>S5___V30.bin</code>：{bundledBases.some((b) => b.available) ? "已就绪" : "未找到"} · 本次将自动写入底座 <code>S5___V30.bin</code> + 核心 <code>S5_MOD.BIN</code> + 8 个 <code>S5_MODS/*.S5P</code> 插件 + 当前配置的 <code>S5_CC.CFG</code>（{totalActiveFeatures} 项已开启）。写完后请先将 SD 卡插回相机 <strong>卡槽 1</strong>。
                       </div>
                     ) : (
                       <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -562,7 +523,7 @@ export const App: React.FC = () => {
                             onChange={(e) => setUpgradeAlsoBase(e.target.checked)}
                           />
                           <span>
-                            同时更新底座文件 <code>S5___V30.bin</code>（可在机内直接按播放键升级，无需连电脑）
+                            同时更新底座文件 <code>S5___V30.bin</code>（可在机内「设置 → 版本显示 → 版本更新」直接升级，无需连电脑）
                           </span>
                         </label>
                       </div>
@@ -599,25 +560,78 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* On-camera actions */}
+                {/* Step 3 (first_install only): Enter Service Mode with animated camera photo + USB Unlock */}
+                {wizardFlow === "first_install" && (
+                  <div className="step-card">
+                    <div className="step-num">3</div>
+                    <div className="step-body">
+                      <strong>按图示进入「USB 服务模式」并执行首次安装解锁</strong>
+                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 3 }}>
+                        先把刚写好的 SD 卡插回相机 <strong>卡槽 1</strong>，按下方实拍动画进入服务模式并连接 USB-C。此步骤仅首次安装需要，刷入底座后以后升级不再需要连电脑。
+                        {winDriver?.status === "needs_zadig" && (
+                          <span style={{ color: "var(--accent)", marginLeft: 6 }}>
+                            Windows 提示：{winDriver.detailZh}
+                          </span>
+                        )}
+                      </div>
+
+                      <LumixButtonGuide lang="zh" active={tab === "wizard" && wizardFlow === "first_install"}>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                          <button className="btn" disabled={usbBusy} onClick={handleUsbConnect}>
+                            <Usb size={14} /> 1. 检测并连接相机
+                          </button>
+                          <button className="btn btn-primary" disabled={usbBusy} onClick={handleUsbBypass}>
+                            2. 执行首次安装解锁
+                          </button>
+                          {platform === "win32" && (
+                            <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
+                              <ExternalLink size={14} /> 下载 Zadig 驱动
+                            </button>
+                          )}
+                          {usbState && (
+                            <span className={`badge ${usbState.connected ? "badge-ok" : "badge-warn"}`}>
+                              {usbState.connected ? "已连接服务模式" : "未检测到相机"}
+                            </span>
+                          )}
+                        </div>
+                      </LumixButtonGuide>
+
+                      {usbLog.length > 0 && (
+                        <div className="log-box" style={{ marginTop: 10 }}>
+                          {usbLog.join("\n")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 4 (or 3 for upgrade): On-camera Version Update via Menu */}
                 <div className="step-card">
                   <div className="step-num">{wizardFlow === "first_install" ? 4 : 3}</div>
                   <div className="step-body">
                     <strong>
-                      {wizardFlow === "first_install" || upgradeAlsoBase
-                        ? "把 SD 卡插回相机「卡槽 1」，按播放键完成底座刷入"
+                      {wizardFlow === "first_install"
+                        ? "保持开机拔掉 USB 线，在相机菜单「版本显示」中完成更新"
+                        : upgradeAlsoBase
+                        ? "插回「卡槽 1」，在相机菜单「版本显示」中更新底座"
                         : "把 SD 卡插回相机「卡槽 1」，开机即可直接使用新版"}
                     </strong>
-                    {wizardFlow === "first_install" || upgradeAlsoBase ? (
+                    {wizardFlow === "first_install" ? (
                       <ol style={{ marginTop: 6, paddingLeft: 18, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
-                        <li>确认电池电量 <strong>≥ 50%</strong>，拔掉 USB 线，将 SD 卡插入 <strong>卡槽 1</strong> 并开机。</li>
-                        <li>按下相机背面 <strong>播放键 (▶)</strong>，屏幕提示「更新版本」，选择 <strong>「是」</strong>。</li>
-                        <li>等待约 <strong>3 分钟</strong>，期间黑屏闪烁属正常，<strong>切勿断电或拔卡</strong>，直到相机自动重启。</li>
-                        <li>重启后在 <strong>「设置（扳手图标）→ 在线手册」</strong> 即可打开 LumiPrism 控制中心，之后可删掉卡上的 <code>S5___V30.bin</code>。</li>
+                        <li>解锁成功后直接拔掉 USB-C 线，<strong>切勿关机或拔电池</strong>（否则内存解锁会失效）。</li>
+                        <li>确认电量 <strong>≥ 50%</strong> 且 SD 卡已在 <strong>卡槽 1</strong>，按 MENU 进 <strong>「设置（扳手图标）→ 版本显示 → 版本更新」</strong>，选 <strong>「是」</strong>。</li>
+                        <li>等待约 <strong>3 分钟</strong>（黑屏闪烁属正常，<strong>切勿断电或拔卡</strong>），直至相机自动重启。</li>
+                        <li>重启后进 <strong>「设置 → 在线手册（控制中心）」</strong> 即可打开 LumiPrism，之后可删掉卡上的 <code>S5___V30.bin</code>。</li>
+                      </ol>
+                    ) : upgradeAlsoBase ? (
+                      <ol style={{ marginTop: 6, paddingLeft: 18, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
+                        <li>确认电池电量 <strong>≥ 50%</strong>，将 SD 卡插入 <strong>卡槽 1</strong> 并正常开机（无需连电脑）。</li>
+                        <li>按 MENU 进入 <strong>「设置（扳手图标）→ 版本显示 → 版本更新」</strong>，选择 <strong>「是」</strong>。</li>
+                        <li>等待约 <strong>3 分钟</strong>自动重启即可生效，之后可删掉卡上的 <code>S5___V30.bin</code>。</li>
                       </ol>
                     ) : (
                       <div style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
-                        将 SD 卡插回卡槽 1 开机约 1 秒自动生效；在 <strong>「设置 → 在线手册」</strong> 打开控制中心，退出时自动保存配置。
+                        将 SD 卡插回卡槽 1 开机约 1 秒自动生效；在 <strong>「设置 → 在线手册（控制中心）」</strong> 打开控制中心，退出时自动保存配置。
                       </div>
                     )}
                   </div>
@@ -696,7 +710,7 @@ export const App: React.FC = () => {
               {/* Concise Disclaimer */}
               <div className="disclaimer-box">
                 <strong>免责声明：</strong>
-                本项目为社区开源固件增强工具，与松下（Panasonic）官方无任何关联。尽管已针对引导与固件区域设置多重完整性校验，刷写固件仍存在极低概率风险：请务必使用电量 ≥ 50% 的原厂电池并在刷入过程中保持供电不断开；随时可通过松下官方 V2.90 固件无损还原。使用本软件即表示您理解并自愿承担相应操作风险。
+                本项目适用于松下 Lumix DC-S5 / DC-S5D (V2.90)，与松下官方无任何关联。已通过实机安装与启动测试：按正确步骤操作不会导致相机变砖（刷入前请确保电池电量 ≥ 50% 且全程不断电不拔卡），但不保证所有功能在所有环境下均正常可用；随时可刷回官方 V2.90 固件还原。使用本软件即表示您理解并自愿承担相应风险。
               </div>
             </div>
           )}
@@ -1031,7 +1045,7 @@ export const App: React.FC = () => {
                   <ShieldCheck size={17} color="var(--green)" /> 一键无损回退松下官方 V2.90 固件
                 </div>
                 <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
-                  任何时候想彻底恢复出厂原厂状态，只需下载松下官方初代 S5 V2.90 固件（<code>S5___V29.bin</code>），用下方工具制作官方还原卡，插入相机按播放键刷回即可。
+                  任何时候想彻底恢复出厂原厂状态，只需下载松下官方 V2.90 固件（<code>S5___V29.bin</code>），用下方工具制作官方还原卡，插回卡槽 1 在机内「设置 → 版本显示 → 版本更新」刷回即可。
                 </p>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                   <button className="btn" onClick={() => window.s5Desktop?.openExternal(PANASONIC_V29_URL)}>
@@ -1141,10 +1155,10 @@ export const App: React.FC = () => {
                   <ShieldAlert size={17} color="var(--accent)" /> 免责声明
                 </div>
                 <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.75 }}>
-                  1. 本项目（lumix-s5-all-in-one 与 LumiPrism 光棱）为社区开源项目，完全免费，与松下（Panasonic）官方无任何隶属或合作关系。<br />
-                  2. 固件底座刷写前请确保相机电池电量 ≥ 50%，更新期间严禁断电、关机或拔出 SD 卡。<br />
-                  3. 所有功能开关均可在机内「插件底座 → 一键恢复原厂」瞬间关闭；如需彻底还原出厂系统，可在「素材与官方还原工具」页刷回松下官方 V2.90 固件。<br />
-                  4. 本软件按「现状」提供，不作任何明示或暗示的担保；请用户充分理解操作步骤并自行承担使用风险。
+                  1. 本项目（lumix-s5-all-in-one 与 LumiPrism 光棱）适用于松下 Lumix DC-S5 / DC-S5D (V2.90)，完全免费开源，与松下官方无任何关联。<br />
+                  2. 已通过实机安装与启动测试：按正确步骤操作不会导致相机变砖；刷写底座前请确保电池电量 ≥ 50%，更新期间严禁断电、关机或拔出 SD 卡。<br />
+                  3. 因模块众多且受镜头、卡速与拍摄场景影响，不保证所有功能均正常可用，请在重要拍摄前先实测确认。<br />
+                  4. 所有功能均可在机内「插件底座 → 一键恢复原厂」瞬间关闭；如需彻底还原，可在「素材与官方还原工具」页刷回官方 V2.90 固件。使用本软件即表示您理解并自行承担相应风险。
                 </p>
               </div>
 

@@ -71,6 +71,15 @@ def capture_in_qemu() -> None:
     captured: dict[str, object] = {"views": []}
 
     with S5QemuHarness(build_dir, out_dir) as h:
+        # Load the recommended default S5_CC.CFG onto simulated SD card before cold boot
+        cfg_candidates = [
+            REPO_ROOT / "work" / "sd_card_ready_test_pack" / "1_复制到SD卡根目录_SD_ROOT" / "S5_CC.CFG",
+            REPO_ROOT / "tools" / "default_S5_CC.CFG",
+        ]
+        cfg_bytes = next((p.read_bytes() for p in cfg_candidates if p.exists() and p.stat().st_size == 128), None)
+        if cfg_bytes is None:
+            raise FileNotFoundError("Missing 128-byte recommended default S5_CC.CFG")
+        h.files["A:\\S5_CC.CFG"] = cfg_bytes
         h.files["A:\\LUT\\LIST.TXT"] = (
             b"Kodak_2383_Print.cube\n"
             b"Phantom_Neutral.cube\n"
@@ -82,74 +91,11 @@ def capture_in_qemu() -> None:
         h.files["A:\\LUT\\Fuji_Eterna_250D.cube"] = build_dummy_cube("Fuji Eterna", (0.96, 1.0, 1.02))
         h.files["A:\\LUT\\Amber_Cine_VLog.cube"] = build_dummy_cube("Amber Cine", (1.05, 0.95, 0.90))
 
+        # Keep Still dial = 0, boot with real recommended default S5_CC.CFG loaded automatically
+        h.e.write_mem(0x0B397588, struct.pack("<I", 0))
         h.ready_drive(0, True)
         h.physical_key(mask=8)
         assert h.open_control_center() == 1
-
-        # Enable representative showcase toggles through real UI keys
-        # Page 0: Video Unlock, True 24p, ALL-I, Cinema
-        for r in (0, 2, 4, 10):
-            h.e.write_mem(STATE_ADDR + 0x05, bytes([0, r]))
-            h.gui_key(7)
-        # Page 1: AF Video Anti-Pulse + AF-S Fast+Precision + AI All Subjects
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
-        h.gui_key(7)
-        h.gui_key(7)
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
-        h.gui_key(7)
-        # Page 2: HHRS (0), Dial-II H+ (2), 12-bit E-Shut (3->2), AF-C Speedup (4->2), E-Shut Sound (6), Live ND4 (8->2), HZOOM (11)
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
-        h.gui_key(7)
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([4]))
-        h.gui_key(7)
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([6]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([8]))
-        h.gui_key(7)
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([11]))
-        h.gui_key(7)
-        # Page 3: LUT VLog->709 + Dither + Playback guard + LUT Hotkey
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
-        h.gui_key(7)
-        for r in (4, 8, 9):
-            h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
-            h.gui_key(7)
-        # Page 4: Live Photo ON (Still dial = 0) + HLG->HEIC
-        h.e.write_mem(0x0B397588, struct.pack("<I", 0))
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([4, 0]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
-        h.gui_key(7)
-        # Page 5: WFM + Cinema HUD (Full) + 2.39:1 guide + HW Monitor + Persistent Shutoff
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 4]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([7]))
-        h.gui_key(7)
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([8]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([14]))
-        h.gui_key(7)
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([15]))
-        h.gui_key(7)
-        h.gui_key(7)
-        # Page 6: SD 600mA + PR #103 Playback + Safe Format + 27-Language
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([6, 0]))
-        h.gui_key(7)
-        h.gui_key(7)
-        for r in (1, 3, 4):
-            h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
-            h.gui_key(7)
 
         vg_geti, vg_seti, vg_setfv, vg_clear, egl_query = (
             0x065D9450, 0x065D93D6, 0x065D93F2, 0x065D9B0C, 0x064C2180
@@ -315,16 +261,14 @@ def capture_in_qemu() -> None:
             })
             print(f"Captured {tag} ({crop_w}x{crop_h} from {surf_w}x{surf_h} disp={disp_mode}): {stats}")
 
-        sel_rows = [0, 0, 2, 0, 0, 4, 1, 0]
+        sel_rows = [0, 0, 0, 0, 0, 0, 0, 0]
         for p in range(8):
-            h.e.write_mem(STATE_ADDR + 0x53, bytes([90 if p == 4 else 0]))
+            h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
             render_one(f"cc_page{p + 1}", 1, p, sel_rows[p], 1024, 768, 960, 640, disp_mode=1)
-        h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
-        h.e.write_mem(STATE_ADDR + 0x94, bytes([0x3F, 0x10, 0x45, 0x48, 0x00, 0x00]))
-        h.e.write_mem(STATE_ADDR + 0x9A, bytes([2, 0]))
-        render_one("cc_disp_help", 5, 2, 2, 1024, 768, 960, 640, disp_mode=1)
+        h.e.write_mem(STATE_ADDR + 0x9A, bytes([0, 0]))
+        render_one("cc_disp_help", 5, 0, 0, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_vid_favorites", 6, 0, 14, 1024, 768, 960, 640, disp_mode=1)
-        render_one("cc_evf_1024x768", 1, 2, 2, 1024, 768, 1024, 768, disp_mode=2)
+        render_one("cc_evf_1024x768", 1, 0, 0, 1024, 768, 1024, 768, disp_mode=2)
         render_one("cc_lut_bar", 2, 3, 0, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_hud_overlay", 0, 0, 0, 1024, 768, 960, 640, disp_mode=1)
 

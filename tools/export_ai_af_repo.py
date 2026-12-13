@@ -499,7 +499,7 @@ def main() -> None:
     readme_zh = f"""<h1 align="center">LUMIX S5 AI Subject-Recognition AF Models (CEVA-XM4 CDNN v3)</h1>
 
 <p align="center">
-  <b>完全开源的松下初代 Lumix DC-S5 机内 DSP 多主体 AI 对焦识别模型、CEVA-XM4 底层逆向规范与训练量化工具链</b>
+  <b>完全开源的松下 Lumix DC-S5 / DC-S5D 机内 DSP 多主体 AI 对焦识别模型、CEVA-XM4 底层逆向规范与训练量化工具链</b>
 </p>
 
 <p align="center">
@@ -574,7 +574,7 @@ python3 -m venv .venv
     readme_en = f"""<h1 align="center">LUMIX S5 AI Subject-Recognition AF Models (CEVA-XM4 CDNN v3)</h1>
 
 <p align="center">
-  <b>Open-Source On-Device CEVA-XM4 DSP Multi-Subject AF Models, Reverse-Engineering Spec &amp; QAT Training Toolchain for Original Panasonic Lumix DC-S5</b>
+  <b>Open-Source On-Device CEVA-XM4 DSP Multi-Subject AF Models, Reverse-Engineering Spec &amp; QAT Training Toolchain for Panasonic Lumix DC-S5 &amp; DC-S5D</b>
 </p>
 
 <p align="center">

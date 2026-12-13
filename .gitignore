@@ -19,6 +19,7 @@ __pycache__/
 *.tmp
 .DS_Store
 
-# Workspace source prompts
+# Workspace source prompts & local reference PDFs
 lumix-s5-all-in-one-firmware-dev-prompt.md
 lumix-s5-all-in-one-v2-upgrade-prompt.md
+开源相机对焦主体识别模型与数据集调研.pdf

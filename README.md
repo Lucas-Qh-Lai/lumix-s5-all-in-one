@@ -2,7 +2,7 @@
 
 # LUMIX S5 All-in-One (`v1.1.0`)
 
-**面向松下初代 Lumix DC-S5（`MC801` · 原厂固件 `V2.90`）的开源模块化增强固件。**
+**面向松下 Lumix DC-S5 / DC-S5D（原厂固件 `V2.90`）的开源模块化增强固件。**
 
 采用「**统一底座 `S5___V30.bin` + 核心 `S5_MOD.BIN` + 8 个独立 `.S5P` 插件**」架构：所有增强功能均以纯内存热插拔方式运行，支持随时一键恢复原厂，拔卡即回纯净官方状态。
 
@@ -39,8 +39,8 @@
 
 | 场景 | 操作方式 |
 |---|---|
-| **首次安装**（原厂 V2.90 机身） | 1. USB-C 连接电脑，使用配套桌面端 **LumiPrism** 完成一次首次解锁<br>2. 将统一底座 `S5___V30.bin` + 核心 `S5_MOD.BIN` + `S5_MODS/` + `S5_AF/` 写入 SD 卡根目录<br>3. SD 卡插回**卡槽 1**，开机按**播放键**确认更新，约 3 分钟重启生效 |
-| **日常更新**（已装过底座） | **无需连电脑**！直接用 LumiPrism 或手动覆盖 SD 卡上的 `S5_MOD.BIN`、`S5_MODS/` 与 `S5_AF/` 即可（默认保留 `S5_CC.CFG` 与 `LUT/`）；如需升级新版底座，拷贝 `S5___V30.bin` 后在机内直接按播放键升级 |
+| **首次安装**（原厂 V2.90 机身） | 1. 将统一底座 `S5___V30.bin` + 核心 `S5_MOD.BIN` + `S5_MODS/` + `S5_AF/` 写入 SD 卡并插回**卡槽 1**<br>2. 关闭相机 Wi-Fi/蓝牙 → 关机切 **单拍 `S` + `P` 档** → 按住 **`回放 ▶ + AF-ON`** 开机进**服务模式**，用 **LumiPrism** 完成一次 USB-C 解锁<br>3. **保持开机勿关机**，拔掉 USB 线，进相机菜单 **「设置 → 版本显示 → 版本更新」** 确认刷入（约 3 分钟重启生效） |
+| **日常更新**（已装过底座） | **无需连电脑、无需进服务模式**！直接覆盖 SD 卡上的 `S5_MOD.BIN`、`S5_MODS/` 与 `S5_AF/` 即可（默认保留 `S5_CC.CFG` 与 `LUT/`）；如需升级新版底座，拷贝 `S5___V30.bin` 后开机进 **「设置 → 版本显示 → 版本更新」** 直接升级 |
 
 详细图文与手动拷贝步骤请见 **[安装与升级指南](docs/INSTALL_GUIDE.md)**。
 
@@ -50,8 +50,8 @@
 
 | 项目 | 说明 |
 |---|---|
-| **LumiPrism（「光棱」）桌面端** | macOS (Apple Silicon) / Windows 图形化工具：首次安装引导、一键写卡升级、与机内 1:1 同步配置编辑、素材同步与官方固件无损还原 |
-| **Lumix S5 Open AI AF Models** | 专为 CEVA-XM4 DSP 训练的开源 v4 36 层主体识别模型（`ALL_SUBJECTS.BIN` / `VEHICLE.BIN` / `WILDLIFE.BIN` / `SMALL_EYE.BIN`）与完整训练/逆向代码 |
+| **LumiPrism（「光棱」）桌面端** | [`Lucas-Qh-Lai/lumiprism`](https://github.com/Lucas-Qh-Lai/lumiprism) — macOS (Apple Silicon) / Windows 图形化工具：首次安装引导、一键写卡升级、与机内 1:1 同步配置编辑、素材同步与官方固件无损还原 |
+| **Lumix S5 Open AI AF Models** | [`Lucas-Qh-Lai/lumix-s5-ai-af-models`](https://github.com/Lucas-Qh-Lai/lumix-s5-ai-af-models) — 专为 CEVA-XM4 DSP 训练的开源 v4 36 层主体识别模型（`ALL_SUBJECTS.BIN` / `VEHICLE.BIN` / `WILDLIFE.BIN` / `SMALL_EYE.BIN`）与完整训练/逆向代码 |
 
 ---
 
@@ -59,6 +59,7 @@
 
 | 文档（简体中文） | English | 内容 |
 |---|---|---|
+| [更新日志](CHANGELOG.md) | [Changelog](CHANGELOG.en.md) | `v1.1.0` 完整变更记录与社区致谢 |
 | [安装与升级指南](docs/INSTALL_GUIDE.md) | [Install & Upgrade Guide](docs/INSTALL_GUIDE.en.md) | 首次 USB-C 解锁安装、日常升级、手动拷贝兜底、按键速查与免责声明 |
 | [功能互斥与兼容说明](docs/CONFLICT_MATRIX.md) | [Conflict & Compatibility Matrix](docs/CONFLICT_MATRIX.en.md) | 各功能组合的互斥关系与自动安全保护机制 |
 | [真机验收与测试清单](docs/REAL_CAMERA_TEST_GUIDE.md) | [Real-Camera Test Guide](docs/REAL_CAMERA_TEST_GUIDE.en.md) | 逐项实机功能测试与回退验收流程 |
@@ -69,6 +70,6 @@
 
 ## 免责声明与开源致谢
 
-本项目为社区开源研究项目，与松下（Panasonic）官方无任何关联。所有修改均避开相机核心引导与硬件校准分区，并经静态字节守卫（156/156）、Boot 完整性门禁（7/7）及 ARMv7-A QEMU 全插件仿真（20/20）校验，但固件刷写仍存在极低概率风险；刷机前请确保电池电量 ≥ 50% 且全程不断电不拔卡。使用本项目即代表你理解并自行承担相应风险。
+本项目为社区开源项目，与松下（Panasonic）官方无任何关联，适用于 **Lumix DC-S5 与 DC-S5D（V2.90）**。本项目已通过实机安装与启动测试：按正确步骤操作不会导致相机变砖（刷机前请确保电池电量 ≥ 50% 且全程不断电不拔卡），但不保证所有功能在所有镜头、存储卡及拍摄环境下均正常可用，请在充分测试后再用于重要拍摄。使用本项目即代表你理解并自行承担相应风险。
 
 感谢开源社区先驱与参考项目：`LumiMod/Luminol`、`rileydeacon/s5-unlocker`、`mide233/lumix_s5_research` 与 `GialliDev`。采用 **MIT License** 开源。

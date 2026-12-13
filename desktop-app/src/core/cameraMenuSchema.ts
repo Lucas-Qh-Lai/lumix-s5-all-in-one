@@ -211,7 +211,7 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
   {
     index: 1,
     id: "af",
-    title: "对焦 AI",
+    title: "对焦提升",
     subtitle: "AF-C 视频抗抽搐、AF-S 提速精准、11 档自定义 AI 主体识别与触控模式",
     pluginFile: "S5_AF.S5P",
     items: [
