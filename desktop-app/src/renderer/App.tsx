@@ -237,16 +237,29 @@ export const App: React.FC = () => {
 
   const handleUsbConnect = async () => {
     setUsbBusy(true);
-    setUsbLog(["正在尝试直连相机 USB 服务模式..."]);
+    setUsbLog(["正在直连相机 USB 服务模式 (04DA:2370)..."]);
     try {
       const res = await webUsbInspect();
-      if (res.connected) {
-        setUsbState(res);
-        setUsbLog(res.log);
-      } else {
+      setUsbState(res);
+      setUsbLog(res.log);
+    } catch (webErr) {
+      const webMsg = webErr instanceof Error ? webErr.message : String(webErr);
+      try {
         const fb = await window.s5Desktop?.usbInspectFallback();
-        setUsbState(fb?.ok ? fb : res);
-        setUsbLog([...res.log, "--- 本地 USB 备用通道 ---", ...(fb?.log || [])]);
+        if (fb?.connected) {
+          setUsbState(fb);
+          setUsbLog([`[WebUSB] ${webMsg}`, "--- 已自动切换本地 USB 备用通道 ---", ...(fb.log || [])]);
+        } else {
+          setUsbState(null);
+          setUsbLog([
+            `[WebUSB ERROR] ${webMsg}`,
+            ...(fb?.log || []),
+            ...(fb?.error ? [`[FALLBACK] ${fb.error}`] : []),
+          ]);
+        }
+      } catch (fbErr) {
+        setUsbState(null);
+        setUsbLog([`[WebUSB ERROR] ${webMsg}`, `[FALLBACK ERROR] ${String(fbErr)}`]);
       }
     } finally {
       setUsbBusy(false);
@@ -255,13 +268,25 @@ export const App: React.FC = () => {
 
   const handleUsbBypass = async () => {
     setUsbBusy(true);
+    setUsbLog(["正在向服务模式相机写入临时解锁标志..."]);
     try {
       const res = await webUsbApplyBypass(0x0200);
-      if (res.ok) {
-        setUsbLog(res.log);
-      } else {
+      setUsbLog(res.log);
+    } catch (webErr) {
+      const webMsg = webErr instanceof Error ? webErr.message : String(webErr);
+      try {
         const fb = await window.s5Desktop?.usbBypassFallback(0x0200);
-        setUsbLog([...res.log, ...(fb?.log || [])]);
+        if (fb?.ok) {
+          setUsbLog([`[WebUSB] ${webMsg}`, "--- 已自动切换本地 USB 备用通道 ---", ...(fb.log || [])]);
+        } else {
+          setUsbLog([
+            `[WebUSB ERROR] ${webMsg}`,
+            ...(fb?.log || []),
+            ...(fb?.error ? [`[FALLBACK] ${fb.error}`] : []),
+          ]);
+        }
+      } catch (fbErr) {
+        setUsbLog([`[WebUSB ERROR] ${webMsg}`, `[FALLBACK ERROR] ${String(fbErr)}`]);
       }
     } finally {
       setUsbBusy(false);
@@ -270,13 +295,17 @@ export const App: React.FC = () => {
 
   const handleUsbRestore = async () => {
     setUsbBusy(true);
+    setUsbLog(["正在撤销临时解锁标志..."]);
     try {
       const res = await webUsbRestoreBypass();
-      if (res.ok) {
-        setUsbLog(res.log);
-      } else {
+      setUsbLog(res.log);
+    } catch (webErr) {
+      const webMsg = webErr instanceof Error ? webErr.message : String(webErr);
+      try {
         const fb = await window.s5Desktop?.usbRestoreFallback();
-        setUsbLog([...res.log, ...(fb?.log || [])]);
+        setUsbLog([`[WebUSB] ${webMsg}`, ...(fb?.log || []), ...(fb?.error ? [`[FALLBACK] ${fb.error}`] : [])]);
+      } catch (fbErr) {
+        setUsbLog([`[WebUSB ERROR] ${webMsg}`, `[FALLBACK ERROR] ${String(fbErr)}`]);
       }
     } finally {
       setUsbBusy(false);

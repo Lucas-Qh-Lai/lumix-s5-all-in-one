@@ -37,6 +37,16 @@ import {
   readConfigFromSd,
 } from "../src/core/sdDeployer.js";
 import { compareSemver, pickPlatformAsset } from "../src/core/releaseChecker.js";
+import {
+  build0x38,
+  build0x9b,
+  build0x9c,
+  EP_IN,
+  EP_OUT,
+  SAFETY_WIRELESS_GATES,
+  USB_LOCK_GATES,
+  VER_FIELDS,
+} from "../src/core/webUsbS5.js";
 
 test("1. CcDiskCfg v6 default-all-off policy & 128B roundtrip + JSON export/import", () => {
   const def = createDefaultCcConfigV6();
@@ -270,4 +280,34 @@ test("4. Upstream credits completeness & platform release asset matching", () =>
   assert.equal(pickPlatformAsset(assets, "darwin", "x64")?.name, "LumiPrism-1.1.0-mac-x64.dmg");
   assert.equal(pickPlatformAsset(assets, "darwin", "arm64")?.name, "LumiPrism-1.1.0-mac-arm64.dmg");
   assert.equal(pickPlatformAsset(assets, "win32", "x64")?.name, "LumiPrism-1.1.0-win-x64-Setup.exe");
+});
+
+test("5. WebUSB Service Mode protocol matches s5svc.py byte-for-byte", () => {
+  assert.equal(EP_OUT, 1);
+  assert.equal(EP_IN, 2);
+  // Exact match to `s5svc.py selftest`: 0800ff38803f20000000000000001600
+  assert.equal(Buffer.from(build0x38(0x3f80, 0x20)).toString("hex"), "0800ff38803f20000000000000001600");
+  const f9b = build0x9b(0x868c704a);
+  assert.equal(f9b[0], 0x08);
+  assert.equal(f9b[2], 0xff);
+  assert.equal(f9b[3], 0x9b);
+  assert.equal(f9b[14], (0x00 + 0xff + 0x9b + 0x4a + 0x70 + 0x8c + 0x86) & 0xff);
+  const f9c = build0x9c(0x8631801a, 1);
+  assert.equal(f9c[0], 0x08);
+  assert.equal(f9c[3], 0x9c);
+  assert.deepEqual([...VER_FIELDS], [0x863b0000, 0x863b0002, 0x863181e2, 0x863181e4]);
+  assert.deepEqual(
+    USB_LOCK_GATES.map((g) => [g[1], g[2]]),
+    [
+      [0x88aa0de4, 0x00ff],
+      [0x88cc0dcc, 0x00ff],
+      [0x88cc0dca, 0xff00],
+      [0x88ca96ac, 0x0300],
+      [0x88cc1da0, 0x00ff],
+    ]
+  );
+  assert.deepEqual(
+    SAFETY_WIRELESS_GATES.map((g) => g[0]),
+    [0x88cc1c80, 0x88cc1c82, 0x88cc1c7c, 0x88cc1c7e]
+  );
 });

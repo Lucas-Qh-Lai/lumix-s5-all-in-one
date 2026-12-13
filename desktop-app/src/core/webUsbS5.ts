@@ -1,44 +1,46 @@
 /**
- * Self-contained WebUSB Service Mode client for Panasonic Lumix DC-S5 (MC801 V2.90).
+ * Self-contained WebUSB Service Mode client for Panasonic Lumix DC-S5 / DC-S5D (MC801 V2.90).
  * Works natively in Electron on BOTH macOS and Windows (WinUSB) with ZERO Python dependency!
  *
- * v1.1.0 Windows Hardening:
- *  - Every USB transfer is wrapped with a 5000ms timeout guard (prevents permanent UI freeze).
- *  - Bulk IN reads 64 bytes (aligned to wMaxPacketSize) to eliminate Windows WinUSB babble errors.
- *  - Dynamically locates the vendor interface instead of hardcoding interface 0.
- *  - Full reply checksum + status === "ok" verification.
- *  - Tolerant regional USB_LOCK_GATES clearing (never aborts on non-fatal regional read-only bits).
- *  - Adds probeBaseFirmware() to detect stock V2.90 vs legacy v1.0.x vs v1.1.0 base + variant!
+ * Byte-exact protocol verified on real DC-S5 hardware (matching tools/s5svc.py):
+ *  - VID=0x04DA, PID=0x2370, EP_OUT=1, EP_IN=2
+ *  - 16-byte frame: [0x08, 0x00, 0xFF, opcode, ...payload..., checksum=sum(f[1..13])&0xFF, 0x00]
+ *  - Exchange: ctrl(0) -> bulkOut(EP1, 16B) -> sleep(5ms) -> ctrl(1) -> bulkIn(EP2, type byte 0x08)
+ *              -> ctrl(1) -> bulkIn(EP2, 16B reply; opcode=0x36, u16le @ offset 4)
+ *  - Every USB transfer wrapped with a 5000ms timeout guard + 64B WinUSB-aligned bulkIn reads.
  */
 
-const VID = 0x04da;
-const PID = 0x2370;
-const EP_OUT = 2;
-const EP_IN = 1;
+export const LUMIX_VID = 0x04da;
+export const LUMIX_SVC_PID = 0x2370;
+export const REQ_KIND = 0x08;
+export const EP_OUT = 1;
+export const EP_IN = 2;
 const USB_TIMEOUT_MS = 5000;
 
-const ADDR_SIG_BYPASS = 0x8631801a;
-const ADDR_VER_SKIP = 0x8631801c;
-const ADDR_MENU_STATE = 0x88a749be;
-const ADDR_MENU_INSN = 0x866924f4;
-const VER_FIELDS = [0x88b3714a, 0x88b37158, 0x88cc46b4, 0x88cc58a6];
+export const ADDR_SIG_BYPASS = 0x8631801a;
+export const ADDR_VER_SKIP = 0x8631801c;
+export const ADDR_MENU_STATE = 0x88a749be;
+export const ADDR_MENU_INSN = 0x866924f4;
+export const VER_FIELDS = [0x863b0000, 0x863b0002, 0x863181e2, 0x863181e4] as const;
 
-const V29_ANCHORS: Array<[number, number, string]> = [
-  [0x868c704a, 0x8b40, "ECDSA anchor"],
-  [0x866924f2, 0x4a4d, "Update menu anchor"],
+export const V29_ANCHORS: ReadonlyArray<readonly [number, number, string]> = [
+  [0x868c704a, 0x8b40, "ECDSA anchor (ldrh r0, [r0, #0x1A])"],
+  [0x866924f2, 0x4a4d, "Update menu prologue"],
 ];
 
-const USB_LOCK_GATES: Array<[string, number, number, number, string]> = [
-  ["usb_lock1", 0x88aa0de4, 0xffff, 0x0000, "USB状态锁1"],
-  ["usb_lock2", 0x88cc0dcc, 0xffff, 0x0000, "USB状态锁2"],
-  ["usb_lock3", 0x88cc0dca, 0xff00, 0x0000, "USB状态锁3"],
-  ["usb_lock4", 0x88ca96ac, 0x0300, 0x0000, "USB状态锁4"],
-  ["usb_lock5", 0x88cc1da0, 0xffff, 0x0000, "USB状态锁5"],
+export const USB_LOCK_GATES: ReadonlyArray<readonly [string, number, number, number, string]> = [
+  ["gate1_usb_service", 0x88aa0de4, 0x00ff, 0x0000, "USB/服务模式更新拦截标志 (0x88AA0DE4)"],
+  ["gate2_flag_2c", 0x88cc0dcc, 0x00ff, 0x0000, "USB/外设状态标志 2C (0x88CC0DCC)"],
+  ["gate3_flag_2b", 0x88cc0dca, 0xff00, 0x0000, "USB/外设状态标志 2B (0x88CC0DCB)"],
+  ["gate6_status_bits", 0x88ca96ac, 0x0300, 0x0000, "系统状态门控位 (0x88CA96AC & 0x0300)"],
+  ["gate7_flag_da0", 0x88cc1da0, 0x00ff, 0x0000, "全局更新锁定标志 (0x88CC1DA0)"],
 ];
 
-const SAFETY_WIRELESS_GATES: Array<[number, string]> = [
-  [0x88cc84d2, "Wi-Fi"],
-  [0x88cc84d4, "Bluetooth"],
+export const SAFETY_WIRELESS_GATES: ReadonlyArray<readonly [number, string]> = [
+  [0x88cc1c80, "Wi-Fi 活动状态 (0x88CC1C80)"],
+  [0x88cc1c82, "Wi-Fi 活动高位 (0x88CC1C82)"],
+  [0x88cc1c7c, "蓝牙 活动状态 (0x88CC1C7C)"],
+  [0x88cc1c7e, "蓝牙 活动高位 (0x88CC1C7E)"],
 ];
 
 export interface BaseProbeResult {
@@ -89,24 +91,41 @@ function withTimeout<T>(promise: Promise<T>, label: string, ms = USB_TIMEOUT_MS)
     }),
     new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`USB 通信超时 (${ms}ms): ${label}。请检查数据线连接并确认相机屏幕处于服务模式。`));
+        reject(new Error(`USB 通信超时 (${ms}ms): ${label}。请检查数据线连接并确认相机已进入服务模式。`));
       }, ms);
     }),
   ]);
 }
 
-function checksumFrame(buf: Uint8Array): number {
+export function checksumFrame(buf: Uint8Array): number {
   let s = 0;
-  for (let i = 0; i < 14; i++) s = (s + buf[i]) & 0xff;
-  return (-s) & 0xff;
+  for (let i = 1; i < 14; i++) s = (s + buf[i]) & 0xff;
+  return s;
 }
 
-function build0x9b(addr: number): Uint8Array {
+export function build0x38(index: number, area = 0x20): Uint8Array {
   const f = new Uint8Array(16);
   const v = new DataView(f.buffer);
-  f[0] = 0x55;
-  f[1] = 0xaa;
-  f[2] = 0x0c;
+  f[0] = REQ_KIND;
+  f[1] = 0x00;
+  f[2] = 0xff;
+  f[3] = 0x38;
+  v.setUint16(4, index & 0xffff, true);
+  f[6] = area & 0xff;
+  f[14] = checksumFrame(f);
+  f[15] = 0x00;
+  return f;
+}
+
+export function build0x9b(addr: number): Uint8Array {
+  if ((addr & 1) !== 0) {
+    throw new Error(`0x9B 需要 2 字节对齐地址，收到 0x${(addr >>> 0).toString(16)}`);
+  }
+  const f = new Uint8Array(16);
+  const v = new DataView(f.buffer);
+  f[0] = REQ_KIND;
+  f[1] = 0x00;
+  f[2] = 0xff;
   f[3] = 0x9b;
   v.setUint32(4, addr >>> 0, true);
   f[14] = checksumFrame(f);
@@ -114,12 +133,15 @@ function build0x9b(addr: number): Uint8Array {
   return f;
 }
 
-function build0x9c(addr: number, val16: number): Uint8Array {
+export function build0x9c(addr: number, val16: number): Uint8Array {
+  if ((addr & 1) !== 0) {
+    throw new Error(`0x9C 需要 2 字节对齐地址，收到 0x${(addr >>> 0).toString(16)}`);
+  }
   const f = new Uint8Array(16);
   const v = new DataView(f.buffer);
-  f[0] = 0x55;
-  f[1] = 0xaa;
-  f[2] = 0x0c;
+  f[0] = REQ_KIND;
+  f[1] = 0x00;
+  f[2] = 0xff;
   f[3] = 0x9c;
   v.setUint32(4, addr >>> 0, true);
   v.setUint16(8, val16 & 0xffff, true);
@@ -135,23 +157,35 @@ function sleep(ms: number): Promise<void> {
 class S5WebUsbSession {
   private dev: any;
   private ifaceNum = 0;
+  private epOut = EP_OUT;
+  private epIn = EP_IN;
 
   constructor(dev: any) {
     this.dev = dev;
   }
 
   async open(): Promise<void> {
-    await withTimeout(this.dev.open(), "open()");
-    if (!this.dev.configuration) {
-      await withTimeout(this.dev.selectConfiguration(1), "selectConfiguration(1)");
+    if (!this.dev.opened) {
+      await withTimeout(this.dev.open(), "open()");
     }
-    // Dynamically find the vendor-specific interface with bulk EP_IN/EP_OUT
+    try {
+      if (!this.dev.configuration || this.dev.configuration.configurationValue !== 1) {
+        await withTimeout(this.dev.selectConfiguration(1), "selectConfiguration(1)");
+      }
+    } catch {
+      // Some OS stacks already have configuration 1 active
+    }
+    // Locate the vendor interface & bulk OUT/IN endpoint numbers dynamically (fallback EP1 OUT / EP2 IN)
     const ifaces = this.dev.configuration?.interfaces ?? [];
     for (const iface of ifaces) {
       const alt = iface.alternate ?? iface.alternates?.[0];
-      if (!alt) continue;
-      if (alt.interfaceClass === 0xff || (alt.endpoints && alt.endpoints.length >= 2)) {
+      if (!alt || !alt.endpoints) continue;
+      const outEp = alt.endpoints.find((e: any) => e.direction === "out" && e.type === "bulk");
+      const inEp = alt.endpoints.find((e: any) => e.direction === "in" && e.type === "bulk");
+      if (outEp && inEp) {
         this.ifaceNum = iface.interfaceNumber;
+        this.epOut = outEp.endpointNumber;
+        this.epIn = inEp.endpointNumber;
         break;
       }
     }
@@ -165,7 +199,9 @@ class S5WebUsbSession {
       /* ignore */
     }
     try {
-      await withTimeout(this.dev.close(), "close", 1500);
+      if (this.dev.opened) {
+        await withTimeout(this.dev.close(), "close", 1500);
+      }
     } catch {
       /* ignore */
     }
@@ -183,61 +219,88 @@ class S5WebUsbSession {
       `controlTransferOut(${index})`
     );
     if (res && res.status && res.status !== "ok") {
-      throw new Error(`USB 控制传输失败 (status=${res.status})`);
+      throw new Error(`USB 控制传输失败 (wIndex=${index}, status=${res.status})`);
     }
   }
 
-  private async exchange(frame: Uint8Array): Promise<Uint8Array> {
-    await this.ctrl(2);
-    const outRes = await withTimeout<any>(this.dev.transferOut(EP_OUT, frame), "transferOut");
+  private async exchange(frame: Uint8Array, allowWrite = false): Promise<Uint8Array> {
+    if (frame.length !== 16) {
+      throw new Error(`不支持的 USB 帧长度: ${frame.length}`);
+    }
+    const op = frame[3];
+    if (op === 0x9c && !allowWrite) {
+      throw new Error("安全拦截：只读路径禁止 0x9C 写指令");
+    }
+    if (op !== 0x9c && op !== 0x38 && op !== 0x9b) {
+      throw new Error(`安全拦截：未授权指令 0x${op.toString(16)}`);
+    }
+
+    // Exact Panasonic DC-S5 service handshake:
+    // 1. ctrl(0) -> bulk OUT 16B
+    await this.ctrl(0);
+    const outRes = await withTimeout<any>(this.dev.transferOut(this.epOut, frame), "transferOut");
     if (outRes && outRes.status && outRes.status !== "ok") {
       throw new Error(`USB 发送失败 (status=${outRes.status})`);
     }
-    await sleep(4);
-    await this.ctrl(1);
+    await sleep(5);
 
-    // Read 64 bytes (wMaxPacketSize-aligned) to avoid Windows WinUSB babble errors on 1-byte reads!
-    const r1 = await withTimeout<any>(this.dev.transferIn(EP_IN, 64), "transferIn(kind)");
+    // 2. ctrl(1) -> bulk IN 1-byte service type (0x08); use 64B buffer for WinUSB alignment
+    await this.ctrl(1);
+    const r1 = await withTimeout<any>(this.dev.transferIn(this.epIn, 64), "transferIn(kind)");
     if (!r1 || r1.status !== "ok" || !r1.data || r1.data.byteLength < 1) {
-      throw new Error(`USB 读取应答头失败 (status=${r1?.status ?? "empty"})`);
+      throw new Error(`USB 读取应答类型字节失败 (status=${r1?.status ?? "empty"})`);
     }
     const b1 = new Uint8Array(r1.data.buffer, r1.data.byteOffset, r1.data.byteLength);
-    let reply: Uint8Array;
-    if (b1.length >= 16) {
-      reply = b1.slice(b1.length - 16);
-    } else {
-      const r2 = await withTimeout<any>(this.dev.transferIn(EP_IN, 64), "transferIn(body)");
-      if (!r2 || r2.status !== "ok" || !r2.data || r2.data.byteLength < 16) {
-        throw new Error(`USB 读取应答体失败 (len=${r2?.data?.byteLength ?? 0})`);
-      }
-      reply = new Uint8Array(r2.data.buffer, r2.data.byteOffset, 16);
+    if (b1[0] !== frame[0]) {
+      throw new Error(`USB 应答类型不匹配 (got 0x${b1[0].toString(16)}, exp 0x${frame[0].toString(16)})`);
     }
-    if (reply.length >= 16) {
-      const expectedSum = checksumFrame(reply);
-      if (reply[14] !== expectedSum && reply[15] !== 0) {
-        throw new Error(`USB 帧校验异常 (got 0x${reply[14].toString(16)}, exp 0x${expectedSum.toString(16)})`);
-      }
+
+    // 3. ctrl(1) -> bulk IN 16-byte reply body
+    await this.ctrl(1);
+    const r2 = await withTimeout<any>(this.dev.transferIn(this.epIn, 64), "transferIn(body)");
+    if (!r2 || r2.status !== "ok" || !r2.data || r2.data.byteLength < 16) {
+      throw new Error(`USB 读取 16 字节应答体失败 (len=${r2?.data?.byteLength ?? 0})`);
+    }
+    const reply = new Uint8Array(r2.data.buffer, r2.data.byteOffset, 16);
+    const expectedSum = checksumFrame(reply);
+    if (reply[14] !== expectedSum) {
+      throw new Error(`USB 帧校验异常 (got 0x${reply[14].toString(16)}, exp 0x${expectedSum.toString(16)})`);
     }
     return reply;
+  }
+
+  async readIdentifyAscii(): Promise<string> {
+    const chars: string[] = [];
+    for (let idx = 0x3f80; idx <= 0x3f8f; idx += 1) {
+      const rep = await this.exchange(build0x38(idx, 0x20));
+      if (rep.length === 16 && rep[0] === REQ_KIND && rep[3] === 0x36) {
+        for (const b of [rep[4], rep[5]]) {
+          if (b >= 32 && b < 127) chars.push(String.fromCharCode(b));
+        }
+      }
+    }
+    return chars.join("").trim();
   }
 
   async readU16(addr: number): Promise<number> {
     const rep = await this.exchange(build0x9b(addr));
     if (rep.length < 6 || rep[3] !== 0x36) {
-      throw new Error(`读 0x${addr.toString(16)} 响应异常 (op=0x${(rep[3] ?? 0).toString(16)})`);
+      throw new Error(`读 0x${(addr >>> 0).toString(16)} 响应异常 (op=0x${(rep[3] ?? 0).toString(16)})`);
     }
     return new DataView(rep.buffer, rep.byteOffset, rep.byteLength).getUint16(4, true);
   }
 
   async writeU16Rmw(addr: number, mask: number, value: number): Promise<[number, number]> {
     const oldVal = await this.readU16(addr);
-    const nextVal = (oldVal & ~mask) | (value & mask);
-    await this.exchange(build0x9c(addr, nextVal));
-    await sleep(4);
+    const nextVal = (oldVal & (~mask & 0xffff)) | (value & mask);
+    if (oldVal !== nextVal) {
+      await this.exchange(build0x9c(addr, nextVal), true);
+      await sleep(4);
+    }
     const rb = await this.readU16(addr);
     if ((rb & mask) !== (nextVal & mask)) {
       throw new Error(
-        `回读校验不符 @0x${addr.toString(16)}: 写入 0x${nextVal.toString(16)}, 读回 0x${rb.toString(16)}`
+        `回读校验不符 @0x${(addr >>> 0).toString(16)}: 写入 0x${nextVal.toString(16)}, 读回 0x${rb.toString(16)}`
       );
     }
     return [oldVal, rb];
@@ -301,10 +364,20 @@ async function openCameraDevice(): Promise<S5WebUsbSession> {
   if (!nav || !nav.usb) {
     throw new Error("当前环境不支持 WebUSB 直连");
   }
-  const dev = await withTimeout(
-    nav.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] }),
-    "requestDevice(04DA:2370)"
-  );
+  // Prefer already-authorized 04DA:2370 device before opening a fresh picker request
+  let dev: any = null;
+  try {
+    const existing: any[] = await withTimeout(nav.usb.getDevices(), "getDevices()", 2000);
+    dev = existing.find((d) => d.vendorId === LUMIX_VID && d.productId === LUMIX_SVC_PID) ?? null;
+  } catch {
+    dev = null;
+  }
+  if (!dev) {
+    dev = await withTimeout(
+      nav.usb.requestDevice({ filters: [{ vendorId: LUMIX_VID, productId: LUMIX_SVC_PID }] }),
+      "requestDevice(04DA:2370)"
+    );
+  }
   const sess = new S5WebUsbSession(dev);
   await sess.open();
   return sess;
@@ -313,12 +386,13 @@ async function openCameraDevice(): Promise<S5WebUsbSession> {
 export async function webUsbInspect(): Promise<WebUsbInspectResult> {
   const sess = await openCameraDevice();
   try {
+    const idAscii = await sess.readIdentifyAscii();
     let anchorsOk = true;
     const anchorLogs: string[] = [];
     for (const [addr, exp, label] of V29_ANCHORS) {
       const got = await sess.readU16(addr);
       if (got !== exp) anchorsOk = false;
-      anchorLogs.push(`${label}:0x${got.toString(16)}`);
+      anchorLogs.push(`${label}:0x${got.toString(16).toUpperCase()}`);
     }
     const menuInsn = await sess.readU16(ADDR_MENU_INSN);
     if (menuInsn !== 0x2102 && menuInsn !== 0x2104) anchorsOk = false;
@@ -332,19 +406,21 @@ export async function webUsbInspect(): Promise<WebUsbInspectResult> {
     const blockingGates: string[] = [];
     for (const [, addr, mask, target, desc] of USB_LOCK_GATES) {
       const v = await sess.readU16(addr);
-      if ((v & mask) !== (target & mask)) blockingGates.push(`${desc}=0x${(v & mask).toString(16)}`);
+      if ((v & mask) !== (target & mask)) {
+        blockingGates.push(`${desc}=0x${(v & mask).toString(16).toUpperCase()}`);
+      }
     }
     const safetyGates: string[] = [];
     for (const [addr, desc] of SAFETY_WIRELESS_GATES) {
       const v = await sess.readU16(addr);
-      if (v !== 0) safetyGates.push(`${desc}=0x${v.toString(16)}`);
+      if (v !== 0) safetyGates.push(`${desc}=0x${v.toString(16).toUpperCase()}`);
     }
 
     return {
       connected: true,
       mode: "live",
-      model: anchorsOk ? "Panasonic DC-S5 (MC801 V2.90)" : "未匹配 MC801 V2.90",
-      identifyAscii: "MC801",
+      model: anchorsOk ? "Panasonic DC-S5 / S5D (MC801 V2.90)" : "未匹配 MC801 V2.90",
+      identifyAscii: idAscii || "MC801",
       layout: anchorsOk ? "V2.9" : "UNKNOWN",
       fwVersionHex: `0x${ver0.toString(16).toUpperCase().padStart(4, "0")}`,
       bypassFlag,
@@ -358,10 +434,11 @@ export async function webUsbInspect(): Promise<WebUsbInspectResult> {
       baseProbe,
       winusbStatus: "ready",
       log: [
-        "[WebUSB] 已直连 Panasonic DC-S5 服务模式接口 (零 Python 依赖)",
-        `[底座探测] ${baseProbe.baseVersion} · 类型=${baseProbe.variant} · ABI v${baseProbe.abiVersion}`,
+        `[WebUSB 04DA:2370] 已直连相机服务模式接口 (机型: ${idAscii || "MC801"})`,
+        `[底座探测] ${baseProbe.baseVersion} · ABI v${baseProbe.abiVersion}`,
         `[锚点校验] ${anchorsOk ? "PASS" : "MISMATCH"} (${anchorLogs.join(", ")})`,
-        `[状态检查] VER=0x${ver0.toString(16)} | BYPASS=${bypassFlag} | 菜单=${menuBtnState}`,
+        `[状态检查] VER=0x${ver0.toString(16).toUpperCase().padStart(4, "0")} | BYPASS=${bypassFlag} | 菜单=${menuBtnState}`,
+        `[门控状态] USB阻断=${blockingGates.length ? blockingGates.join(", ") : "已清除"} | 无线安全门=${safetyGates.length ? safetyGates.join(", ") : "安全(已关闭)"}`,
       ],
     };
   } finally {
@@ -388,7 +465,7 @@ export async function webUsbApplyBypass(targetVersion = 0x0200): Promise<WebUsbB
     const log: string[] = [];
     for (const addr of VER_FIELDS) {
       const [o, n] = await sess.writeU16Rmw(addr, 0xffff, targetVersion);
-      log.push(`[VER] 0x${addr.toString(16)}: 0x${o.toString(16)} -> 0x${n.toString(16)}`);
+      log.push(`[VER] 0x${(addr >>> 0).toString(16).toUpperCase()}: 0x${o.toString(16)} -> 0x${n.toString(16)}`);
     }
     const [, rbSig] = await sess.writeU16Rmw(ADDR_SIG_BYPASS, 0xffff, 1);
     const [, rbVer] = await sess.writeU16Rmw(ADDR_VER_SKIP, 0xffff, 1);
@@ -399,7 +476,6 @@ export async function webUsbApplyBypass(targetVersion = 0x0200): Promise<WebUsbB
         const [o, n] = await sess.writeU16Rmw(addr, mask, target);
         log.push(`[GATE] ${name}: 0x${(o & mask).toString(16)} -> 0x${(n & mask).toString(16)}`);
       } catch (err) {
-        // Tolerate regional read-only status bits instead of aborting the whole unlock!
         const cur = await sess.readU16(addr);
         log.push(`[GATE WARN] ${name} 保持 0x${(cur & mask).toString(16)} (${String(err).slice(0, 60)})`);
       }
@@ -407,7 +483,7 @@ export async function webUsbApplyBypass(targetVersion = 0x0200): Promise<WebUsbB
 
     const [, rbBtn] = await sess.writeU16Rmw(ADDR_MENU_STATE, 0x00ff, 0x0004);
     await sess.writeU16Rmw(ADDR_MENU_INSN, 0xffff, 0x2104);
-    log.push("[OK] 固件更新菜单已解锁！切勿关闭电源，直接拔掉 USB 线进入「设置 → 版本显示 → 固件更新」。");
+    log.push("[OK] 固件更新菜单已解锁！切勿关闭电源，直接拔掉 USB 线进入「设置 → 版本显示 → 版本更新」。");
 
     return {
       ok: true,
