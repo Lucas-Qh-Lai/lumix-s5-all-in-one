@@ -78,6 +78,18 @@ export const BUNDLED_BASE_FILES: Record<BaseFirmwareId, string> = {
   permanent_ecdsa: "S5___V30.bin",
 };
 
+const CAMERA_BASE_FILENAME = "S5___V30.bin";
+
+async function removeLegacyStockBase(sdRootDir: string): Promise<void> {
+  try {
+    await fs.unlink(path.join(sdRootDir, BUNDLED_BASE_FILES.stock_ecdsa));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw err;
+    }
+  }
+}
+
 async function writeAndVerify(
   targetRoot: string,
   relPath: string,
@@ -257,11 +269,13 @@ export async function writeBaseToSdCard(opts: BaseWriteOptions): Promise<DeployR
     await fs.mkdir(opts.sdRootDir, { recursive: true });
     const srcPath = path.join(opts.distDir, filename);
     const binData = await fs.readFile(srcPath);
-    files.push(await writeAndVerify(opts.sdRootDir, filename, binData));
+    const baseAudit = await writeAndVerify(opts.sdRootDir, CAMERA_BASE_FILENAME, binData);
+    files.push(baseAudit);
 
-    // Remove the other base filename on SD root to keep only 1 clean update package
-    const otherId: BaseFirmwareId = opts.baseId === "stock_ecdsa" ? "permanent_ecdsa" : "stock_ecdsa";
-    await fs.unlink(path.join(opts.sdRootDir, BUNDLED_BASE_FILES[otherId])).catch(() => {});
+    // Older versions copied the stock base's descriptive package name to the SD root.
+    if (baseAudit.readbackOk) {
+      await removeLegacyStockBase(opts.sdRootDir);
+    }
 
     const removedAppleDoubleFiles =
       opts.cleanAppleDouble !== false ? await purgeAppleDoubleFiles(opts.sdRootDir) : [];
@@ -316,12 +330,14 @@ export async function deployToSdCard(opts: DeployOptions): Promise<DeployResult>
     files.push(await writeAndVerify(opts.sdRootDir, "S5_MOD.BIN", modData));
 
     // 2. Optional firmware base binary (Step 1 usually writes base separately)
-    if (opts.baseVariant === "stock_ecdsa") {
-      const bin = await fs.readFile(path.join(opts.distDir, "S5___V30_stock_ecdsa.bin"));
-      files.push(await writeAndVerify(opts.sdRootDir, "S5___V30_stock_ecdsa.bin", bin));
-    } else if (opts.baseVariant === "permanent_ecdsa") {
-      const bin = await fs.readFile(path.join(opts.distDir, "S5___V30.bin"));
-      files.push(await writeAndVerify(opts.sdRootDir, "S5___V30.bin", bin));
+    if (opts.baseVariant !== "mod_only") {
+      const filename = BUNDLED_BASE_FILES[opts.baseVariant];
+      const bin = await fs.readFile(path.join(opts.distDir, filename));
+      const baseAudit = await writeAndVerify(opts.sdRootDir, CAMERA_BASE_FILENAME, bin);
+      files.push(baseAudit);
+      if (baseAudit.readbackOk) {
+        await removeLegacyStockBase(opts.sdRootDir);
+      }
     }
 
     // 3. Generate and verify exact 128-byte S5_CC.CFG v5 matching selected features

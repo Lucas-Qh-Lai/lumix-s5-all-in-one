@@ -233,7 +233,7 @@ test("Bundled dual base listing, Step 1 base write & cross-platform SD auto-ejec
     autoEject: true,
   });
   assert.equal(res.ok, true);
-  assert.equal(res.files[0].relativePath, "S5___V30_stock_ecdsa.bin");
+  assert.equal(res.files[0].relativePath, "S5___V30.bin");
   assert.deepEqual(res.removedAppleDoubleFiles, ["._S5___V30.bin"]);
   assert.equal(res.eject.attempted, false);
 
@@ -255,6 +255,71 @@ test("Bundled dual base listing, Step 1 base write & cross-platform SD auto-ejec
 
   const ejSysC = await ejectSdCard("C:\\", "win32", async () => ({ stdout: "", stderr: "" }));
   assert.equal(ejSysC.attempted, false);
+
+  await fs.rm(tmpRoot, { recursive: true, force: true });
+});
+
+test("Stock ECDSA base uses the camera update filename on both SD write paths", async () => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "s5-stock-base-name-test-"));
+  const distMock = path.join(tmpRoot, "dist");
+  const directSd = path.join(tmpRoot, "direct_sd");
+  const deploySd = path.join(tmpRoot, "deploy_sd");
+  const stockPayload = Buffer.from("STOCK_ECDSA_TEST_PAYLOAD");
+  await fs.mkdir(distMock, { recursive: true });
+  await fs.mkdir(directSd, { recursive: true });
+  await fs.mkdir(deploySd, { recursive: true });
+  await fs.writeFile(path.join(distMock, "S5___V30_stock_ecdsa.bin"), stockPayload);
+  await fs.writeFile(path.join(distMock, "S5_MOD.BIN"), Buffer.from("S5MOD_TEST_PAYLOAD"));
+  await fs.writeFile(path.join(directSd, "S5___V30_stock_ecdsa.bin"), Buffer.from("STALE_BASE"));
+  await fs.writeFile(path.join(deploySd, "S5___V30_stock_ecdsa.bin"), Buffer.from("STALE_BASE"));
+
+  const direct = await writeBaseToSdCard({
+    sdRootDir: directSd,
+    baseId: "stock_ecdsa",
+    distDir: distMock,
+    autoEject: false,
+  });
+  assert.equal(direct.ok, true);
+  assert.equal(direct.files[0].relativePath, "S5___V30.bin");
+  assert.deepEqual(await fs.readFile(path.join(directSd, "S5___V30.bin")), stockPayload);
+  await assert.rejects(() => fs.stat(path.join(directSd, "S5___V30_stock_ecdsa.bin")));
+
+  const deployed = await deployToSdCard({
+    sdRootDir: deploySd,
+    selection: createDefaultSelection(),
+    baseVariant: "stock_ecdsa",
+    distDir: distMock,
+    autoEject: false,
+  });
+  assert.equal(deployed.ok, true);
+  assert.ok(deployed.files.some((f) => f.relativePath === "S5___V30.bin" && f.readbackOk));
+  assert.deepEqual(await fs.readFile(path.join(deploySd, "S5___V30.bin")), stockPayload);
+  await assert.rejects(() => fs.stat(path.join(deploySd, "S5___V30_stock_ecdsa.bin")));
+
+  await fs.rm(tmpRoot, { recursive: true, force: true });
+});
+
+test("Base write reports legacy filename cleanup failures", async () => {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "s5-base-cleanup-test-"));
+  const distMock = path.join(tmpRoot, "dist");
+  const sdRoot = path.join(tmpRoot, "sd_card");
+  await fs.mkdir(distMock, { recursive: true });
+  await fs.mkdir(path.join(sdRoot, "S5___V30_stock_ecdsa.bin"), { recursive: true });
+  await fs.writeFile(path.join(distMock, "S5___V30_stock_ecdsa.bin"), Buffer.from("STOCK_ECDSA_TEST_PAYLOAD"));
+
+  const res = await writeBaseToSdCard({
+    sdRootDir: sdRoot,
+    baseId: "stock_ecdsa",
+    distDir: distMock,
+    autoEject: true,
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.eject.attempted, false);
+  assert.match(res.error ?? "", /EISDIR|EPERM|operation not permitted/i);
+  assert.deepEqual(
+    await fs.readFile(path.join(sdRoot, "S5___V30.bin")),
+    Buffer.from("STOCK_ECDSA_TEST_PAYLOAD"),
+  );
 
   await fs.rm(tmpRoot, { recursive: true, force: true });
 });
