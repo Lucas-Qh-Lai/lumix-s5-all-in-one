@@ -2,7 +2,17 @@
 
 # LUMIX S5 Install & Upgrade Guide
 
-Supports **Panasonic Lumix DC-S5 & DC-S5D** (stock FW `V2.90`). Not compatible with S5II / S5IIX / S1 / S1H / S9.
+Supports **Panasonic Lumix DC-S5 & DC-S5D** (stock FW `V2.90`, official `S5___V29.bin` SHA-256: `b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1`). Not compatible with S5II / S5IIX / S1 / S1H / S9.
+
+> 🚫 **Never Cross-Flash**: If your camera previously ran `Luminol` or another custom firmware, **reflash official `S5___V29.bin` and remove old `S5_MOD.BIN` / `S5_CC.CFG` / `MODS/`** before installing!
+
+> 💡 **Known Tip (Issue `#3`)**: If EVF looks flat/grey after flashing the base, **re-adjust EVF brightness once** in camera settings.
+
+> 🎞 **LUT-Only / Film Sim Quickstart**:
+> - In **LumiPrism**, click **LUT-Only Minimal** (enables only `S5_COLOR.S5P`);
+> - Film Sim 3 steps: (1) Color page Row 1 → `Film Sim` → (2) Row 11 → pick stock → (3) Row 4 → adjust strength.
+
+> 📦 **Optional `MODS/LIST.TXT` (`S5P3`)**: 11 zero-VFP plugins live under `dist/MODS/`, all commented `#` OFF by default.
 
 ---
 
@@ -38,7 +48,7 @@ First-time installation writes the SD card first, enters **USB Service Mode** fo
 1. **Do NOT power off or remove the battery!** Keep the camera ON after unplugging USB (rebooting clears the RAM unlock).
 2. Press `MENU` → **Setup (Wrench) → Version Disp. → Version Up** and choose **Yes**.
 3. Wait ~**3 minutes** (black screen or flashing is normal — do NOT power off or eject the card) until the camera reboots automatically.
-4. Open **Setup (Wrench) → Online Manual (Control Center)** to launch LumiPrism. You may delete `S5___V30.bin` from the SD card after reboot.
+4. Open **Setup (Wrench) → Others → `ControlCenter`** to open the Control Center. You may delete `S5___V30.bin` from the SD card after reboot.
 
 ---
 
@@ -62,7 +72,7 @@ If the desktop app cannot access your SD card, drag and drop files directly into
 | `S5___V30.bin` | `/S5___V30.bin` | First-time install or base update only; removable after reboot |
 | `S5_MOD.BIN` | `/S5_MOD.BIN` | Core runtime; overwrite on every upgrade |
 | `S5_MODS/` | `/S5_MODS/` | All 8 `.S5P` feature plugins; overwrite on every upgrade |
-| `S5_AF/` | `/S5_AF/` | 4 v4 AI AF `.BIN` models; copy if using custom AI AF |
+| `S5_AF/` | `/S5_AF/` | 5 `v1.2` AI AF `.BIN` models (incl. `HUMAN_EYE.BIN` with graceful fallback); copy if using custom AI AF |
 | `S5_CC.CFG` | `/S5_CC.CFG` | Config file; copy preset on first install, keep existing on upgrades |
 | `LUT/` | `/LUT/` | Optional folder for custom `.cube` 3D LUTs |
 
@@ -70,7 +80,7 @@ If the desktop app cannot access your SD card, drag and drop files directly into
 
 ## In-Camera Control Center Shortcuts
 
-- **Open Control Center**: Native menu **Setup → Online Manual**
+- **Open Control Center**: Native menu **Setup → Others → `ControlCenter`**
 - **Switch 8 Categories**: Front dial / Rear top dial / Tap or slide left sidebar on LCD
 - **Select Row**: Rear wheel / Up & Down keys / Slide list on LCD
 - **Toggle / Adjust**: `SET` / Left & Right keys / Tap row
@@ -83,4 +93,4 @@ If the desktop app cannot access your SD card, drag and drop files directly into
 
 ## Disclaimer
 
-This is an independent open-source community project unaffiliated with Panasonic. Real-camera installation and boot testing have verified that following these steps properly will not brick your camera (ensure battery ≥ 50% and never power off or remove the SD card during flashing). However, we do not guarantee every feature works in all setups—please test thoroughly before important shoots. You use this software at your own risk.
+This is an independent open-source community project unaffiliated with Panasonic. `v1.2.0-beta` is a public beta prerelease that has **not** undergone exhaustive real-camera testing — **known bugs remain and certain scenarios may cause freezes, stutter, or unexpected reboots** (recoverable via battery pull or flashing back official V2.90; ensure battery ≥ 50% and never power off or remove the SD card during flashing). Please use with caution and do not rely on it for critical shoots. **Experienced developers are warmly welcome to fork, debug, and submit PRs.**

@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { verifyOfficialV29Firmware } from "./firmwareVerifier.js";
-import { ejectSdCard, purgeManagedAppleDoubleFiles } from "./sdDeployer.js";
+import { ejectSdCard, isLikelySdRoot, purgeManagedAppleDoubleFiles } from "./sdDeployer.js";
 
 export interface RescueKitResult {
   ok: boolean;
@@ -14,6 +14,24 @@ export interface RescueKitResult {
   log: string[];
 }
 
+async function sha256FileReadback(filePath: string): Promise<{ bytes: number; sha256: string }> {
+  const fh = await fs.open(filePath, "r");
+  try {
+    const hash = crypto.createHash("sha256");
+    const chunk = Buffer.allocUnsafe(512 * 1024);
+    let total = 0;
+    while (true) {
+      const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
+      if (bytesRead <= 0) break;
+      hash.update(chunk.subarray(0, bytesRead));
+      total += bytesRead;
+    }
+    return { bytes: total, sha256: hash.digest("hex") };
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function prepareChannel4RescueSd(
   officialV29Path: string,
   sdRoot: string,
@@ -21,7 +39,11 @@ export async function prepareChannel4RescueSd(
 ): Promise<RescueKitResult> {
   const log: string[] = [];
   const outPath = path.join(sdRoot, "MC801.upd");
+  const tmpPath = `${outPath}.lumiprism.tmp`;
   try {
+    if (!isLikelySdRoot(sdRoot)) {
+      throw new Error(`请选择 SD 卡根目录（如 /Volumes/LUMIX 或 E:\\），当前路径不是根目录: ${sdRoot}`);
+    }
     const check = await verifyOfficialV29Firmware(officialV29Path);
     if (!check.ok) {
       return {
@@ -36,19 +58,15 @@ export async function prepareChannel4RescueSd(
     }
     log.push(`[校验通过] 官方 V2.90 SHA-256 精确匹配 (${check.fileSize} B)`);
 
-    // Stream copy with fsync to avoid 180MB RAM spike
+    // Atomic stream copy (.tmp -> fsync -> true SD readback SHA-256 -> rename)
     const inFh = await fs.open(officialV29Path, "r");
-    const outFh = await fs.open(outPath, "w");
-    const hash = crypto.createHash("sha256");
-    let total = 0;
+    const outFh = await fs.open(tmpPath, "w");
     try {
       const chunk = Buffer.allocUnsafe(512 * 1024);
       while (true) {
         const { bytesRead } = await inFh.read(chunk, 0, chunk.length, null);
         if (bytesRead <= 0) break;
         await outFh.write(chunk, 0, bytesRead);
-        hash.update(chunk.subarray(0, bytesRead));
-        total += bytesRead;
       }
       await outFh.sync();
     } finally {
@@ -56,11 +74,13 @@ export async function prepareChannel4RescueSd(
       await outFh.close();
     }
 
-    const digest = hash.digest("hex");
-    if (digest !== check.sha256 || total !== check.fileSize) {
-      throw new Error("写入 MC801.upd 后校验不一致，请更换读卡器或 SD 卡重试！");
+    const readback = await sha256FileReadback(tmpPath);
+    if (readback.sha256 !== check.sha256 || readback.bytes !== check.fileSize) {
+      await fs.unlink(tmpPath).catch(() => undefined);
+      throw new Error("写入 MC801.upd 后从 SD 卡回读校验不一致，请更换读卡器或 SD 卡重试！");
     }
-    log.push(`[写卡完成] 已写入 ${outPath} 并完成落盘同步`);
+    await fs.rename(tmpPath, outPath);
+    log.push(`[写卡完成] 已写入 ${outPath} 并完成真实回读 SHA-256 校验 (${readback.bytes} B)`);
 
     const cleaned = await purgeManagedAppleDoubleFiles(sdRoot);
     if (cleaned > 0) log.push(`[清理] 已移除 ${cleaned} 个隐藏残留文件`);
@@ -75,8 +95,9 @@ export async function prepareChannel4RescueSd(
     }
 
     log.push("[救砖步骤] 插入 SD 卡槽 1 → 按住「回放 + AF/AE Lock」拨动电源开机 → 静待进度条走完自动重启。");
-    return { ok: true, outputPath: outPath, sha256: digest, bytes: total, ejected, ejectMessage, log };
+    return { ok: true, outputPath: outPath, sha256: readback.sha256, bytes: readback.bytes, ejected, ejectMessage, log };
   } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
     return {
       ok: false,
       outputPath: outPath,

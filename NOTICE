@@ -1,0 +1,25 @@
+Hardware / Firmware Disclaimer:
+This project is an independent open-source effort and is NOT affiliated with,
+endorsed by, or sponsored by Panasonic Corporation. Modifying camera firmware
+carries inherent risk; you assume full responsibility for any hardware damage,
+data loss, or warranty impact arising from use or redistribution.
+
+Upstream Credits & Third-Party Notices:
+- LumiMod/Luminol (https://github.com/LumiMod/Luminol)
+- LumiMod/LumixTool (https://github.com/LumiMod/LumixTool)
+- rileydeacon/s5-unlocker (https://github.com/rileydeacon/s5-unlocker)
+- GialliDev/s5-unlocker (https://github.com/GialliDev/s5-unlocker)
+- CeciliaSong/Luminol-S5D (https://github.com/CeciliaSong/Luminol-S5D)
+- shejicat/Luminol-FormatFactory (https://github.com/shejicat/Luminol-FormatFactory)
+- lifewxy/Luminol (https://github.com/lifewxy/Luminol)
+- huaimin233/DC-S5-Flash-Delay-Fix (https://github.com/huaimin233/DC-S5-Flash-Delay-Fix)
+- huaimin233/S5-Custom-Menu-Background (https://github.com/huaimin233/S5-Custom-Menu-Background)
+- zhy-666-6/luminol-lut-binding (https://github.com/zhy-666-6/luminol-lut-binding)
+- mide233/lumix_s5_research (https://github.com/mide233/lumix_s5_research)
+- williamwu1234/S5-reverse-engineering-core (https://github.com/williamwu1234/S5-reverse-engineering-core)
+- yis2014/Lumix_S5 (https://github.com/yis2014/Lumix_S5)
+- Siegfried82/s5-qemu-research (https://github.com/Siegfried82/s5-qemu-research)
+- qh7574/lumix-gen1-fw-key-guide (https://github.com/qh7574/lumix-gen1-fw-key-guide)
+
+Note: Upstream projects and third-party materials retain their own respective
+license terms and copyright notices.

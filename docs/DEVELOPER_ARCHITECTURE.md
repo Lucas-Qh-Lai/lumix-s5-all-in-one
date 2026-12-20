@@ -1,6 +1,6 @@
 > **简体中文** | [English](./DEVELOPER_ARCHITECTURE.en.md)
 
-# LUMIX S5 All-in-One `v1.1.0` — 开发者技术架构与逆向工程手册
+# LUMIX S5 All-in-One `v1.2.0` — 开发者技术架构与逆向工程手册
 
 > 本文档面向固件逆向研究员、ARMv7-A 底层开发者及希望扩展插件的贡献者。普通摄影师请直接阅读简洁的 [README.md](../README.md) 与 [安装与升级指南](INSTALL_GUIDE.md)。
 
@@ -32,7 +32,7 @@
 
 ---
 
-## 2. `v1.1.0` 多文件模块化插件架构（ABI v4）
+## 2. `v1.2.0` 多文件模块化插件架构（ABI v4 + S5P3 ABI v3）
 
 ### 2.1 内存布局与常驻底座
 
@@ -59,7 +59,7 @@
 ### 2.2 独立插件二进制格式（`S5PluginHeader`, 64 B）
 
 每个 `A:\S5_MODS\S5_*.S5P` 文件由 `64 B` 文件头 + 零 VFP 原始代码/只读数据段组成：
-- `magic = "S5P1"` (`0x31503553`)，`abi_version = 4`，`plugin_id = 0..7`，`version_u32 = 0x00010100`
+- `magic = "S5P1"` (`0x31503553`)，`abi_version = 4`，`plugin_id = 0..7`，`version_u32 = 0x00010200`
 - `load_addr`（固定非重叠槽位基址）、`entry_offset`（`.text.entry` 入口偏移）、`payload_size`、`bss_size`、`crc32`
 - 插件管理器（`mod/mod_plugin_mgr.c`）在加载前校验 Magic / ABI / 槽位边界 / 全量 CRC32，清零 `.bss` 并同步双别名 I-Cache，向插件注入只读 `S5CoreApi` 回调表（含红线防火墙包装的 `hook_patch_*`、`hook_rollback_module`、`fs_read_file`、`fs_write_file`、`report_status`）。
 - **局部增量升级原理**：改进单个功能时只需重编对应 `.S5P` 文件并替换 SD 卡 `S5_MODS\` 中同名文件，无需重刷底座或替换其它插件。
@@ -111,7 +111,7 @@
 ### 4.2 强制验证门禁
 
 ```bash
-# 1. 静态字节指纹守卫（156 项）+ Code Cave 边界校验（9 项）
+# 1. 静态字节指纹守卫（172 项）+ Code Cave 边界校验（9 项）
 .venv/bin/python tests/test_static_guards.py
 
 # 2. Boot 完整性与 7 项篡改注入自检
@@ -157,3 +157,15 @@ cd desktop-app && npm run typecheck && npm test && npm run build
 - **[yis2014/Lumix_S5](https://github.com/yis2014/Lumix_S5)** / `Lumix_Tool`、**[qh7574/lumix-gen1-fw-key-guide](https://github.com/qh7574/lumix-gen1-fw-key-guide)**、**[ShaoCI-Hz/lumix-fullframe-reverse](https://github.com/ShaoCI-Hz/lumix-fullframe-reverse)**、**[Siegfried82/s5-qemu-research](https://github.com/Siegfried82/s5-qemu-research)**、**[iampaulc/lumix-s5-firmware-tools](https://github.com/iampaulc/lumix-s5-firmware-tools)**
 - **[RokiCinema/ROKI-TEMP](https://github.com/RokiCinema/ROKI-TEMP)**（三路温度监控）、**[lhsheung/LUMIX-LUT-Manager](https://github.com/lhsheung/LUMIX-LUT-Manager)**、**[ybh8341/SongxiaImage-lut](https://github.com/ybh8341/SongxiaImage-lut)**、**[xibaibaibai/S5-LUT-Tag-Converter](https://github.com/xibaibaibai/S5-LUT-Tag-Converter)**、`John Druzbik`（BMCC6K 匹配 LUT 与 0% NR 贡献）
 - 外接互联与监看研究：**[sapoepsilon/lumix-remote](https://github.com/sapoepsilon/lumix-remote)**、**[BorisPatloch/lumix-monitor](https://github.com/BorisPatloch/lumix-monitor)**、**[bobelmassri-cpu/Lumix-Monitor](https://github.com/bobelmassri-cpu/Lumix-Monitor)**、**[SYZ-0319/Lumix-S5-Tether](https://github.com/SYZ-0319/Lumix-S5-Tether)**、**[velkilllmer/lumix-USB-tether-monitor-android](https://github.com/velkilllmer/lumix-USB-tether-monitor-android)**、**[a2972693369-cloud/lumix-sync-modded](https://github.com/a2972693369-cloud/lumix-sync-modded)**、**[USER-HFC/moment-s5](https://github.com/USER-HFC/moment-s5)**、**[tobiasbrummer/lux-lat-long-log](https://github.com/tobiasbrummer/lux-lat-long-log)**
+
+---
+
+## `v1.2.0` 架构升级补充（ABI v4 + Luminol ABI v3 `S5P3`）
+
+- **Luminol `S5P3` 运行时**：`mod/s5_p3_abi.h` 与 `mod/mod_s5p3.c` 支持 32B `S5P3` 与 48B PR#141 `S5VR` 扩展头（`flags=0`、`S5VR` magic @ `+0x20`），通过 `A:\MODS\LIST.TXT` 开机加载（默认全部 `#` 注释关闭）；`KV3` A/B 持久化保存 `S5V12ExtState`（`__core__`, 24B）。
+- **MC801 Bank 0/1 DRAM 安全规则（`src/hook.c`）**：
+  - Bank 0 (`0x06000000..0x3FFFFFFF`): cached 直访，`0x86xxxxxx` uncached 回映射到 cached VA 再执行 D-Cache 维护；
+  - Bank 1 (`0x40000000..0x7FFFFFFF`): **强制 `+0x80000000` uncached 别名读写且跳过 D-Cache 维护**。
+- **渲染条带与 scratch 布局（`src/control_center.c`）**：`CC_STRIP_H = 32` 复用 `0x0724D000`（`S5_CORE_SCRATCH_BASE`），省 32 KiB Core `.bss`；逐条带 hash diff + 静止快速路径 + 双缓冲触控表 + 延后异步写盘 + `MODS/` 懒扫描。
+- **已根除红线写与新增守卫**：`tests/test_static_guards.py`（172/172）新增源码级禁写 `0x86378xxx`（`p_flash.c`）、`0x0F000000`（`p_sys.c`）、`p_photo.c` HHRS 3 参数签名及 `dist/MODS/*.S5P` CRC/零 VFP 检查。
+- **SDK 速查**：使用 `.venv/bin/python tools/build_s5p3.py <src.c> <out.S5P>` 构建零 VFP 兼容插件（参考 `examples/hello_s5p3.c` 与 `s5p3_pkgs/*.c`）。

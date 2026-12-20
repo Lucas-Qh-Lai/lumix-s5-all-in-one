@@ -31,6 +31,19 @@
 #define MOD_ID_P_VID_3DNR   16u
 #define MOD_ID_P_VID_AUDIO  17u
 #define MOD_ID_P_VID_LV     18u
+#define MOD_ID_P_VID_DESQ   19u
+
+/* Verified Anamorphic De-Squeeze 12 halfwords (s5-unlocker 9e3ada7: 0x0101 -> 0x0104) */
+static const uint32_t k_desq_rom_6[6] = {
+    0x8708A41Eu, 0x8708A43Eu, 0x8708AA2Eu,
+    0x8708AA4Eu, 0x8708AA7Eu, 0x8708AA9Eu,
+};
+static const uint32_t k_desq_dram_6[6] = {
+    0x08A69A66u, 0x08A69A86u, 0x08A6A076u,
+    0x08A6A096u, 0x08A6A0C6u, 0x08A6A0E6u,
+};
+#define VID_MODEL_ID_VA      0x062B5C00u /* 2 = DC-S5D hardware */
+#define VID_SYS_PAL_VA       0x08CC59ECu /* 1 = PAL */
 
 /* Firmware V2.90 verified addresses */
 #define VID_PTR_NTSC_WL      0x06462C34u
@@ -172,6 +185,10 @@ static VidUiRow g_ntsc_ui_buf[93] __attribute__((aligned(16)));
 static VidUiRow g_pal_ui_buf[93]  __attribute__((aligned(16)));
 static uint16_t g_ntsc_wl_buf[128] __attribute__((aligned(16)));
 static uint16_t g_pal_wl_buf[96]   __attribute__((aligned(16)));
+static uint16_t g_ntsc_ui_tmp[92]; /* Moved off stack (saves 368B stack!) */
+static uint16_t g_pal_ui_tmp[92];
+static uint8_t  g_nroff_applied = 0u;
+static uint8_t  g_s5d_pal_50p_guarded = 0u;
 
 static uint32_t g_vid_apply_hits = 0u;
 static uint32_t g_vid_ui_entries = 0u;
@@ -240,27 +257,27 @@ static uint32_t pvid_organize_ui_list(uint16_t *arr, uint32_t cnt, uint8_t prese
     return w;
 }
 
-/* Dynamic hook on 0x06693104 (BL 0x06651F7E menu_copy) for native MOV menu auto-sort/curated view */
-static uint16_t g_vid_menu_copy_tmp[92];
-
+/* Dynamic hook on 0x06693104 (BL 0x06651F7E menu_copy) — thread-safe local buffer & alias-safe ptr check! */
 static void pvid_menu_copy_hook(uint16_t *dst, const uint16_t *src) {
     ((void (*)(uint16_t *, const uint16_t *))(uintptr_t)(VID_MENU_COPY_TGT | 1u))(dst, src);
     if (!dst || g_vid_menu_preset == 0u) return;
-    uint32_t src_va = (uint32_t)(uintptr_t)src;
-    if (src_va != VID_DRAM_NTSC_TPL_VA && src_va != VID_DRAM_PAL_TPL_VA &&
-        src_va != (((uint32_t)(uintptr_t)g_ntsc_ui_buf) | 0x80000000u) &&
-        src_va != (((uint32_t)(uintptr_t)g_pal_ui_buf) | 0x80000000u))
+    uint32_t src_lo = ((uint32_t)(uintptr_t)src) & 0x7FFFFFFFu;
+    if (src_lo != (VID_DRAM_NTSC_TPL_VA & 0x7FFFFFFFu) &&
+        src_lo != (VID_DRAM_PAL_TPL_VA & 0x7FFFFFFFu) &&
+        src_lo != (((uint32_t)(uintptr_t)g_ntsc_ui_buf) & 0x7FFFFFFFu) &&
+        src_lo != (((uint32_t)(uintptr_t)g_pal_ui_buf) & 0x7FFFFFFFu))
         return;
+    uint16_t tmp[92]; /* Local 184B stack buffer eliminates cross-thread race! */
     uint32_t cnt = 0u;
     while (cnt < 92u && dst[cnt * 4u] != 0xFFFFu) {
-        g_vid_menu_copy_tmp[cnt] = dst[cnt * 4u];
+        tmp[cnt] = dst[cnt * 4u];
         cnt++;
     }
     if (cnt == 0u) return;
-    uint32_t new_cnt = pvid_organize_ui_list(g_vid_menu_copy_tmp, cnt, g_vid_menu_preset);
+    uint32_t new_cnt = pvid_organize_ui_list(tmp, cnt, g_vid_menu_preset);
     if (new_cnt == 0u) return;
     for (uint32_t i = 0u; i < new_cnt; ++i) {
-        dst[i * 4u + 0u] = g_vid_menu_copy_tmp[i];
+        dst[i * 4u + 0u] = tmp[i];
         dst[i * 4u + 1u] = 0x0104u;
         dst[i * 4u + 2u] = 0u;
         dst[i * 4u + 3u] = 0u;
@@ -329,13 +346,37 @@ static void pvid_write_live_ui(const S5CoreApi *api, const uint16_t *qids, uint3
     api->dcache_clean_inv(lo, (out + 1u) * 8u);
 }
 
+/* Tear-free nroff (k_cinema_11) restore: 3-halfword sites restored tail(2)->head(0)->mid(1) per nroff_core.h! */
+static void pvid_nroff_restore_safe(const S5CoreApi *api) {
+    if (!g_nroff_applied) return;
+    static const uint8_t k_rest_order[11] = { 0u, 1u, 4u, 2u, 3u, 7u, 5u, 6u, 10u, 8u, 9u };
+    for (uint32_t i = 0u; i < 11u; ++i) {
+        uint8_t idx = k_rest_order[i];
+        if (mod_read_u16(k_cinema_11[idx].va) == k_cinema_11[idx].pat) {
+            mod_write_u16_dual(k_cinema_11[idx].va, k_cinema_11[idx].stk);
+            api->sync_icache(k_cinema_11[idx].va & ~3u, 4u);
+        }
+    }
+    api->hook_rollback_module(MOD_ID_P_VID_CINEMA);
+    g_nroff_applied = 0u;
+}
+
 static void pvid_rollback_all(const S5CoreApi *api) {
     pvid_og3k_rollback(api);
     pvid_dir1_sync(api, 0, 0);
+    /* Restore 12 desqueeze halfwords (0x0104 -> 0x0101) cleanly */
+    if (g_vid_desqueeze_active) {
+        for (uint32_t i = 0u; i < 6u; ++i) {
+            if (mod_read_u16(k_desq_rom_6[i]) == 0x0104u) mod_write_u16_dual(k_desq_rom_6[i], 0x0101u);
+            if (mod_read_u16(k_desq_dram_6[i]) == 0x0104u) mod_write_u16_dual(k_desq_dram_6[i], 0x0101u);
+        }
+        api->dcache_clean_inv(0x08A69A60u, 0x700u);
+    }
+    api->hook_rollback_module(MOD_ID_P_VID_DESQ);
     api->hook_rollback_module(MOD_ID_P_VID_LV);
     api->hook_rollback_module(MOD_ID_P_VID_AUDIO);
     api->hook_rollback_module(MOD_ID_P_VID_3DNR);
-    api->hook_rollback_module(MOD_ID_P_VID_CINEMA);
+    pvid_nroff_restore_safe(api);
     api->hook_rollback_module(MOD_ID_P_VID_HDMI);
     api->hook_rollback_module(MOD_ID_P_VID_RATE);
     api->hook_rollback_module(MOD_ID_P_VID_ALLI);
@@ -344,6 +385,7 @@ static void pvid_rollback_all(const S5CoreApi *api) {
     g_vid_3k_og_active = 0u;
     g_vid_ui_entries = 0u;
     g_vid_wl_entries = 0u;
+    g_s5d_pal_50p_guarded = 0u;
 }
 
 static int pvid_apply(const S5CoreApi *api, const CcState *st) {
@@ -387,8 +429,8 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
                        st->video_s35_48p || st->video_alli || st->video_sq10bit ||
                        st->video_menu_preset > 0u);
     if (need_tables) {
-        uint16_t ntsc_ui[92];
-        uint16_t pal_ui[92];
+        uint16_t *ntsc_ui = g_ntsc_ui_tmp;
+        uint16_t *pal_ui = g_pal_ui_tmp;
         uint32_t nui_c = 0u, pui_c = 0u, nwl_c = 0u, pwl_c = 0u;
 
         int need_hfr120 = 0;
@@ -425,9 +467,16 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
             }
             if (og_m == 2u || og_m == 3u) {
                 nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x008Bu); /* 3K Open Gate 59.94p (2880x1920 3:2) */
-                pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x008Cu); /* 3K Open Gate 50.00p (2880x1920 3:2) */
                 nwl_c = pvid_append_pair(g_ntsc_wl_buf, nwl_c, 126u, 0x008Bu);
-                pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x008Cu);
+                /* Luminol-S5D safety gate: DC-S5D + PAL 3K OG 50p blanks PAL menu! */
+                int is_s5d = (*(const volatile uint16_t *)(uintptr_t)VID_MODEL_ID_VA == 2u) ? 1 : 0;
+                int is_pal = (*(const volatile uint8_t *)(uintptr_t)VID_SYS_PAL_VA == 1u) ? 1 : 0;
+                if (is_s5d && is_pal) {
+                    g_s5d_pal_50p_guarded = 1u;
+                } else {
+                    pui_c = pvid_append_pair(pal_ui,  pui_c, 92u, 0x008Cu); /* 3K Open Gate 50.00p */
+                    pwl_c = pvid_append_pair(g_pal_wl_buf,  pwl_c, 94u,  0x008Cu);
+                }
             }
             /* Also keep 4K-A 4:3 Anamorphic (0x00AE / 0x00AF / 0x00B4) admitted */
             nui_c = pvid_append_pair(ntsc_ui, nui_c, 92u, 0x00AEu);
@@ -443,7 +492,10 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
             if (mod_read_u32(VID_JT_4KA_30_U32) == 0x03FAu)
                 api->hook_patch_u32(MOD_ID_P_VID_CORE, VID_JT_4KA_30_U32, 0x03FCu);
             /* Apply full IMX410 2x2-binning DIR1/TG48/HEVC/VCL/PB1-T4 + Issue #123 LV aspect hook */
-            pvid_og3k_sync(api, og_m);
+            uint8_t og_sync_m = og_m;
+            if (g_s5d_pal_50p_guarded && og_sync_m == 2u) og_sync_m = 0u;
+            else if (g_s5d_pal_50p_guarded && og_sync_m == 3u) og_sync_m = 1u;
+            pvid_og3k_sync(api, og_sync_m);
         }
         if (st->video_true24p) {
             /* Full True 24.00p suite: 6K OG(0xEE), 5.9K(0xF2), C4K(0x9A), 4K(0xAB/0xAC), 4K-A(0xBB), FHD(0xD3/0xD4) */
@@ -636,9 +688,24 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         patched_features++;
     }
 
-    /* 4. Anamorphic Desqueeze 1.25x / 1.65x (persisted in CcDiskCfg v6) */
+    /* 4. Real 12-Halfword Anamorphic Desqueeze Persistence (s5-unlocker 9e3ada7: 0x0101 -> 0x0104) */
     if (st->video_desqueeze > 0u) {
         g_vid_desqueeze_active = st->video_desqueeze;
+        int all_desq_ok = 1;
+        for (uint32_t i = 0u; i < 6u; ++i) {
+            uint16_t rv = mod_read_u16(k_desq_rom_6[i]);
+            uint16_t dv = mod_read_u16(k_desq_dram_6[i]);
+            if ((rv != 0x0101u && rv != 0x0104u) || (dv != 0x0101u && dv != 0x0104u)) all_desq_ok = 0;
+        }
+        if (all_desq_ok) {
+            for (uint32_t i = 0u; i < 6u; ++i) {
+                if (mod_read_u16(k_desq_rom_6[i]) == 0x0101u)
+                    api->hook_patch_u16(MOD_ID_P_VID_DESQ, k_desq_rom_6[i], 0x0104u);
+                if (mod_read_u16(k_desq_dram_6[i]) == 0x0101u)
+                    mod_write_u16_dual(k_desq_dram_6[i], 0x0104u);
+            }
+            api->dcache_clean_inv(0x08A69A60u, 0x700u);
+        }
         patched_features++;
     }
 
@@ -651,7 +718,7 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         patched_features++;
     }
 
-    /* 6. Global 3D Temporal NR OFF (0x06514FBC) & Cinema Mode (11 halfwords V-Log 0% sharp/2D NR) */
+    /* 6. Global 3D Temporal NR OFF (0x06514FBC) & Cinema Mode (tear-free order per nroff_core.h!) */
     if (st->cinema_mode || st->video_3dnr_off) {
         if (mod_read_u16(VID_3DNR_YCTDNR_VA) == 0xD006u)
             api->hook_patch_u16(MOD_ID_P_VID_3DNR, VID_3DNR_YCTDNR_VA, 0xE006u);
@@ -662,16 +729,22 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
         for (uint32_t i = 0u; i < 11u; ++i)
             if (mod_read_u16(k_cinema_11[i].va) != k_cinema_11[i].stk) all_ok = 0;
         if (all_ok) {
-            for (uint32_t i = 0u; i < 11u; ++i)
-                api->hook_patch_u16(MOD_ID_P_VID_CINEMA, k_cinema_11[i].va, k_cinema_11[i].pat);
+            /* Tear-free 3-halfword order: mid(1) -> tail(2) -> head(0)! */
+            static const uint8_t k_app_order[11] = { 0u, 1u, 3u, 4u, 2u, 6u, 7u, 5u, 9u, 10u, 8u };
+            for (uint32_t i = 0u; i < 11u; ++i) {
+                uint8_t idx = k_app_order[i];
+                api->hook_patch_u16(MOD_ID_P_VID_CINEMA, k_cinema_11[idx].va, k_cinema_11[idx].pat);
+            }
+            g_nroff_applied = 1u;
         }
         patched_features++;
     }
 
     g_vid_apply_hits++;
-    api->report_status(S5_PID_VIDEO, S5_PSTAT_ACTIVE, 0u,
+    api->report_status(S5_PID_VIDEO, S5_PSTAT_ACTIVE, g_s5d_pal_50p_guarded ? 1u : 0u,
                        g_vid_apply_hits, g_vid_ui_entries, patched_features,
-                       (uint32_t)g_vid_desqueeze_active | ((uint32_t)g_vid_3k_og_active << 8));
+                       (uint32_t)g_vid_desqueeze_active | ((uint32_t)g_vid_3k_og_active << 8) |
+                       ((uint32_t)g_s5d_pal_50p_guarded << 16));
     return 1;
 }
 

@@ -20,6 +20,8 @@ SRC_FILES = [
     REPO_ROOT / "src" / "control_center.c",
     REPO_ROOT / "src" / "cc_help_zh.h",
     REPO_ROOT / "mod" / "s5_vid_catalog.h",
+    REPO_ROOT / "s5p3_pkgs" / "preflight.c",
+    REPO_ROOT / "s5p3_pkgs" / "aftune.c",
 ]
 OUT_H = REPO_ROOT / "src" / "cc_font_zh.h"
 

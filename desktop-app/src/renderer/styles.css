@@ -69,7 +69,7 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 156px 0 84px; /* Left clears macOS traffic lights; Right clears Windows overlay buttons */
+  padding: 0 14px 0 84px; /* Left clears macOS traffic lights; Right sits cleanly flush on macOS */
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
@@ -77,7 +77,7 @@ html, body, #root {
 }
 
 .app-topbar.is-win {
-  padding: 0 156px 0 16px;
+  padding: 0 156px 0 16px; /* Right clears Windows native titleBarOverlay controls */
 }
 
 .topbar-title {
@@ -187,7 +187,7 @@ html, body, #root {
 
 .chip-btn {
   flex: 1;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-card);
@@ -198,6 +198,8 @@ html, body, #root {
   align-items: center;
   justify-content: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chip-btn:hover {
@@ -225,12 +227,67 @@ html, body, #root {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .page-desc {
   color: var(--text-muted);
   font-size: 13.5px;
   margin-top: 4px;
+  text-wrap: pretty;
+}
+
+.page-desc-note {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  margin-top: 4px;
+  opacity: 0.9;
+  text-wrap: pretty;
+}
+
+.assets-sync-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.assets-sync-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.s5p3-chip {
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.s5p3-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.s5p3-chip.experimental {
+  border-color: rgba(245, 166, 35, 0.55);
+  color: var(--accent);
+}
+
+.s5p3-chip.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .card {
@@ -276,6 +333,8 @@ html, body, #root {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 

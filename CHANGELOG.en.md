@@ -6,6 +6,33 @@ All notable changes to **LUMIX S5 All-in-One** (for Panasonic Lumix DC-S5 & DC-S
 
 ---
 
+## [1.2.0-beta] — 2026-12-20 (Public Beta Prerelease)
+
+> ⚠️ **Beta Prerelease Notice (Limited Testing — Use with Caution)**: `v1.2.0-beta` has **not** undergone exhaustive real-camera testing. Known bugs remain, and certain features or option combinations **may cause freezes, stutter, or unexpected reboots** (recoverable via battery pull or flashing back official V2.90 firmware). All offline gates pass (56/56 boot integrity, 179/179 static guards, 37/37 QEMU regressions, host Dual-33³ C tests, and 8/8 LumiPrism unit tests), but do not rely on it for critical shoots and keep an official V2.90 restore card ready. **Experienced developers are warmly welcome to fork, debug, build upon this work, and contribute PRs.**
+
+### Real-Hardware Field-Test Fixes & Optimization
+- **Boot Stability & Menu Responsiveness**: Added table-driven CRC32, incremental single-plugin apply, and cached `MENU_BG.BIN`/WAV scans while retaining the proven 2 KiB bounce buffer, lock-free table init, 45-frame boot delay, and lazy `≤2 MiB` DRAM pool allocation to eliminate switch-toggle stutter.
+- **Fixed Control Center Hang & Half-Screen Rendering**: Added OpenVG context guard (`EGL_OPENVG_API == 0x30A1` + `vgGetCurrentContext()`), automatic surface-change handle invalidation, and `vgGetError()` self-healing. When VRAM exhaustion denies full-screen `VGImage`, falls back to full-surface clear + a single 64 KiB `g_strip_img` synchronized via `vgFinish()` per strip so the bottom half is never dropped.
+- **Complete Stock AF Model Suppression**: Custom AI modes (1–10) hook both HW ISP face fetch (`0x067027BC`) and Pipe 2 submit (`0x067F3938`), zero all stock face buffers in pure integer code, and execute real CEVA-XM4 `ceva_stop` → write → `ceva_start` on hot-swap; only Mode 0 (Stock) uses factory models.
+- **Real AI Autofocus Takeover**: Fixed the `0x090C663C` locked status offset (`+0x11 = 2`), added the Focus-Window Builder post-hook (`0x06702CBE`) and 3 AF area gates (`0x06701836`/`0x06701856`/`0x0661DDF2`, yielding cleanly in MF), driving real camera AF focus directly to the smoothed AI subject box.
+- **4-Part AI Tracking Stability Overhaul**: (1) Dual-threshold confidence gate (`0.45` enter / `0.33` keep + geometry filter, hiding low-conf boxes completely); (2) Highest-confidence default multi-subject priority; (3) Unified sticky tracking + anti-jump hysteresis (`+0.15` for 10 frames) + fixed-point One-Euro smoothing written back to AF & OSD; (4) `1000 ms` occlusion/exit memory holding lock cleanly without jumping to bystanders and re-acquiring in 1 frame on return.
+
+### Major Highlights
+- **UI Performance Overhaul**: 32 px dirty-strip hashing, zero-upload idle fast path, deferred SD saves, and lazy `MODS/` scanning cut QEMU GPU uploads by 50–60% on LCD, 50% on EVF, and 100% on idle frames.
+- **Vertical Quick-Picker**: Every 4+ option row opens a scrollable vertical picker on `SET` for fast selection.
+- **Full Bilingual UI & 108-Row English DISP Help**: Automatically matches camera language with manual override, covering all 8 pages and every `DISP` help popup.
+- **Luminol ABI v3 (`S5P3`) Runtime & 13 Optional Packages**: All OFF by default; adds read-only `PREFLIGHT.S5P`, live `AFTUNE.S5P`, `LIDAREYE`, `MFASST`, `CLEANSD`, `MENUKEY`, `PBBATCH`, and clearly labeled `[EXP]` plugins (`ARIA`, `HDRGM`, `ABFOCUS`, `RECMAG`, `LUMIXLAB`), plus an interactive in-camera UI3 submenu.
+- **Streaming `.cube` Parser & Q4 Dual-33³ LUT Engine**: Streams `9³ / 17³ / 33³ / 65³` `.cube` files with a 2 KiB buffer; 12-bit Q4 Dual-33³ chaining reduces V-Log→Rec.709 mean error by 67.7% vs Dual-17³.
+- **Five `v1.2` AI AF Specialist Models**: Adds dedicated `HUMAN_EYE.BIN` alongside `ALL_SUBJECTS`, `SMALL_EYE`, `WILDLIFE`, and `VEHICLE`, preserving 100% of factory `o_sc` hardware descriptors (0/66 diffs) with Mode 3 fixed to pure mammals.
+- **LumiPrism `v1.2.0` Desktop App**: Full EN/ZH interface, live 3D LUT split preview with safe ASCII filename mapping, portable `.lumirecipe.json` Film Recipe packager, 5 camera-synced scene presets, SD card health diagnostics, bundled 5 AI models with default auto-sync, built-in plugin folder pickers, and native macOS ARM64 + Windows x64 installers.
+
+### Critical Safety & Stability Fixes
+- Eliminated legacy `p_flash.c` redline writes and `p_sys.c` OSD font writes; added cross-engine hook collision checks preventing `S5P3` plugins from overwriting core plugin hooks.
+- Fixed Handheld 96MP missing-argument bug (`#12`), `hook.c` Bank 0/1 DRAM VA translation (`#1`), `p_af.c` positive Inf/NaN confidence guards, and `control_center.c` touch action ID collision and KV3 bounds checks.
+- Fixed LumiPrism official V2.90 SHA-256 verification and Windows drive-root `mkdir` `EPERM`, upgraded SD writes to atomic `.tmp → fsync → SHA-256 → rename`, and standardized all three repositories under MIT / Apache 2.0 licenses.
+
+---
+
 ## [1.1.1-beta] — 2026-12-13 (Experimental Pre-Release)
 
 > ⚠️ **Experimental Beta Disclaimer**: This is an experimental pre-release targeting real-camera feedback from `v1.1.0` and has **NOT yet been fully regression-tested on physical hardware**. Some fixes may not resolve the issue or could introduce regressions/instability in other features. Do NOT use for critical/commercial shoots. You can roll back to stable `v1.1.0` at any time by replacing `S5_MOD.BIN` and `S5_MODS/*.S5P` on your SD card.
@@ -49,7 +76,7 @@ All notable changes to **LUMIX S5 All-in-One** (for Panasonic Lumix DC-S5 & DC-S
   - Standalone **Unlimited Video Recording Time** toggle; all 44 MOV modes labeled with sensor area tags (`OG 3:2`, `Full`, `APS-C`, `APS-C 4:3`) and in-camera Favorites filtering.
 - **AF Enhancement & Open AI Subject Detection (`S5_AF.S5P`)**:
   - AF-C video anti-pulsing damping and AF-S speed/precision micro-stepping;
-  - Hot-swappable v4 36-layer CEVA-XM4 DSP models (`ALL_SUBJECTS`, `VEHICLE`, `WILDLIFE`, `SMALL_EYE`) with 11 selectable categories, direct AF area takeover, multi-subject touch selection, Tap-to-Track, and automatic box hiding in menus/playback.
+  - Hot-swappable `v1.0` 36-layer CEVA-XM4 DSP models (`ALL_SUBJECTS`, `VEHICLE`, `WILDLIFE`, `SMALL_EYE`) with 11 selectable categories, direct AF area takeover, multi-subject touch selection, Tap-to-Track, and automatic box hiding in menus/playback.
 - **Photo & Burst (`S5_PHOTO.S5P`)**:
   - Drive Dial II dedicated `H+` high-speed E-Shutter, independent E-Shutter / AF-C / Bracketing burst toggles, audible E-Shutter burst SFX, and fix for post-burst screen color striping;
   - Handheld 96MP & 60s exposure, 6K Photo 260M boost, 14-bit Live ND (ND2–ND16), 30s Time-Lapse AE, Dual Native ISO lock, and Hybrid Zoom.

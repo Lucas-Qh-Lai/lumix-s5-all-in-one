@@ -1,7 +1,7 @@
 /**
  * Exact TypeScript mirror of CcDiskCfg v6 (128 bytes) in mod/s5_shared_state.h.
  *
- * v1.1.0 Default ALL-OFF Policy:
+ * v1.2.0 Default ALL-OFF Policy:
  *  - Every feature toggle defaults to 0 (OFF) so users can enable and test features
  *    one-by-one on real hardware, then export S5_CC.CFG / JSON back to LumiPrism.
  *  - live_photo_mode is NEVER stored in CcDiskCfg (non-persistent by design).
@@ -180,15 +180,15 @@ export function createDefaultCcConfigV6(): CcDiskCfgV6 {
 }
 
 /**
- * Recommended default preset (synchronized with user's exported S5_CC.CFG + FHD 1080p 120fps unlocked & starred):
- *  - Video: 6K/5.9K/C4K60/FHD120(含录音), standalone Unlimited REC, 3K OG 48/50/60p, ALL-I, 10b S&Q, 24bit LPCM,
- *           Cinema Mode, 3D NR OFF, Favorites-only menu (11 starred formats incl. FHD Full 119.88p 0x00C6).
- *  - AF: Balanced AF-C (std damping) + Fast+Precision AF-S + All-Subjects AI + Tap-to-Track.
+ * Default preset (byte-exact match to user's exported S5_CC.CFG, CRC32 0x8C3777AC):
+ *  - Video: 6K/5.9K/C4K60/FHD120(Audio), Unlimited REC, 3K OG 48/50/60p, ALL-I, 10b S&Q, 24bit LPCM,
+ *           Cinema Mode, 3D NR OFF, Favorites-only menu (11 starred formats incl. FHD Full 119.88p).
+ *  - AF: Balanced AF-C (std damping) + Fast+Precision AF-S + All-Subjects AI + Multi-Target Tap Switch.
  *  - Photo: 96MP Handheld + 60s/High-ISO + Dial-II H+ + E-Shutter Max + AF-C Burst Max + Bracket Fast + E-Shutter SFX + 30s Timelapse AE.
- *  - Color: Realtime LUT engine ready (Fn quick bar + All Styles + 4x4 Dither + Style Bind + Playback Fix), lutSlot=0 keeps last color on boot.
+ *  - Color: Realtime LUT engine ready (Native Fn LUT hotkey + All Styles + 4x4 Dither + Style Bind + Playback Fix), lutSlot=0.
  *  - Live/Format: HLG -> 10-bit HEIC.
- *  - Flash/Monitor: TTL v4.5 + Compat + 120Hz Flash LV + M+TTL Burst + Synchro Scan + Gyroflow + Every-Shutdown Curtain; False Color OFF.
- *  - System: SD 800mA + 3.77x Playback Fix + Slot 1 Fast Probe + Safe Format + USB-C LUMIX Flow Monitor.
+ *  - Flash/Monitor: TTL v4.5 + Compat + 120Hz Flash LV + M+TTL Burst + Every-Shutdown Curtain; Synchro/Gyroflow/False Color OFF.
+ *  - System: SD 800mA + 3.77x Playback Fix + Slot 1 Fast Probe + Safe Format; USB Monitor OFF.
  */
 export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
   return {
@@ -204,14 +204,13 @@ export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
     cinemaMode: 1,
     video3dnrOff: 1,
     videoMenuPreset: 1,
-    // User's 10 starred NTSC formats + bit 42 (0x00C6 FHD Full 119.88p 10b Audio) => 11 starred formats
     vidFavMask: [5, 16, 64, 12, 27, 4],
     afEnhanceMode: 3,
     afDampingLvl: 1,
     afAfsMode: 3,
     afCdnnSdEn: 1,
     afBoxOsdHide: 0,
-    afTouchTrackEn: 2,
+    afTouchTrackEn: 1,
     hhrsMode: 1,
     hhrsExtExp: 1,
     burstHplusDial2: 1,
@@ -224,7 +223,7 @@ export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
     colorEngineMode: 0,
     lutSlot: 0,
     lutAllStyles: 1,
-    lutHotkey: 1,
+    lutHotkey: 3,
     playbackLutFix: 1,
     lutDitherOn: 1,
     lutStyleBind: 1,
@@ -233,8 +232,8 @@ export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
     ttlCompat: 1,
     flash120Mode: 1,
     mburstMode: 2,
-    synchroScanEn: 1,
-    gyroflowEn: 1,
+    synchroScanEn: 0,
+    gyroflowEn: 0,
     falseColorEn: 0,
     dofhudMode: 0,
     shutoffMode: 2,
@@ -242,7 +241,7 @@ export function createRecommendedDefaultCcConfigV6(): CcDiskCfgV6 {
     sdPlaybackFix: 1,
     sdSlot1Fast: 1,
     sdSafefmtEn: 1,
-    usbFlowMonitor: 1,
+    usbFlowMonitor: 0,
   };
 }
 
@@ -486,14 +485,14 @@ export interface ExportedProfileJson {
   rawHex: string;
 }
 
-export function serializeProfileJson(cfg: CcDiskCfgV6, appVersion = "1.1.0"): string {
+export function serializeProfileJson(cfg: CcDiskCfgV6, appVersion = "1.2.0"): string {
   const bytes = encodeCcDiskCfgV6(cfg);
   const rawHex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const obj: ExportedProfileJson = {
     schema: "lumiprism-config-v6",
     appVersion,
     exportedAt: new Date().toISOString(),
-    note: "Exported from LumiPrism v1.1.0 (live_photo_mode is intentionally non-persistent).",
+    note: "Exported from LumiPrism v1.2.0 (live_photo_mode is intentionally non-persistent).",
     config: cfg,
     rawHex,
   };
@@ -512,5 +511,132 @@ export function parseProfileJson(text: string): CcDiskCfgV6 {
   if (parsed.config && typeof parsed.config === "object") {
     return { ...createDefaultCcConfigV6(), ...parsed.config };
   }
-  throw new Error("无法识别的配置文件格式（请导入 LumiPrism v1.1.0 导出的 .json 或相机 S5_CC.CFG）");
+  throw new Error("无法识别的配置文件格式（请导入 LumiPrism v1.2.0 导出的 .json 或相机 S5_CC.CFG）");
+}
+
+export type ScenePresetId = "lut_only" | "cinema_video" | "portrait_film" | "wildlife_birds" | "street_night";
+
+export interface ScenePresetDef {
+  id: ScenePresetId;
+  labelZh: string;
+  labelEn: string;
+  summaryZh: string;
+  summaryEn: string;
+}
+
+/** 1:1 mirror of in-camera Control Center Page 8 Row 15 `cc_apply_scene_preset()` */
+export const SCENE_PRESETS: ScenePresetDef[] = [
+  {
+    id: "lut_only",
+    labelZh: "极简直出 LUT",
+    labelEn: "LUT-Only",
+    summaryZh: "仅启用色彩与系统安全插件（4×4 抗断层、全格调预览、回放防双叠、Fn2 快捷栏），零多余负担。",
+    summaryEn: "Ultra-lightweight: only S5_COLOR + S5_SYS (4x4 dither, all-style preview, playback fix, Fn2 bar).",
+  },
+  {
+    id: "cinema_video",
+    labelZh: "电影视频",
+    labelEn: "Cinema Video",
+    summaryZh: "6K/3K 片门全开、无限录像、真 24p、LPCM 24bit、影院去降噪、AF-C 阻尼、波形图与陀螺仪防抖。",
+    summaryEn: "6K/3K Open Gate, unlimited rec, True 24p, LPCM 24-bit, Cinema NR off, AF-C damping, WFM & Gyroflow.",
+  },
+  {
+    id: "portrait_film",
+    labelZh: "人像胶片",
+    labelEn: "Portrait Film",
+    summaryZh: "人眼专精 AI 模型、富士经典负片 LUT、4×4 抗断层、轻度自然人像美颜、Fn2 快捷切换与电量 HUD。",
+    summaryEn: "Human-Eye AI v1.2, Fuji Classic Chrome LUT, 4x4 dither, subtle portrait beauty, Fn2 bar & HUD.",
+  },
+  {
+    id: "wildlife_birds",
+    labelZh: "生态打鸟",
+    labelEn: "Wildlife & Birds",
+    summaryZh: "鸟眼/动物 AI v1.2 模型、拨盘 II 档 H+ 电子连拍 + AF-C 满速连拍 + 电子快门模拟声 + 120Hz 高刷。",
+    summaryEn: "Wildlife/Bird AI v1.2, Dial-II H+ E-Shutter + AF-C Max burst + shutter click SFX + 120Hz LV.",
+  },
+  {
+    id: "street_night",
+    labelZh: "暗光扫街",
+    labelEn: "Street & Night",
+    summaryZh: "全主体 AI v1.2 + 点触追焦、双拨盘防误触 H+、理光正片直出 LUT、4×4 抗断层与 Fn2 快捷栏。",
+    summaryEn: "All-Subjects AI v1.2 + Tap-to-Track, Dial-II H+, Ricoh Positive LUT, 4x4 dither & Fn2 bar.",
+  },
+];
+
+export function applyScenePreset(current: CcDiskCfgV6, presetId: ScenePresetId): CcDiskCfgV6 {
+  const next: CcDiskCfgV6 = {
+    ...createDefaultCcConfigV6(),
+    theme: current.theme,
+    vidFavMask: [...current.vidFavMask],
+    sdFname: current.sdFname,
+    styleLutMap: [...current.styleLutMap],
+    sdPlaybackFix: 1,
+    sdSafefmtEn: 1,
+    shutoffMode: 2,
+  };
+
+  if (presetId === "lut_only") {
+    next.pluginEnableMask = (1 << 3) | (1 << 7); // S5_COLOR + S5_SYS
+    next.lutDitherOn = 1;
+    next.lutAllStyles = 1;
+    next.playbackLutFix = 1;
+    next.lutHotkey = 1;
+  } else if (presetId === "cinema_video") {
+    next.pluginEnableMask = 0xff;
+    next.videoUnlock = 1;
+    next.videoUnlimitRec = 1;
+    next.video3kOg = 3;
+    next.videoTrue24p = 1;
+    next.videoLpcm24 = 1;
+    next.cinemaMode = 1;
+    next.video3dnrOff = 1;
+    next.videoMenuPreset = 1;
+    next.afEnhanceMode = 1;
+    next.afDampingLvl = 1;
+    next.afCdnnSdEn = 1;
+    next.wfmMode = 1;
+    next.cinhudMode = 1;
+    next.gyroflowEn = 1;
+    next.hwmonMode = 1;
+    next.sdPowerMode = 2;
+  } else if (presetId === "portrait_film") {
+    next.pluginEnableMask = 0xff;
+    next.afAfsMode = 3;
+    next.afCdnnSdEn = 2;
+    next.afTouchTrackEn = 1;
+    next.lutSlot = 1;
+    next.lutDitherOn = 1;
+    next.lutAllStyles = 1;
+    next.playbackLutFix = 1;
+    next.lutHotkey = 1;
+    next.beautyMode = 1;
+    next.hwmonMode = 1;
+  } else if (presetId === "wildlife_birds") {
+    next.pluginEnableMask = 0xff;
+    next.afEnhanceMode = 2;
+    next.afAfsMode = 1;
+    next.afCdnnSdEn = 4;
+    next.afTouchTrackEn = 1;
+    next.burstHplusDial2 = 1;
+    next.burstEsMode = 2;
+    next.burstAfcMode = 2;
+    next.burstEshutSound = 1;
+    next.flash120Mode = 2;
+    next.sdPowerMode = 3;
+    next.hwmonMode = 1;
+  } else if (presetId === "street_night") {
+    next.pluginEnableMask = 0xff;
+    next.afEnhanceMode = 3;
+    next.afAfsMode = 3;
+    next.afCdnnSdEn = 1;
+    next.afTouchTrackEn = 2;
+    next.burstHplusDial2 = 1;
+    next.lutSlot = 9;
+    next.lutDitherOn = 1;
+    next.lutAllStyles = 1;
+    next.playbackLutFix = 1;
+    next.lutHotkey = 1;
+    next.hwmonMode = 1;
+  }
+  return next;
 }

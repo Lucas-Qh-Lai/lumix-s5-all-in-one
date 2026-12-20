@@ -13,6 +13,9 @@ extraResources:
     filter:
       - "S5_MOD.BIN"
       - "S5_MODS/*.S5P"
+      - "MODS/*.S5P"
+      - "MODS/LIST.TXT"
+      - "S5_AF/*.BIN"
       - "MENU_BG.BIN"
       - "S5___V30.bin"
       - "SHA256SUMS.txt"

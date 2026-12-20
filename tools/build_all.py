@@ -41,7 +41,7 @@ S5_MOD_HDR_MAGIC = 0x444D3553  # "S5MD"
 S5_BASE_ID_MAGIC = 0x56423553  # "S5BV"
 S5_PLUGIN_HDR_MAGIC = 0x31503553  # "S5P1"
 S5_MOD_ABI_VERSION = 4
-S5_VERSION_PACKED = 0x00010101  # v1.1.1-beta
+S5_VERSION_PACKED = 0x00010200  # v1.2.0
 S5_BASE_CAPS_V110 = 0x0000000F  # FN_CLEAN_EXIT | REAR_TOUCH | RAW_CALLBACK | MULTI_PLUGIN
 
 # 8 Independent .S5P plugins linked into non-overlapping slots [0x07150000, 0x071F8000)
@@ -81,7 +81,7 @@ UI_VER_BUTTON_GATE_LOW = 0x0681E9A2
 UI_SUBVER_GATE_LOW = 0x0681E9DE
 PERMANENT_ECDSA_LOW = 0x068C704E
 
-# 20_osdover.bin exact-length UTF-16LE labels ("Online Manual" / "在线使用手册" / "線上手冊" -> Control Center)
+# 20_osdover.bin exact-length UTF-16LE labels (proven v1.1.1-beta in-place replacement ONLY; zero pointer table edits!)
 OSDOVER_ZH_OFF = 0x880208
 OSDOVER_ZH_TW_OFF = 0x938072
 OSDOVER_EN_OFF = 0x56CEB0
@@ -241,16 +241,35 @@ def link_obj_split_bss(obj_bytes: bytes, base_addr: int) -> tuple[bytearray, int
 
 
 def assert_elf_no_vfp(obj_raw: bytes, label: str) -> None:
-    sections, _ = parse_elf32(obj_raw)
+    sections, symbols = parse_elf32(obj_raw)
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
     vfp_mnemonics = {
         "vldr", "vstr", "vpush", "vpop", "vmov", "vadd", "vsub", "vmul",
         "vdiv", "vcmp", "vcmpe", "vcvt", "vcvtr", "vmla", "vmls", "vabs",
         "vneg", "vsqrt", "vmrs", "vmsr",
     }
-    for s in sections:
-        if (s["flags"] & 0x4) and s["data"]:
-            for insn in md.disasm(s["data"], 0):
+    # Respect ARM ELF mapping symbols ($t/$a = executable code, $d = inline literal pools)
+    maps_by_sec = {}
+    for sym in symbols:
+        nm = sym["name"]
+        if nm in ("$t", "$a", "$d") or nm.startswith(("$t.", "$a.", "$d.")):
+            maps_by_sec.setdefault(sym["st_shndx"], []).append((sym["st_value"], nm[:2]))
+    for idx, s in enumerate(sections):
+        if not ((s["flags"] & 0x4) and s["data"]):
+            continue
+        data = s["data"]
+        markers = sorted(maps_by_sec.get(idx, []))
+        if not markers:
+            ranges = [(0, len(data))]
+        else:
+            ranges = []
+            for mi, (off, kind) in enumerate(markers):
+                if kind in ("$t", "$a"):
+                    end = markers[mi + 1][0] if mi + 1 < len(markers) else len(data)
+                    if end > off:
+                        ranges.append((off, min(end, len(data))))
+        for start, end in ranges:
+            for insn in md.disasm(data[start:end], start):
                 mn = insn.mnemonic.split(".")[0]
                 if mn in vfp_mnemonics:
                     raise RuntimeError(
@@ -263,7 +282,7 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     prog = bytearray((dec_dir / "03_program.bin").read_bytes())
 
     loader_o = out_dir / "s5_loader.o"
-    clang_compile(REPO_ROOT / "loader" / "s5_loader.c", loader_o, "-Os", [REPO_ROOT / "loader"])
+    clang_compile(REPO_ROOT / "loader" / "s5_loader.c", loader_o, "-Os", [REPO_ROOT / "loader", REPO_ROOT / "mod"])
     loader_obj_raw = loader_o.read_bytes()
     assert_elf_no_vfp(loader_obj_raw, "s5_loader.o")
     payload, bss_size, syms = link_obj_split_bss(loader_obj_raw, LOADER_CAVE_LOW)
@@ -276,13 +295,15 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
     prog[loader_off:loader_off + len(payload)] = payload
 
     # Write 64-byte static S5BaseIdentity block @ 0x070FBFC0 (readable over USB & runtime)
+    import s5_version
+    vinfo = s5_version.compute_versions()
     variant_id = 2 if permanent_ecdsa else 1
-    build_tag = (b"AIO-v1.1.1-BETA" if permanent_ecdsa else b"AIO-v1.1.1-SAFE").ljust(24, b"\x00")[:24]
+    build_tag = (b"AIO-v1.2.0-UNIF" if permanent_ecdsa else b"AIO-v1.2.0-SAFE").ljust(24, b"\x00")[:24]
     ldr_crc = zlib.crc32(payload) & 0xFFFFFFFF
     id_body = struct.pack(
         "<8I",
         S5_BASE_ID_MAGIC, S5_MOD_ABI_VERSION, S5_VERSION_PACKED,
-        variant_id, S5_BASE_CAPS_V110, len(payload), ldr_crc, 0,
+        variant_id, S5_BASE_CAPS_V110, len(payload), ldr_crc, vinfo["base_version"],
     ) + build_tag
     id_crc = zlib.crc32(id_body) & 0xFFFFFFFF
     base_id_blob = id_body + struct.pack("<2I", id_crc, 0)
@@ -360,8 +381,10 @@ def build_base_program(dec_dir: Path, out_dir: Path, permanent_ecdsa: bool) -> d
 
 def build_base_postboot3(dec_dir: Path, out_dir: Path) -> dict:
     stub_o = out_dir / "pb3_stub.o"
-    clang_compile(REPO_ROOT / "loader" / "pb3_stub.c", stub_o, "-Os", [REPO_ROOT / "loader"])
-    payload, bss_size, syms = link_obj_split_bss(stub_o.read_bytes(), PB3_STUB_CAVE)
+    clang_compile(REPO_ROOT / "loader" / "pb3_stub.c", stub_o, "-Os", [REPO_ROOT / "loader", REPO_ROOT / "mod"])
+    stub_raw = stub_o.read_bytes()
+    assert_elf_no_vfp(stub_raw, "pb3_stub.o")
+    payload, bss_size, syms = link_obj_split_bss(stub_raw, PB3_STUB_CAVE)
     assert bss_size == 0
     (out_dir / "pb3_stub_payload.bin").write_bytes(payload)
 
@@ -379,6 +402,7 @@ def build_base_postboot3(dec_dir: Path, out_dir: Path) -> dict:
 
 def build_osdover(dec_dir: Path, out_dir: Path) -> dict:
     osd = bytearray((dec_dir / "20_osdover.bin").read_bytes())
+    # Exact-length in-place UTF-16LE replacement (proven v1.1.1-beta; zero pointer table edits, 0x01F3 stays stock!)
     zh_old = "在线使用手册".encode("utf-16le")
     zh_new = "控制中心".encode("utf-16le") + b"\x00\x00\x00\x00"
     zh_tw_old = "線上手冊".encode("utf-16le")
@@ -395,7 +419,10 @@ def build_osdover(dec_dir: Path, out_dir: Path) -> dict:
     osd[OSDOVER_ZH_TW_OFF:OSDOVER_ZH_TW_OFF + len(zh_tw_new)] = zh_tw_new
     osd[OSDOVER_EN_OFF:OSDOVER_EN_OFF + len(en_new)] = en_new
     (out_dir / "20_osdover.bin").write_bytes(osd)
-    return {"sha256": sha256(osd)}
+    return {
+        "sha256": sha256(osd),
+        "labels": {"0x01CA": "控制中心 / ControlCenter"},
+    }
 
 
 def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
@@ -416,7 +443,7 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
     hdr = struct.pack(
         "<8I",
         S5_MOD_HDR_MAGIC, S5_MOD_ABI_VERSION, MOD_LOAD_ADDR,
-        entry_addr, len(payload), bss_size, crc, 0x00000110,
+        entry_addr, len(payload), bss_size, crc, 0x00000120,
     )
     mod_blob = hdr + payload
     mod_out.parent.mkdir(parents=True, exist_ok=True)
@@ -424,7 +451,7 @@ def build_sd_mod(out_dir: Path, mod_out: Path) -> dict:
     return {
         "file": mod_out.name,
         "abi_version": S5_MOD_ABI_VERSION,
-        "version": "1.1.0",
+        "version": "1.2.0",
         "total_bytes": len(mod_blob),
         "load_addr": f"0x{MOD_LOAD_ADDR:08x}",
         "entry_addr": f"0x{entry_addr:08x}",
@@ -469,7 +496,7 @@ def build_plugins(build_dir: Path, plugins_out_dir: Path) -> list[dict]:
             "plugin_id": pid,
             "file": out_name,
             "source": f"plugins/{src_name}",
-            "version": "1.1.0",
+            "version": "1.2.0",
             "slot_addr": f"0x{slot_addr:08x}",
             "slot_max_bytes": slot_max,
             "total_bytes": len(blob),
@@ -491,7 +518,8 @@ def main() -> None:
     ap.add_argument("--skip-pack", action="store_true")
     args = ap.parse_args()
 
-    # 1. Always refresh payloads_embed.h and cc_font_zh.h
+    # 1. Always refresh version fingerprints, payloads_embed.h and cc_font_zh.h
+    subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "s5_version.py")], check=True)
     subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "gen_payloads_header.py")], check=True)
     subprocess.run([sys.executable, str(REPO_ROOT / "tools" / "gen_zh_font.py")], check=True)
 
@@ -503,6 +531,19 @@ def main() -> None:
     plugins_dir = args.dist_dir / "S5_MODS"
     plugins_info = build_plugins(args.build_dir, plugins_dir)
 
+    # 2b. Build optional S5P3 dynamic plugins -> dist/MODS/*.S5P
+    s5p3_builder = REPO_ROOT / "tools" / "build_s5p3.py"
+    s5p3_src_dir = REPO_ROOT / "s5p3_pkgs"
+    if s5p3_builder.exists() and s5p3_src_dir.is_dir():
+        mods_out = args.dist_dir / "MODS"
+        mods_out.mkdir(parents=True, exist_ok=True)
+        for src_c in sorted(s5p3_src_dir.glob("*.c")):
+            out_s5p = mods_out / f"{src_c.stem.upper()}.S5P"
+            cmd = [sys.executable, str(s5p3_builder), str(src_c), "-o", str(out_s5p)]
+            if src_c.stem.lower() == "lidareye":
+                cmd.append("--ext48")
+            subprocess.run(cmd, check=True)
+
     # 3. Build unified firmware base (S5___V30.bin)
     stale_stock = args.dist_dir / "S5___V30_stock_ecdsa.bin"
     if stale_stock.exists():
@@ -510,7 +551,7 @@ def main() -> None:
     variants = [
         ("permanent_ecdsa", True, "S5___V30.bin"),
     ]
-    summary = {"version": "1.1.0", "abi_version": S5_MOD_ABI_VERSION, "s5_mod": mod_info, "plugins": plugins_info, "bases": {}}
+    summary = {"version": "1.2.0", "abi_version": S5_MOD_ABI_VERSION, "s5_mod": mod_info, "plugins": plugins_info, "bases": {}}
     for label, perm_ecdsa, bin_name in variants:
         v_dir = args.build_dir / label
         v_dir.mkdir(parents=True, exist_ok=True)
@@ -550,10 +591,18 @@ def main() -> None:
     (args.build_dir / "build_manifest.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    # Write dist/SHA256SUMS.txt covering Core, 8 plugins, and both base firmware containers
+    # Write dist/SHA256SUMS.txt covering Core, 8 plugins, optional S5P3 MODS, and base firmware container
     sum_lines = [f"{mod_info['sha256']}  S5_MOD.BIN"]
     for p in plugins_info:
         sum_lines.append(f"{p['sha256']}  S5_MODS/{p['file']}")
+    mods_dir = args.dist_dir / "MODS"
+    if mods_dir.is_dir():
+        for mf in sorted(mods_dir.iterdir()):
+            if mf.is_file() and (mf.suffix.upper() == ".S5P" or mf.name.upper() == "LIST.TXT"):
+                sum_lines.append(f"{sha256(mf.read_bytes())}  MODS/{mf.name}")
+    menu_bg = args.dist_dir / "MENU_BG.BIN"
+    if menu_bg.is_file():
+        sum_lines.append(f"{sha256(menu_bg.read_bytes())}  MENU_BG.BIN")
     for label, info in summary["bases"].items():
         if info["sha256"]:
             sum_lines.append(f"{info['sha256']}  {info['bin']}")

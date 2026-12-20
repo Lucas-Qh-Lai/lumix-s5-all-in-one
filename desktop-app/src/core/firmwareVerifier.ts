@@ -56,7 +56,7 @@ export async function verifyOfficialV29Firmware(
         fileSize: size,
         sha256,
         expectedSha256,
-        reason: "SHA-256 mismatch with official Panasonic DC-S5 V2.90",
+        reason: `SHA-256 mismatch: got ${sha256}, expected ${expectedSha256}`,
       };
     }
     return {

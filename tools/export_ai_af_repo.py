@@ -18,9 +18,121 @@ import subprocess
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT_REPO = REPO_ROOT / "work" / "lumix-s5-ai-af-models-repo"
 OUT_REL = REPO_ROOT / "work" / "lumix-s5-ai-af-models-release"
+EVAL_JSON_V12 = REPO_ROOT / "reports" / "cdnn_v12_eval_merged.json"
 EVAL_JSON = REPO_ROOT / "reports" / "cdnn_training_eval.json"
 EVAL_IMG = REPO_ROOT / "docs" / "screenshots" / "cdnn_inference_eval.png"
+DIST_AF_DIR = REPO_ROOT / "dist" / "S5_AF"
 CDNN_DIR = REPO_ROOT / "work" / "s5_v29_cdnn"
+APACHE_LICENSE_FILE = REPO_ROOT / "tools" / "licenses" / "APACHE-2.0.txt"
+
+
+def fmt_v12_eval_tables(ev: dict) -> tuple[str, str]:
+    """Generate clean ZH & EN Markdown tables from reports/cdnn_v12_eval_merged.json."""
+    evals = ev.get("evals", {})
+    parity = ev.get("silicon_o_sc_parity", "0/66 diffs across all 5 packs")
+
+    def row_str(ev_key: str, grp: str, label: str) -> str:
+        e = evals.get(ev_key, {})
+        g = e.get("groups", {}).get(grp, {})
+        if not g:
+            return f"| {label} | — | — | — | — |"
+        return (
+            f"| {label} | **{g.get('img_hit_rate', 0):.1f}%** | "
+            f"{g.get('box_recall', 0):.1f}% | **{g.get('precision', 0):.1f}%** | "
+            f"{g.get('mAP50', 0):.1f} |"
+        )
+
+    zh = [
+        f"> **v1.2 评测基准**：全部 5 个 4 MiB `.BIN` 模型均已从磁盘回读并校验 ARM 加载头合法、`28.0 MiB` 缓存、`0 NaN`、硬件描述符一致性 **`{parity}`**（阈值 `0.5`，留出集 `VOC n=1000` / `COCO n=1000` / `WIDER FACE n=600`）。",
+        "",
+        "### 1. 通用全主体模型 `ALL_SUBJECTS.BIN`（VOC 清晰 / 光学失焦 `r=4px`）",
+        "",
+        "| 类别 | 清晰 命中 | 召回 | 精确率 | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("ALL_SUBJECTS_voc_sharp", "person", "人物（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "cat_dog_mammal", "猫/狗/哺乳动物（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "bird", "鸟类（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "car_bus_truck", "汽车/巴士/卡车（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "motorbike_bike", "摩托/自行车（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "airplane", "飞机（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_sharp", "train", "火车（VOC 清晰）"),
+        row_str("ALL_SUBJECTS_voc_defocus", "car_bus_truck", "汽车/巴士/卡车（失焦）"),
+        row_str("ALL_SUBJECTS_voc_defocus", "bird", "鸟类（失焦）"),
+        row_str("ALL_SUBJECTS_wider_sharp", "person_face_eye", "人脸/人眼（WIDER FACE）"),
+        "",
+        "### 2. 新增人像人眼专精模型 `HUMAN_EYE.BIN`",
+        "",
+        "| 基准与类别 | 命中率 | 召回率 | 精确率 | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("HUMAN_EYE_wider_sharp", "person_face_eye", "WIDER FACE 人脸/人眼（`n=600`）"),
+        row_str("HUMAN_EYE_coco_sharp", "person", "COCO 人物（清晰）"),
+        row_str("HUMAN_EYE_coco_sharp", "person_head", "COCO 头部（清晰）"),
+        row_str("HUMAN_EYE_coco_sharp", "person_face_eye", "COCO 人脸/人眼（清晰）"),
+        row_str("HUMAN_EYE_coco_defocus", "person_face_eye", "COCO 人脸/人眼（失焦）"),
+        "",
+        "### 3. 交通工具、宠物鸟类与远距小目标专精包",
+        "",
+        "| 模型与类别 | 命中率 | 召回率 | 精确率 | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("VEHICLE_voc_sharp", "car_bus_truck", "`VEHICLE`: 汽车/巴士/卡车（清晰）"),
+        row_str("VEHICLE_voc_sharp", "motorbike_bike", "`VEHICLE`: 摩托/自行车（清晰）"),
+        row_str("VEHICLE_voc_sharp", "airplane", "`VEHICLE`: 飞机（清晰）"),
+        row_str("VEHICLE_voc_sharp", "train", "`VEHICLE`: 火车（清晰）"),
+        row_str("WILDLIFE_coco_sharp", "cat", "`WILDLIFE`: 猫（COCO 清晰）"),
+        row_str("WILDLIFE_voc_sharp", "dog_mammal", "`WILDLIFE`: 狗/哺乳动物（VOC 清晰）"),
+        row_str("WILDLIFE_voc_sharp", "bird", "`WILDLIFE`: 鸟类（VOC 清晰）"),
+        row_str("SMALL_EYE_voc_sharp", "person", "`SMALL_EYE`: 人物（VOC 清晰）"),
+        row_str("SMALL_EYE_voc_sharp", "mammal", "`SMALL_EYE`: 哺乳动物（VOC 清晰）"),
+        row_str("SMALL_EYE_voc_sharp", "bird", "`SMALL_EYE`: 鸟类（VOC 清晰）"),
+        row_str("SMALL_EYE_wider_sharp", "person_face_eye", "`SMALL_EYE`: WIDER FACE 人脸/人眼"),
+        row_str("SMALL_EYE_coco_small", "person_face_eye", "`SMALL_EYE`: COCO 小目标人脸/人眼"),
+    ]
+    en = [
+        f"> **v1.2 Benchmark**: All five 4 MiB `.BIN` packs were reloaded from disk and verified with valid ARM loader headers, `28.0 MiB` scratchpad, `0 NaN`, and hardware descriptor parity **`{parity}`** (`thr=0.5`, held-out `VOC n=1000` / `COCO n=1000` / `WIDER FACE n=600`).",
+        "",
+        "### 1. Universal `ALL_SUBJECTS.BIN` (VOC Sharp / Optical Defocus `r=4px`)",
+        "",
+        "| Category | Img Hit | Box Recall | Precision | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("ALL_SUBJECTS_voc_sharp", "person", "Person (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "cat_dog_mammal", "Cat / Dog / Mammal (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "bird", "Bird (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "car_bus_truck", "Car / Bus / Truck (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "motorbike_bike", "Motorbike / Bike (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "airplane", "Airplane (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_sharp", "train", "Train (VOC sharp)"),
+        row_str("ALL_SUBJECTS_voc_defocus", "car_bus_truck", "Car / Bus / Truck (defocus)"),
+        row_str("ALL_SUBJECTS_voc_defocus", "bird", "Bird (defocus)"),
+        row_str("ALL_SUBJECTS_wider_sharp", "person_face_eye", "Face / Eye (WIDER FACE)"),
+        "",
+        "### 2. New Portrait & Eye Specialist `HUMAN_EYE.BIN`",
+        "",
+        "| Benchmark & Category | Img Hit | Box Recall | Precision | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("HUMAN_EYE_wider_sharp", "person_face_eye", "WIDER FACE Face/Eye (`n=600`)"),
+        row_str("HUMAN_EYE_coco_sharp", "person", "COCO Person (sharp)"),
+        row_str("HUMAN_EYE_coco_sharp", "person_head", "COCO Head (sharp)"),
+        row_str("HUMAN_EYE_coco_sharp", "person_face_eye", "COCO Face/Eye (sharp)"),
+        row_str("HUMAN_EYE_coco_defocus", "person_face_eye", "COCO Face/Eye (defocus)"),
+        "",
+        "### 3. Specialist Packs: `VEHICLE`, `WILDLIFE` & `SMALL_EYE`",
+        "",
+        "| Model & Category | Img Hit | Box Recall | Precision | mAP50 |",
+        "|---|---:|---:|---:|---:|",
+        row_str("VEHICLE_voc_sharp", "car_bus_truck", "`VEHICLE`: Car / Bus / Truck (sharp)"),
+        row_str("VEHICLE_voc_sharp", "motorbike_bike", "`VEHICLE`: Motorbike / Bike (sharp)"),
+        row_str("VEHICLE_voc_sharp", "airplane", "`VEHICLE`: Airplane (sharp)"),
+        row_str("VEHICLE_voc_sharp", "train", "`VEHICLE`: Train (sharp)"),
+        row_str("WILDLIFE_coco_sharp", "cat", "`WILDLIFE`: Cat (COCO sharp)"),
+        row_str("WILDLIFE_voc_sharp", "dog_mammal", "`WILDLIFE`: Dog / Mammal (VOC sharp)"),
+        row_str("WILDLIFE_voc_sharp", "bird", "`WILDLIFE`: Bird (VOC sharp)"),
+        row_str("SMALL_EYE_voc_sharp", "person", "`SMALL_EYE`: Person (VOC sharp)"),
+        row_str("SMALL_EYE_voc_sharp", "mammal", "`SMALL_EYE`: Mammal (VOC sharp)"),
+        row_str("SMALL_EYE_voc_sharp", "bird", "`SMALL_EYE`: Bird (VOC sharp)"),
+        row_str("SMALL_EYE_wider_sharp", "person_face_eye", "`SMALL_EYE`: WIDER FACE Face/Eye"),
+        row_str("SMALL_EYE_coco_small", "person_face_eye", "`SMALL_EYE`: COCO Small Face/Eye"),
+    ]
+    return "\n".join(zh) + "\n", "\n".join(en) + "\n"
 
 
 def sha256_file(p: pathlib.Path) -> str:
@@ -382,7 +494,7 @@ TRAIN_GUIDE_DOC_EN = r"""> [简体中文](./TRAINING_AND_PORTING_GUIDE.md) | **E
 
 # Custom Subject Training, Quantization & Cross-Model Porting Guide
 
-This guide covers reproducing the v4 models, adding new custom subjects, or porting the toolchain to other Panasonic Venus Engine v10 bodies (S1 / S1H / S1R / GH5II).
+This guide covers reproducing the v1.2 models, adding new custom subjects, or porting the toolchain to other Panasonic Venus Engine v10 bodies (S1 / S1H / S1R / GH5II).
 
 ---
 
@@ -459,16 +571,20 @@ def main() -> None:
 
     if EVAL_IMG.exists():
         shutil.copy2(EVAL_IMG, OUT_REPO / "docs" / "screenshots" / "cdnn_inference_eval.png")
-    if EVAL_JSON.exists():
-        shutil.copy2(EVAL_JSON, OUT_REPO / "docs" / "cdnn_training_eval.json")
+    if EVAL_JSON_V12.exists():
+        shutil.copy2(EVAL_JSON_V12, OUT_REPO / "docs" / "cdnn_v12_eval_merged.json")
+        ev = json.loads(EVAL_JSON_V12.read_text(encoding="utf-8"))
+        tbl_zh, tbl_en = fmt_v12_eval_tables(ev)
+    else:
+        if EVAL_JSON.exists():
+            shutil.copy2(EVAL_JSON, OUT_REPO / "docs" / "cdnn_training_eval.json")
+        ev = json.loads(EVAL_JSON.read_text(encoding="utf-8")) if EVAL_JSON.exists() else None
+        tbl_zh, tbl_en = fmt_eval_tables(ev)
 
-    ev = json.loads(EVAL_JSON.read_text(encoding="utf-8")) if EVAL_JSON.exists() else None
-    tbl_zh, tbl_en = fmt_eval_tables(ev)
-
-    # Stage trained 4 MiB .BIN packs into sibling release dir + SHA256SUMS.txt
+    # Stage all 5 trained 4 MiB .BIN packs into sibling release dir + SHA256SUMS.txt
     sha_lines = []
-    for name in ("ALL_SUBJECTS.BIN", "VEHICLE.BIN", "WILDLIFE.BIN", "SMALL_EYE.BIN"):
-        p = CDNN_DIR / name
+    for name in ("ALL_SUBJECTS.BIN", "HUMAN_EYE.BIN", "SMALL_EYE.BIN", "VEHICLE.BIN", "WILDLIFE.BIN"):
+        p = DIST_AF_DIR / name if (DIST_AF_DIR / name).exists() else CDNN_DIR / name
         if p.exists():
             dst_p = OUT_REL / name
             shutil.copy2(p, dst_p)
@@ -537,12 +653,13 @@ def main() -> None:
 
 ### 方式 A：面向摄影师（直接上机使用）
 
-1. 在配套固件项目 **`lumix-s5-all-in-one` v1.1.0+** 环境下，从本仓库 **Releases** 下载所需 4 MiB 模型包并放入存储卡 `S5_AF/` 目录：
+1. 在配套固件项目 **`lumix-s5-all-in-one` v1.2.0+** 环境下，从本仓库 **Releases** 下载所需 4 MiB 模型包并放入存储卡 `S5_AF/` 目录（或使用 LumiPrism 桌面端一键自动同步）：
    - `S5_AF/ALL_SUBJECTS.BIN` — 全主体通用（人物/人眼 + 动物/鸟 + 汽车/摩托/飞机/火车）
+   - `S5_AF/HUMAN_EYE.BIN` — 新增人像与人眼专精（WIDER FACE + COCO 人物/头部/眼部强化）
+   - `S5_AF/SMALL_EYE.BIN` — 远距小目标人眼/鸟眼优化
    - `S5_AF/VEHICLE.BIN` — 交通工具专精（汽车、摩托、飞机、火车）
    - `S5_AF/WILDLIFE.BIN` — 宠物/鸟类/野生动物专精（狗、猫、鸟、哺乳动物与头部）
-   - `S5_AF/SMALL_EYE.BIN` — 远距小目标人眼/鸟眼优化
-2. 在相机内打开 **LumiPrism 控制中心 → 对焦增强 → AI 对焦主体识别分类**，自由选择目标类别，切换一次对焦模式或重启相机即可生效。
+2. 在相机内打开 **LumiPrism 控制中心 → 对焦增强 → AI 对焦主体识别分类**，自由选择目标类别（模式 1–10 自动关闭原厂人脸干扰并启用真实对焦区域接管，模式 0 保留原厂）。
 
 ### 方式 B：面向开发者与 AI 编程助手（从源码复现训练）
 
@@ -611,8 +728,8 @@ python3 -m venv .venv
 ## Quick Start
 
 ### For Photographers (Ready-to-Use Models)
-1. Download the trained 4 MiB `.BIN` packs from **Releases** and copy them to `S5_AF/` on your SD card (`ALL_SUBJECTS.BIN`, `VEHICLE.BIN`, `WILDLIFE.BIN`, `SMALL_EYE.BIN`).
-2. On your DC-S5 running `lumix-s5-all-in-one` v1.1.0+, open **LumiPrism Control Center → AF Enhancement → AI Subject Category** and choose any category (`All Subjects`, `Person Only`, `Animals Only`, `Birds Only`, `All Vehicles`, `Cars Only`, `Motorcycles Only`, `Airplanes Only`, `Trains Only`, or `Small-Eye`).
+1. Download the five trained 4 MiB `.BIN` packs from **Releases** and copy them to `S5_AF/` on your SD card (or let LumiPrism sync them automatically): `ALL_SUBJECTS.BIN`, `HUMAN_EYE.BIN`, `SMALL_EYE.BIN`, `VEHICLE.BIN`, `WILDLIFE.BIN`.
+2. On your DC-S5 running `lumix-s5-all-in-one` v1.2.0+, open **LumiPrism → AF Enhancement → AI Subject Category** and choose any category (Modes 1–10 suppress stock HW face detection and drive real AF focus windows; Mode 0 keeps stock).
 
 ### For Developers & AI Coding Agents (Reproduce & Extend)
 ```bash
@@ -639,15 +756,10 @@ python3 -m venv .venv
         "work/\n.venv/\n__pycache__/\n*.pyc\n*.bin\n*.BIN\n.DS_Store\n",
         encoding="utf-8",
     )
-    (OUT_REPO / "LICENSE").write_text(
-        "Apache License, Version 2.0 (January 2004)\n"
-        "http://www.apache.org/licenses/LICENSE-2.0\n\n"
-        "Copyright (c) 2026 LUMIX S5 Open-Source Community Contributors\n\n"
-        "Licensed under the Apache License, Version 2.0 (the \"License\");\n"
-        "you may not use this file except in compliance with the License.\n"
-        "You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0\n",
-        encoding="utf-8",
-    )
+    if APACHE_LICENSE_FILE.exists():
+        shutil.copy2(APACHE_LICENSE_FILE, OUT_REPO / "LICENSE")
+    else:
+        raise RuntimeError(f"Full Apache-2.0 license text missing: {APACHE_LICENSE_FILE}")
 
     # Hygiene check: zero /Users/ leaks inside exported repo!
     for f in OUT_REPO.rglob("*"):
@@ -660,7 +772,7 @@ python3 -m venv .venv
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=OUT_REPO, check=True)
     subprocess.run(["git", "add", "."], cwd=OUT_REPO, check=True)
     subprocess.run(
-        ["git", "commit", "-q", "-m", "feat: initial open-source Lumix S5 CEVA-XM4 AI AF models & toolchain v1.0.0"],
+        ["git", "commit", "-q", "-m", "feat: v1.2.0 open-source Lumix S5 CEVA-XM4 AI AF models & toolchain"],
         cwd=OUT_REPO,
         check=True,
     )

@@ -65,7 +65,7 @@ def main() -> None:
     subprocess.run(["git", "init", "-b", "main"], cwd=OUT_REPO, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["git", "add", "."], cwd=OUT_REPO, check=True)
     subprocess.run(
-        ["git", "commit", "-m", "feat: initial standalone LumiPrism v1.1.0 companion repository"],
+        ["git", "commit", "-m", "feat: LumiPrism v1.2.0 standalone companion repository"],
         cwd=OUT_REPO,
         check=True,
         stdout=subprocess.DEVNULL,

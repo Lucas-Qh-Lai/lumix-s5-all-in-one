@@ -2,7 +2,7 @@
 
 # LUMIX S5 All-in-One V2 Release Notes (Archive)
 
-> Historical archive for the earlier `V2` (`ABI v3`) architecture. For the current `v1.1.0` modular release, see [README.en.md](../README.en.md) and the [Install & Upgrade Guide](INSTALL_GUIDE.en.md).
+> Historical archive for the earlier `V2` (`ABI v3`) architecture. For the current `v1.2.0` modular release, see [README.en.md](../README.en.md) and the [Install & Upgrade Guide](INSTALL_GUIDE.en.md).
 
 ## Highlights
 

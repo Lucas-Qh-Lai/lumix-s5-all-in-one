@@ -10,8 +10,8 @@
 
 | 仓库 | 定位与职责 | 发布产物 |
 |---|---|---|
-| `lumix-s5-all-in-one` | 松下初代 DC-S5 (MC801 · V2.90) 统一底座 `S5___V30.bin`、Core 控制中心、8 个独立 `.S5P` 插件与离线/QEMU 门禁 | `S5___V30.bin`、`S5_MOD.BIN`、`S5_MODS/S5_*.S5P`、`SHA256SUMS.txt` |
-| `lumiprism` | 原生跨平台桌面客户端（Electron + React 19 + TypeScript）：首次 USB-C 解锁与写卡引导、日常增量更新、机内同款配置编辑、LUT/壁纸/音效/AI 模型管理 | `LumiPrism-1.1.0-mac-arm64.dmg`<br>`LumiPrism-1.1.0-win-x64-Setup.exe` |
+| `lumix-s5-all-in-one` | 松下初代 DC-S5 (MC801 · V2.90) 统一底座 `S5___V30.bin`、Core 控制中心、8 个核心 `.S5P` 插件、`MODS/*.S5P` 动态可选插件与离线/QEMU 门禁 | `S5___V30.bin`、`S5_MOD.BIN`、`S5_MODS/S5_*.S5P`、`MODS/*.S5P`、`SHA256SUMS.txt` |
+| `lumiprism` | 原生跨平台桌面客户端（Electron + React 19 + TypeScript）：首次 USB-C 解锁与写卡引导、日常增量更新、机内同款中英配置编辑、LUT/壁纸/音效/AI 模型管理 | `LumiPrism-1.2.0-mac-arm64.dmg`<br>`LumiPrism-1.2.0-win-x64-Setup.exe` |
 
 ---
 
@@ -19,7 +19,7 @@
 
 1. **底座身份探针 `S5BaseIdentity` (`"S5BV"`, 64 B)**：
    - 静态偏移：`0x070FBFC0`（`03_program.bin`）；运行期 RAM：`0x070FC090`。
-   - 字段：`magic="S5BV"`, `abi_version=4`, `base_version_u32=0x00010100`, `variant=2`, `capabilities_mask`。
+   - 字段：`magic="S5BV"`, `abi_version=4`, `base_version_u32=0x00010200`, `variant=2`, `capabilities_mask`。
 2. **多文件插件头 `S5PluginHeader` (`"S5P1"`, 64 B)**：
    - 8 个标准文件名位于 SD 卡 `S5_MODS/`：
      `S5_VID.S5P`, `S5_AF.S5P`, `S5_PHOTO.S5P`, `S5_COLOR.S5P`, `S5_LIVE.S5P`, `S5_FLASH.S5P`, `S5_MON.S5P`, `S5_SYS.S5P`。
@@ -34,7 +34,7 @@
 
 ## 3. 固件包获取方式
 
-1. **内置离线快照**：构建桌面端安装包时将 `S5_MOD.BIN`、`S5_MODS/*.S5P`、`S5___V30.bin` 与 `SHA256SUMS.txt` 打包至 `resources/dist/`，断网可用。
+1. **内置离线快照**：构建桌面端安装包时将 `S5_MOD.BIN`、`S5_MODS/*.S5P`、`MODS/*.S5P`、`MODS/LIST.TXT`、`S5___V30.bin` 与 `SHA256SUMS.txt` 打包至 `resources/dist/`，断网可用。
 2. **本地导入**：支持拖入本地 `S5_MOD.BIN` / `*.S5P` / `S5___V30.bin`，校验头与 SHA-256 后写入 SD 卡。
 
 ---

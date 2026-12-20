@@ -7,8 +7,9 @@
 /* Direct-YCbCr JPEG Baking Hook (Core S5_MOD.BIN -> delegates to S5_COLOR.S5P when loaded,
  * with built-in 9^3 0xBEEF SD LUT fallback so SD .cube/.vlt baking works seamlessly). */
 
-static uint32_t dynamic_rgb_lut9[9u * 9u * 9u];
-static uint32_t dynamic_ycbcr_lut9[9u * 9u * 9u];
+/* Allocated lazily from mod_heap (saves 5,832 B Core .bss headroom for S5_MOD.BIN!) */
+static uint32_t *g_hook_rgb_lut9 = NULL;
+static uint32_t *g_hook_ycbcr_lut9 = NULL;
 
 static inline uint8_t clamp_u8(int v) {
     uint32_t out;
@@ -30,11 +31,28 @@ static inline unsigned get16(const unsigned char *p) {
     return (unsigned)p[0] | ((unsigned)p[1] << 8);
 }
 
-static int valid_plane(uint32_t address, uint32_t bytes, unsigned stride, unsigned width, unsigned height) {
-    return address >= 0x06000000u && address < 0xc0000000u &&
-           !(address & 31u) && stride >= width && stride <= 8192u &&
-           !(stride & 31u) && bytes >= stride * height &&
-           bytes <= 64u * 1024u * 1024u && address <= 0xc0000000u - bytes;
+/* MC801 Bank 0/1 DRAM VA translation (Bank 0 cached <0x40000000, Bank 1 MUST use uncached +0x80000000!). */
+static uint32_t plane_to_cpu_va(uint32_t addr, uint32_t bytes, unsigned stride, unsigned width, unsigned height, int *out_cached) {
+    if (out_cached) *out_cached = 0;
+    if ((addr & 31u) || stride < width || stride > 8192u || (stride & 31u)) return 0u;
+    if (bytes < stride * height || bytes > 64u * 1024u * 1024u) return 0u;
+    if (addr >= 0x06000000u && addr < 0x40000000u && addr <= 0x40000000u - bytes) {
+        if (out_cached) *out_cached = 1;
+        return addr;
+    }
+    if (addr >= 0x40000000u && addr < 0x80000000u && addr <= 0x80000000u - bytes) {
+        if (out_cached) *out_cached = 0;
+        return addr + 0x80000000u; /* Bank 1 uncached alias */
+    }
+    if (addr >= 0x86000000u && addr < 0xC0000000u && addr <= 0xC0000000u - bytes) {
+        if (out_cached) *out_cached = 1;
+        return addr - 0x80000000u; /* Map Bank 0 uncached back to cached VA */
+    }
+    if (addr >= 0xC0000000u && addr <= 0xFFFFFFFFu - bytes) {
+        if (out_cached) *out_cached = 0;
+        return addr;
+    }
+    return 0u;
 }
 
 static void cache_range(uint32_t address, uint32_t bytes, int clean_only) {
@@ -86,7 +104,7 @@ static void unpack_beef9_to_ycbcr(const uint16_t *src, uint32_t *dst_ycbcr) {
         uint32_t r8 = (r6 << 2) | (r6 >> 4);
         uint32_t g8 = (g6 << 2) | (g6 >> 4);
         uint32_t b8 = (b6 << 2) | (b6 >> 4);
-        dynamic_rgb_lut9[i] = r8 | (g8 << 8) | (b8 << 16);
+        g_hook_rgb_lut9[i] = r8 | (g8 << 8) | (b8 << 16);
     }
     unsigned idx = 0;
     for (unsigned cr_i = 0; cr_i < 9u; ++cr_i) {
@@ -99,7 +117,7 @@ static void unpack_beef9_to_ycbcr(const uint16_t *src, uint32_t *dst_ycbcr) {
             for (unsigned y_i = 0; y_i < 9u; ++y_i) {
                 int y = (int)(y_i == 8u ? 255u : (y_i << 5));
                 int rgb[3];
-                sample_rgb9_setup(dynamic_rgb_lut9, clamp_u8(y + dr), clamp_u8(y - dg), clamp_u8(y + db), rgb);
+                sample_rgb9_setup(g_hook_rgb_lut9, clamp_u8(y + dr), clamp_u8(y - dg), clamp_u8(y + db), rgb);
                 uint32_t yo = clamp_u8((77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2] + 128) >> 8);
                 uint32_t cbo = (uint32_t)((int)clamp_s8((-43 * rgb[0] - 85 * rgb[1] + 128 * rgb[2] + 128) >> 8) + 128);
                 uint32_t cro = (uint32_t)((int)clamp_s8((128 * rgb[0] - 107 * rgb[1] - 21 * rgb[2] + 128) >> 8) + 128);
@@ -187,9 +205,11 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
     if (st->magic != CC_STATE_MAGIC)
         return status;
 
+    if (status || !description)
+        return status;
     unsigned width  = get16(description + 0x1c);
     unsigned height = get16(description + 0x1e);
-    if (status || get32(description + 0x20) != 2u ||
+    if (get32(description + 0x20) != 2u ||
         width < 1600u || width > 6000u || (width & 1u) ||
         height < 720u || height > 4000u || (height & 1u))
         return status;
@@ -197,22 +217,38 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
     uint32_t y_address = get32(description), c_address = get32(description + 12);
     unsigned y_stride = get16(description + 8), c_stride = get16(description + 20);
     uint32_t y_bytes = get32(description + 4), c_bytes = get32(description + 16);
-    if (!valid_plane(y_address, y_bytes, y_stride, width, height) ||
-        !valid_plane(c_address, c_bytes, c_stride, width, height) ||
-        !(y_address + y_bytes <= c_address || c_address + c_bytes <= y_address))
+    int y_cached = 0, c_cached = 0;
+    uint32_t y_va = plane_to_cpu_va(y_address, y_bytes, y_stride, width, height, &y_cached);
+    uint32_t c_va = plane_to_cpu_va(c_address, c_bytes, c_stride, width, height, &c_cached);
+    uint32_t y_phys = y_address & 0x7FFFFFFFu;
+    uint32_t c_phys = c_address & 0x7FFFFFFFu;
+    if (!y_va || !c_va ||
+        !(y_phys + y_bytes <= c_phys || c_phys + c_bytes <= y_phys))
         return status;
+    y_address = y_va;
+    c_address = c_va;
 
     uint8_t photo_style = *(const volatile uint8_t *)(uintptr_t)0x08cc1864u;
     int is_vlog_hlg = (photo_style == 0x0au) || (photo_style == 0x0bu) || (photo_style == 0x0cu) ||
                       (photo_style >= 0x1eu && photo_style <= 0x27u);
 
-    /* Priority 1: If SpektraFilm (mode 1), Polaroid Frame (mode 2), or built-in 17^3 LUT is active,
-     * delegate directly to S5_COLOR.S5P (17^3 tetrahedral + 4x4 Bayer dithering + 81-wl film + frame) */
-    if (st->color_engine_mode == 1u || st->color_engine_mode == 2u ||
-        (st->color_engine_mode == 0u && !st->sd_lut_active && st->lut_slot > 0u &&
-         (st->lut_all_styles || is_vlog_hlg || st->lut_style_bind))) {
-        cache_range(y_address, y_stride * height, 0);
-        cache_range(c_address, c_stride * height, 0);
+    cache_range(S5_V12_EXT_STATE_BASE, sizeof(S5V12ExtState), 0);
+    const volatile S5V12ExtState *ext = (const volatile S5V12ExtState *)(uintptr_t)S5_V12_EXT_STATE_BASE;
+    int ext_ok = (ext->magic == S5_V12_EXT_MAGIC);
+    int aria_en = (ext_ok && ext->aria_log_en != 0u);
+    int wm_en   = (ext_ok && (ext->wm_mode > 0u || ext->wm_half_frame != 0u));
+    uint8_t style_idx = s5_style_to_map_idx(photo_style);
+    uint8_t bound_slot = (st->lut_style_bind && style_idx < 8u) ? st->style_lut_map[style_idx] : 0u;
+    int has_std_lut = (st->sd_lut_active || st->lut_slot > 0u || bound_slot > 0u || aria_en) &&
+                      (st->lut_all_styles || is_vlog_hlg || st->lut_style_bind || aria_en);
+
+    /* Priority 1: Delegate ALL color engine modes (Dual-33^3 / SD 33^3 / 17^3+Bayer / style-bind / ARIA /
+     * SpektraFilm / Polaroid / Watermark frames) to S5_COLOR.S5P (falls back to 9^3 only if plugin unloaded). */
+    if (y_stride == c_stride &&
+        (st->color_engine_mode == 1u || st->color_engine_mode == 2u || wm_en ||
+         (st->color_engine_mode == 0u && has_std_lut))) {
+        if (y_cached) cache_range(y_address, y_stride * height, 0);
+        if (c_cached) cache_range(c_address, c_stride * height, 0);
         HookColorReq creq;
         creq.subcmd   = 1u;
         creq.y_plane  = (uint8_t *)(uintptr_t)y_address;
@@ -223,8 +259,8 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
         creq.is_nv12  = 0u;
         creq.is_vlog  = is_vlog_hlg ? 1u : 0u;
         if (pmgr_call_custom(S5_PID_COLOR, &creq)) {
-            cache_range(y_address, y_stride * height, 1);
-            cache_range(c_address, c_stride * height, 1);
+            if (y_cached) cache_range(y_address, y_stride * height, 1);
+            if (c_cached) cache_range(c_address, c_stride * height, 1);
             return status;
         }
     }
@@ -233,7 +269,7 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
      * SAFETY (v1.1.1-beta Bug 4 fix): NEVER fall through into Priority 2 when LUT is OFF
      * (lut_slot == 0 && !sd_lut_active && !lut_style_bind), otherwise lut_all_styles == 1
      * would bake stale native V-Log Slot 1 LUTs onto normal Standard/Natural JPEGs! */
-    if (!st->sd_lut_active && st->lut_slot == 0u && !st->lut_style_bind)
+    if (!st->sd_lut_active && st->lut_slot == 0u && bound_slot == 0u)
         return status;
     int is_rtl_style = st->lut_all_styles || is_vlog_hlg || st->lut_style_bind;
     if (!is_rtl_style)
@@ -254,9 +290,17 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
         if (!raw_slot) return status;
     }
 
-    unpack_beef9_to_ycbcr(raw_slot, dynamic_ycbcr_lut9);
-    cache_range(y_address, y_stride * height, 0);
-    cache_range(c_address, c_stride * height, 0);
+    if (!g_hook_rgb_lut9) {
+        g_hook_rgb_lut9 = (uint32_t *)mod_heap_alloc_for_owner(9u * 9u * 9u * sizeof(uint32_t), 64u, -1);
+    }
+    if (!g_hook_ycbcr_lut9) {
+        g_hook_ycbcr_lut9 = (uint32_t *)mod_heap_alloc_for_owner(9u * 9u * 9u * sizeof(uint32_t), 64u, -1);
+    }
+    if (!g_hook_rgb_lut9 || !g_hook_ycbcr_lut9) return status;
+
+    unpack_beef9_to_ycbcr(raw_slot, g_hook_ycbcr_lut9);
+    if (y_cached) cache_range(y_address, y_stride * height, 0);
+    if (c_cached) cache_range(c_address, c_stride * height, 0);
 
     uint8_t strength_idx = st->lut_strength_idx & 3u;
     for (unsigned row = 0; row < height; ++row) {
@@ -265,7 +309,7 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
         for (unsigned x = 0; x < width; x += 2u) {
             unsigned cb_u = (unsigned)((int)c[x] + 128);
             unsigned cr_u = (unsigned)((int)c[x + 1u] + 128);
-            const uint32_t *p_uv = dynamic_ycbcr_lut9 + (cr_u >> 5) * 81u + (cb_u >> 5) * 9u;
+            const uint32_t *p_uv = g_hook_ycbcr_lut9 + (cr_u >> 5) * 81u + (cb_u >> 5) * 9u;
             int cb_w = (int)(cb_u & 31u), cr_w = (int)(cr_u & 31u);
             if (strength_idx == 0u) {
                 process_pair_ycbcr9(p_uv, y[x], y[x + 1u], cb_w, cr_w, cb_w >= cr_w, y + x, c + x);
@@ -281,7 +325,7 @@ int image_hook_body(int status, uint32_t image_id, unsigned char *description) {
             }
         }
     }
-    cache_range(y_address, y_stride * height, 1);
-    cache_range(c_address, c_stride * height, 1);
+    if (y_cached) cache_range(y_address, y_stride * height, 1);
+    if (c_cached) cache_range(c_address, c_stride * height, 1);
     return status;
 }

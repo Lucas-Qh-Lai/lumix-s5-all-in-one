@@ -1,8 +1,9 @@
 node_modules/
-dist/
-dist-electron/
-release/
-release.nosync/
+/dist/
+/dist-electron/
+/release/
+/release.nosync/
+/resources/dist/
 *.log
 .DS_Store
 Thumbs.db

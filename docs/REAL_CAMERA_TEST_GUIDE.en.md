@@ -1,6 +1,6 @@
 > [简体中文](./REAL_CAMERA_TEST_GUIDE.md) | **English**
 
-# LUMIX S5 All-in-One `v1.1.0` — Real-Camera Verification Checklist
+# LUMIX S5 All-in-One `v1.2.0` — Real-Camera Verification Checklist
 
 Use alongside the **[Install & Upgrade Guide](INSTALL_GUIDE.en.md)** to verify each subsystem and clean rollback on hardware.
 
@@ -8,7 +8,7 @@ Use alongside the **[Install & Upgrade Guide](INSTALL_GUIDE.en.md)** to verify e
 
 ## 1. Boot & Control Center Basics
 
-- [ ] **Zero-Button Autoload**: Insert SD card into Slot 1 and power on (~1 s autoload); open **Setup → Online Manual** to launch LumiPrism Control Center.
+- [ ] **Stable Cold Boot & Native Menu Entry**: Insert SD card into Slot 1 after battery pull and verify clean boot with zero freeze/reboot; open **Setup → Others → `ControlCenter`** (`控制中心` in Chinese) and confirm the menu label renders cleanly and steadily.
 - [ ] **Dual-Resolution UI**: Rear LCD fits full `960×640` with zero black borders or clipping; EVF switches cleanly to `1024×768` full-black backdrop and locks out rear LCD touch.
 - [ ] **Dials & Touch**: Front/rear top dials switch 8 categories, rear wheel/up-down select rows, `SET`/left-right adjust values, `DISP` opens 3-line help, half-shutter exits instantly to shoot.
 - [ ] **Auto-Save & Reload**: Toggle an option, exit, reboot, and confirm the change persists via `S5_CC.CFG`.
@@ -26,7 +26,7 @@ Use alongside the **[Install & Upgrade Guide](INSTALL_GUIDE.en.md)** to verify e
 
 ---
 
-## 3. Autofocus & v4 AI Subject Detection (`S5_AF.S5P`)
+## 3. Autofocus & AI Subject Detection (`S5_AF.S5P`)
 
 - [ ] **AF-C / AF-S Optimization**: Verify reduced video focus pulsing and faster, steadier AF-S lock on fast primes.
 - [ ] **Hot-Swap AI Categories & AF Takeover**: Cycle All Subjects / Cat & Dog / Bird / Car / Motorbike / Airplane / Train / Small Target; verify live boxes lock focus and hide completely inside native menus & playback.
@@ -49,3 +49,20 @@ Use alongside the **[Install & Upgrade Guide](INSTALL_GUIDE.en.md)** to verify e
 - [ ] **120 Hz LV / WFM / False Color / Power-Off Curtain**: Confirm smooth 120 Hz preview, False Color OFF by default, and automatic curtain close on shutdown.
 - [ ] **3.77× Playback / Safe Format / LUMIX Flow**: Confirm noticeably faster UHS-I playback entry and Safe Format preserving SD mod files.
 - [ ] **One-Click Factory Reset**: Confirm **Plugins → Factory Reset All** drops active hook count to 0 and restores stock AI model.
+
+---
+
+## `v1.2.0` Real-Camera Priority Verification Checklist
+
+> ⚠️ **Beta Prerelease Notice (Limited Testing — Use with Caution)**: `v1.2.0-beta` has **not** undergone exhaustive real-camera testing. Known bugs remain and certain scenarios **may cause freezes, stutter, or unexpected reboots** (recoverable via battery pull or flashing back official V2.90). Use with caution and do not rely on it for critical shoots; please update `S5___V30.bin` as well when upgrading from `v1.1.x`. **Developers are welcome to fork, debug, and submit PRs.**
+
+1. **Cold-Boot Stability & Menu Fluidity**: Power on from a battery pull, open native menus and `ControlCenter`, and verify clean startup plus responsive dial/touch toggling.
+2. **Extended-Use Stability & Zero Half-Screen Render**: Shoot, enter playback, switch LCD/EVF, and enter/exit `ControlCenter` repeatedly over 10+ minutes; confirm it never hangs unable to enter or renders only the top half.
+3. **Native Menu Label & Vertical Quick-Picker**: Under **Setup → Others**, confirm **`控制中心`** (ZH) / **`ControlCenter`** (EN) displays steadily, and pressing `SET` on any 4+ option row opens a scrollable vertical picker.
+4. **Stock AF Model Suppression (Stock Only in Mode 0)**: In Modes 1–10, verify factory HW face detection no longer interferes; switching back to Mode 0 cleanly restores stock AF.
+5. **Real AI Autofocus Takeover**: Place a person/vehicle off-center in Tracking / 1-Area+ / Zone+ AF with Mode 1 or 2 and half-press shutter; confirm the lens focuses onto the AI-detected subject box while MF mode stays untouched.
+6. **4-Part AI Stability Check**:
+   - **Confidence Gate**: Cluttered backgrounds no longer flash low-confidence false boxes.
+   - **Highest-Confidence Default**: With multiple subjects in frame, defaults to the highest-confidence target.
+   - **Sticky Lock**: Secondary subjects entering frame do not cause rapid lock jumping.
+   - **1 s Occlusion Memory**: Brief occlusion or brief frame exit holds lock instead of jumping to bystanders and reacquires immediately on return.

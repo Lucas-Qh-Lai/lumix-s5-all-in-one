@@ -23,7 +23,8 @@ int pb3_image_bridge(uint32_t image_id, unsigned char *description) {
     );
 
     const volatile S5ModTable *tbl = (const volatile S5ModTable *)(uintptr_t)S5_MOD_TABLE_ADDR;
-    if (tbl->magic == S5_MOD_TBL_MAGIC && tbl->loaded && tbl->on_jpeg_image)
+    if (tbl->magic == S5_MOD_TBL_MAGIC && tbl->loaded &&
+        tbl->abi_version == S5_MOD_ABI_VERSION && tbl->on_jpeg_image)
         return tbl->on_jpeg_image(status, image_id, description);
     return status;
 }

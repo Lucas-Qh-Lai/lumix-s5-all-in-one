@@ -1,10 +1,10 @@
-# AGENTS.md — AI Coding Agent 开发与验证指南（v1.1.0）
+# AGENTS.md — AI Coding Agent 开发与验证指南（v1.2.0）
 
 本文件专为使用 **Codex / Antigravity / Claude Code / Cursor** 等 AI 编程代理继续开发与扩展 `lumix-s5-all-in-one`（松下初代 **Lumix DC-S5 · `MC801` · FW V2.90** 多文件模块化整合固件及 **LumiPrism「光棱」** 桌面端）的社区开发者编写。
 
 ---
 
-## 1. 仓库结构与职责分工（v1.1.0 ABI v4）
+## 1. 仓库结构与职责分工（v1.2.0 ABI v4 + S5P3 ABI v3）
 
 ```text
 lumix-s5-all-in-one/
@@ -43,10 +43,10 @@ lumix-s5-all-in-one/
 │   ├── capture_emulator_ui.py      # Docker QEMU 抓帧并渲染 8 页 LCD + EVF 1024x768 + LUT 栏 + HUD 截图
 │   └── s5svc.py / recover.py       # 跨平台只读 USB 服务模式工具（含 probe_base_identity）与恢复助手
 ├── tests/
-│   ├── test_static_guards.py       # 111 项静态字节守卫 + 9 项 Cave 边界校验
+│   ├── test_static_guards.py       # 172 项静态字节守卫 + 9 项 Cave 边界校验
 │   ├── qemu_harness.py             # Docker QEMU ARMv7-A 双别名 MMU 仿真底座（自动挂载 8 个 .S5P）
-│   └── test_v110_full_qemu.py      # 18 项端到端 ARMv7-A 全插件仿真与 7 Bug 回归测试套件
-├── desktop-app/             # LumiPrism（「光棱」v1.1.0，Electron + React 19 + TypeScript 原生 macOS/Windows 应用）
+│   └── test_v110_full_qemu.py      # 21 项端到端 ARMv7-A 全插件仿真与 7 Bug 回归测试套件
+├── desktop-app/             # LumiPrism（「光棱」v1.2.0，Electron + React 19 + TypeScript 原生 macOS/Windows 应用）
 │   ├── src/core/            # 纯 TS 领域层：CcDiskCfg v6 (128B)、模块目录、WebUSB/WinUSB 协议、增量 SD 部署、致谢清单
 │   ├── electron/            # 主进程（macOS vibrancy + Windows 无边框控件避让 + 真安全弹出校验）
 │   └── tests/desktopCore.test.ts   # LumiPrism 自动化单测

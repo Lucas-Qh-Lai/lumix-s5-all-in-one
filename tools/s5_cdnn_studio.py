@@ -49,34 +49,52 @@ PACK_SCHEMAS: dict[str, dict] = {
         "nms_thresh": 0.30,
         "min_size": 5,
     },
+    "all_subjects": {
+        "name": "All-Subjects General Pack v1.2 (Person / Face-Eye / Animal / Bird / Vehicle / Moto)",
+        "sd_path": "A:\\S5_AF\\ALL_SUBJECTS.BIN",
+        "classes": ["__background__", "person", "person_face", "animal", "animal_head", "vehicle", "moto_bird"],
+        "ratios": [0.5, 0.667, 1.0, 1.5, 2.0],
+        "scales": [3.0, 6.0, 9.0, 16.0, 32.0],
+        "nms_thresh": 0.30,
+        "min_size": 5,
+    },
+    "human_eye": {
+        "name": "Portrait Human Body / Face / Eye Specialist Pack v1.2",
+        "sd_path": "A:\\S5_AF\\HUMAN_EYE.BIN",
+        "classes": ["__background__", "person", "person_face_eye", "person_head", "portrait_eye", "person_far", "eye_tight"],
+        "ratios": [0.5, 0.667, 1.0, 1.5, 2.0],
+        "scales": [1.6, 3.2, 6.0, 11.0, 22.0],
+        "nms_thresh": 0.30,
+        "min_size": 3,
+    },
     "small_eye": {
-        "name": "Small-Target / Distant Face-Eye & Bird Pack",
+        "name": "Small-Target / Distant Face-Eye & Bird Pack v1.2",
         "sd_path": "A:\\S5_AF\\SMALL_EYE.BIN",
         "classes": ["__background__", "person", "person_face", "animal", "animal_face", "bird", "bird_face"],
-        "ratios": [0.5, 0.75, 1.0, 1.5, 2.0],
-        "scales": [1.25, 2.5, 5.0, 10.0, 20.0],
-        "nms_thresh": 0.32,
+        "ratios": [0.5, 0.667, 1.0, 1.5, 2.0],
+        "scales": [1.5, 3.0, 6.0, 10.0, 18.0],
+        "nms_thresh": 0.30,
         "min_size": 3,
     },
     "vehicle": {
-        "name": "Vehicle & Aviation Pack (Car / Motorcycle / Airplane / Train)",
+        "name": "Vehicle & Aviation Pack v1.2 (Car / Motorcycle / Airplane / Train)",
         "sd_path": "A:\\S5_AF\\VEHICLE.BIN",
         "classes": ["__background__", "person", "person_face", "car", "motorcycle", "airplane", "train"],
         "coco_mapping": {1: [0], 2: [0], 3: [2, 5, 7], 4: [3], 5: [4], 6: [6]},
-        "ratios": [0.4, 0.7, 1.0, 1.8, 3.0],
-        "scales": [1.5, 3.5, 7.0, 14.0, 26.0],
-        "nms_thresh": 0.35,
-        "min_size": 4,
+        "ratios": [0.5, 0.667, 1.0, 1.5, 2.0],
+        "scales": [3.0, 6.0, 9.0, 16.0, 32.0],
+        "nms_thresh": 0.30,
+        "min_size": 5,
     },
     "wildlife": {
-        "name": "Pet & Wildlife Pack (Dog / Cat / Bird / Bird-Eye)",
+        "name": "Pet & Wildlife Pack v1.2 (Dog / Cat / Bird / Bird-Eye)",
         "sd_path": "A:\\S5_AF\\WILDLIFE.BIN",
         "classes": ["__background__", "person", "person_face", "dog", "cat", "bird", "bird_face"],
         "coco_mapping": {1: [0], 2: [0], 3: [16], 4: [15], 5: [14], 6: [14]},
-        "ratios": [0.5, 0.7, 1.0, 1.4, 2.0],
-        "scales": [1.0, 2.25, 4.5, 9.5, 19.0],
+        "ratios": [0.5, 0.667, 1.0, 1.5, 2.0],
+        "scales": [3.0, 6.0, 9.0, 16.0, 32.0],
         "nms_thresh": 0.30,
-        "min_size": 3,
+        "min_size": 5,
     },
 }
 
@@ -88,7 +106,7 @@ def parse_cdnn(data: bytes) -> dict:
     ver, hdr_sz, scratch_req, flags_cls = struct.unpack_from("<4I", data, 4)
     num_classes = flags_cls & 0xFFFF
     classes = []
-    for i in range(num_classes + 1):
+    for i in range(min(num_classes + 1, 7)):
         s = data[0x20 + i * 32 : 0x20 + (i + 1) * 32].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         classes.append(s)
 
@@ -168,7 +186,7 @@ def tune_cdnn_proposals(
     ratios: list[float],
     nms_thresh: float = 0.32,
     min_size: int = 3,
-    post_nms_top_n: int = 36,
+    post_nms_top_n: int = 30,
     class_labels: list[str] | None = None,
 ) -> bytes:
     """Create a 100% ARM-loader & CEVA-XM4 valid 4 MiB CDNN binary with tuned Proposal anchors/NMS."""
@@ -254,7 +272,7 @@ def main() -> None:
             ratios=sc["ratios"],
             nms_thresh=sc["nms_thresh"],
             min_size=sc["min_size"],
-            post_nms_top_n=36,
+            post_nms_top_n=30,
         )
         args.dst.parent.mkdir(parents=True, exist_ok=True)
         args.dst.write_bytes(out)
@@ -268,10 +286,10 @@ def main() -> None:
             "quantization": "Symmetric INT16 activations + INT16 SIMD-packed conv weights + INT32 dual-copy bias",
             "pack": sc,
             "training_steps": [
-                "1. Initialize 85-layer PVANET-lite backbone from decrypted stock 43_hm_d_nw.bin (or ImageNet/COCO grayscale pretrain).",
-                "2. Freeze backbone for first 5 epochs and train the 6 independent 1x1 RPN heads (rpn_cls_score1..6: 448->50) + shared rpn_bbox_pred (448->100) on COCO2017/OpenImages/WIDER-Face/CUB-200 mapped to the 6 slots.",
-                "3. Unfreeze inc4a..e + hyperfeature concat for 15 epochs of Quantization-Aware Training (QAT, symmetric int16/int8).",
-                "4. Export quantized weights back into 43_hm_d_nw.bin template using CEVA-XM4 SIMD packing (3x3: [C_out, C_in/4, 1, 36]; 1x1: [C_out_align4, C_in, 1, 1]) and place on SD at " + sc["sd_path"],
+                "1. Initialize all 65 conv layers of the 117-layer PVANET-lite graph from decrypted stock 43_hm_d_nw.bin.",
+                "2. Train all 65 layers end-to-end with Varifocal Loss (VFL), UniDet partial-annotation masking, Disk-PSF bokeh + motion blur, clean-sharp EMA self-teacher consistency, and final 4-epoch clean optical polish.",
+                "3. Aggregate cosine-tail Model Soup-3 EMA weights and run partial-annotation-aware held-out train bias calibration.",
+                "4. Pack INT16 SIMD weights + INT32 dual-copy biases with silicon-safe factory o_sc preservation (all 42 shared Concat/Pool descriptor copies untouched) and place on SD at " + sc["sd_path"],
             ],
         }
         args.dst.parent.mkdir(parents=True, exist_ok=True)

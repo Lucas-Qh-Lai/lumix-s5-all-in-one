@@ -261,11 +261,30 @@ def capture_in_qemu() -> None:
             })
             print(f"Captured {tag} ({crop_w}x{crop_h} from {surf_w}x{surf_h} disp={disp_mode}): {stats}")
 
+        # Set camera language = Simplified Chinese (6) for default ZH screenshots per D5
+        h.e.write_mem(0x0B1C3D68, bytes([6]))
         sel_rows = [0, 0, 0, 0, 0, 0, 0, 0]
         for p in range(8):
             h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
             render_one(f"cc_page{p + 1}", 1, p, sel_rows[p], 1024, 768, 960, 640, disp_mode=1)
+        # Also capture native-style vertical scrollable Quick-Picker on Page 1 Row 3 (11 AI Subject Modes, ZH + EN)!
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1, 1, 3, 0]))
+        h.gui_key(7)  # Open CC_VIS_PICKER (9) for Page 1 Row 3
+        h.gui_key(6)  # Move cursor to row 1
+        h.gui_key(6)  # Move cursor to row 2 (Human/Eye -> HUMAN_EYE.BIN)
+        render_one("cc_picker_ai", 9, 1, 3, 1024, 768, 960, 640, disp_mode=1)
+        h.e.write_mem(0x0B1C3D68, bytes([1]))  # Camera EN (1) -> English picker!
+        render_one("cc_picker_ai_en", 9, 1, 3, 1024, 768, 960, 640, disp_mode=1)
+        h.gui_key(10) # Close picker
+        h.e.write_mem(0x0B1C3D68, bytes([6]))  # Restore ZH
+        # Also capture Page 7 scrolled to row 13 (UI Language selector) & English auto-switch preview!
+        h.e.write_mem(STATE_ADDR + 0x53, bytes([0]))
+        render_one("cc_page7_lang", 1, 6, 13, 1024, 768, 960, 640, disp_mode=1)
+        h.e.write_mem(0x0B1C3D68, bytes([1]))  # Camera EN (1) -> auto English UI!
+        render_one("cc_page4_en", 1, 3, 2, 1024, 768, 960, 640, disp_mode=1)
+        h.e.write_mem(0x0B1C3D68, bytes([6]))  # Restore ZH for remaining captures
         h.e.write_mem(STATE_ADDR + 0x9A, bytes([0, 0]))
+        assert h.open_control_center() == 1
         render_one("cc_disp_help", 5, 0, 0, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_vid_favorites", 6, 0, 14, 1024, 768, 960, 640, disp_mode=1)
         render_one("cc_evf_1024x768", 1, 0, 0, 1024, 768, 1024, 768, disp_mode=2)

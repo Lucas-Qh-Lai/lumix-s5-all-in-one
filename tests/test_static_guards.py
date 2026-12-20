@@ -74,6 +74,7 @@ def main() -> None:
     checks.append(check_bytes(prog, PROG_BASE, 0x064759C6, bytes.fromhex("cdf15bfe"), "ldr_key_callsite"))
     checks.append(check_bytes(prog, PROG_BASE, 0x066BEEA6, bytes.fromhex("2de9f041"), "ui_event_prologue"))
     checks.append(check_bytes(prog, PROG_BASE, 0x0685942A, bytes.fromhex("4af0bcf8"), "setup_menu_01ca_online_manual"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06859642, bytes.fromhex("4bf05ff8"), "setup_menu_01f3_approved_reg_stock"))
     checks.append(check_bytes(prog, PROG_BASE, 0x068596AE, bytes.fromhex("ccf733fc"), "setup_menu_01b5_pixel_refresh_untouched"))
     checks.append(check_bytes(prog, PROG_BASE, 0x06475BCC, bytes.fromhex("f0f3d6fe"), "rear_touch_msg_call"))
     checks.append(check_bytes(prog, PROG_BASE, 0x0686A074, bytes.fromhex("fbf7c5f4"), "fn_lut_select"))
@@ -159,6 +160,12 @@ def main() -> None:
     checks.append(check_bytes(prog, PROG_BASE, 0x067360B6, bytes.fromhex("72f507f8"), "v110_burst_commit_eshut_bl"))
     checks.append(check_bytes(prog, PROG_BASE, 0x0647845E, bytes.fromhex("70b5"), "v110_eshut_sfx_mailbox_prologue"))
     checks.append(check_bytes(prog, PROG_BASE, 0x06702C6A, bytes.fromhex("f8f778f9"), "v110_af_subj_takeover_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x067027BC, bytes.fromhex("6ff0a5fd"), "v120_af_hw_face_fetch_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x067F3938, bytes.fromhex("93f708fc"), "v120_af_pipe2_submit_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06702CBE, bytes.fromhex("f6f78fff"), "v120_af_focus_win_bl"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06701836, bytes.fromhex("a0f53df9"), "v120_af_area_en_bl1"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x06701856, bytes.fromhex("a0f52df9"), "v120_af_area_en_bl2"))
+    checks.append(check_bytes(prog, PROG_BASE, 0x0661DDF2, bytes.fromhex("83f65ffe"), "v120_af_area_en_bl3"))
     checks.append(check_bytes(prog, PROG_BASE, 0x06703234, bytes.fromhex("044840f2"), "v110_af_hw_face_clear_fn"))
     checks.append(check_bytes(prog, PROG_BASE, 0x065D9E78, bytes.fromhex("2de9fc41"), "v110_vg_create_image"))
     checks.append(check_bytes(prog, PROG_BASE, 0x065D9EA0, bytes.fromhex("10b50446"), "v110_vg_destroy_image"))
@@ -262,6 +269,94 @@ def main() -> None:
     checks.append(check_bytes(pb1, PB1_BASE, 0x8736368A, bytes.fromhex("10b50446"), "v2_cn_lang_osd_set_lang"))
     checks.append(check_bytes(pb1, PB1_BASE, 0x8727B8F4, bytes.fromhex("e7f0c9fe"), "v2_cn_lang_pb1_set_call"))
     checks.append(check_bytes(pb1, PB1_BASE, 0x873635D8, bytes.fromhex("bdf427dd"), "v2_cn_lang_pb1_get_call"))
+
+    # v1.2.0 Source redline leak elimination & S5P3 package integrity guards
+    import re
+    import zlib
+
+    def strip_c_comments(src: str) -> str:
+        src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        return re.sub(r"//.*", "", src)
+
+    p_flash_code = strip_c_comments((REPO_ROOT / "plugins" / "p_flash.c").read_text(encoding="utf-8")).lower()
+    p_sys_code = strip_c_comments((REPO_ROOT / "plugins" / "p_sys.c").read_text(encoding="utf-8")).lower()
+    flash_no_red = ("0x86378" not in p_flash_code) and ("0x06378" not in p_flash_code)
+    sys_no_osd = "0x0f000000" not in p_sys_code
+    checks.append({"name": "v120_p_flash_zero_86378_redline", "va": "source", "expected": "absent", "actual": "absent" if flash_no_red else "FOUND", "passed": flash_no_red})
+    checks.append({"name": "v120_p_sys_zero_0f000000_osd_write", "va": "source", "expected": "absent", "actual": "absent" if sys_no_osd else "FOUND", "passed": sys_no_osd})
+    # Verify HHRS 3-arg signatures in p_photo.c (fixes all-in-one#12!)
+    p_photo_txt = (REPO_ROOT / "plugins" / "p_photo.c").read_text(encoding="utf-8")
+    hhrs_3arg_ok = ("hhrs_fuse_hook(uint32_t task, uint32_t worker, HhrsFusionArgs *arg_blk)" in p_photo_txt and
+                    "hhrs_frame_hook(void *args, uint32_t cmd, uint32_t val)" in p_photo_txt)
+    checks.append({"name": "v120_p_photo_hhrs_3arg_signatures", "va": "source", "expected": "3-arg", "actual": "3-arg" if hhrs_3arg_ok else "BROKEN", "passed": hhrs_3arg_ok})
+
+    mods_dir = REPO_ROOT / "dist" / "MODS"
+    list_txt = (mods_dir / "LIST.TXT").read_bytes()
+    list_ascii_ok = all(b < 128 for b in list_txt) and all(
+        ln.startswith("#") or not ln.strip() for ln in list_txt.decode("ascii", errors="ignore").splitlines()
+    )
+    checks.append({"name": "v120_mods_list_txt_ascii_default_off", "va": "dist/MODS/LIST.TXT", "expected": "ascii+commented", "actual": "ok" if list_ascii_ok else "bad", "passed": list_ascii_ok})
+    for pkg_name in ("HELLO.S5P", "LIDAREYE.S5P", "MFASST.S5P", "CLEANSD.S5P", "MENUKEY.S5P", "ARIA.S5P", "HDRGM.S5P", "PBBATCH.S5P"):
+        pfile = mods_dir / pkg_name
+        if not pfile.is_file():
+            checks.append({"name": f"v120_s5p3_{pkg_name}", "va": "dist/MODS", "expected": "present", "actual": "missing", "passed": False})
+            continue
+        blob = pfile.read_bytes()
+        magic, abi, entry_off, payload_sz, bss_sz, rel_n, crc_exp, flags = struct.unpack_from("<4sIIIIIII", blob, 0)
+        hdr_sz = 48 if (len(blob) >= 48 and blob[0x20:0x24] == b"S5VR") else 32
+        body = blob[hdr_sz:]
+        crc_act = zlib.crc32(body) & 0xFFFFFFFF
+        ok_hdr = (magic == b"S5P3" and abi == 3 and flags == 0 and len(body) == payload_sz + rel_n * 4 and crc_act == crc_exp and (entry_off & 1) == 1)
+        ok_ext = (hdr_sz == 48) if pkg_name == "LIDAREYE.S5P" else True
+        # Scan payload with Capstone Thumb for zero VFP/NEON
+        md_t = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+        vfp_hits = []
+        for ins in md_t.disasm(body[:payload_sz], 0x07200000):
+            if ins.mnemonic.startswith(("vadd", "vsub", "vmul", "vdiv", "vfma", "vcvt", "vpush", "vpop", "vldr", "vstr", "vmov", "vcmp", "vmrs")):
+                vfp_hits.append(ins.mnemonic)
+        passed = ok_hdr and ok_ext and not vfp_hits
+        checks.append({
+            "name": f"v120_s5p3_{pkg_name}",
+            "va": f"hdr={hdr_sz}",
+            "expected": "S5P3+CRC+zeroVFP",
+            "actual": f"magic={magic!r},abi={abi},crc_ok={crc_act == crc_exp},ext={ok_ext},vfp={len(vfp_hits)}",
+            "passed": passed,
+        })
+
+    # v1.2.0 reverse-engineering bugfix guards (AF/MF, shared 0x1D tail call, lang fallback, LUMIXLAB PB3 guard)
+    p_af_src = (REPO_ROOT / "plugins" / "p_af.c").read_text(encoding="utf-8")
+    p_af_code = strip_c_comments(p_af_src)
+    checks.append({
+        "name": "v120_p_af_filters_cmd_0x1d_and_fixes_mf_va",
+        "va": "p_af.c",
+        "expected": "r0 != 0x1Du && 0x08CC1818 && no 0x08CC84E2/0x08AA0CBF/0x090C6134",
+        "actual": f"filter={'r0 != 0x1Du' in p_af_code}, mf_ok={'0x08CC1818' in p_af_code}, bad={any(x in p_af_code for x in ('0x08CC84E2','0x08AA0CBF','0x090C6134'))}",
+        "passed": ("r0 != 0x1Du" in p_af_code) and ("0x08CC1818" in p_af_code) and not any(x in p_af_code for x in ("0x08CC84E2", "0x08AA0CBF", "0x090C6134")),
+    })
+    p_sys_code = strip_c_comments((REPO_ROOT / "plugins" / "p_sys.c").read_text(encoding="utf-8"))
+    checks.append({
+        "name": "v120_p_sys_lang_fallback_en_1",
+        "va": "p_sys.c",
+        "expected": "lang_id = 1u",
+        "actual": "found" if "lang_id = 1u;" in p_sys_code else "missing",
+        "passed": "lang_id = 1u;" in p_sys_code,
+    })
+    recmag_code = strip_c_comments((REPO_ROOT / "s5p3_pkgs" / "recmag.c").read_text(encoding="utf-8"))
+    checks.append({
+        "name": "v120_recmag_strictly_read_only",
+        "va": "recmag.c",
+        "expected": "zero writes to 0x0B3939D8",
+        "actual": "ro" if "volatile uint8_t  *)(uintptr_t)RM_VA_REC_FLAG" not in recmag_code else "mut",
+        "passed": "*(volatile" not in recmag_code,
+    })
+    llab_code = strip_c_comments((REPO_ROOT / "s5p3_pkgs" / "lumixlab.c").read_text(encoding="utf-8"))
+    checks.append({
+        "name": "v120_lumixlab_pb3_load_guard",
+        "va": "lumixlab.c",
+        "expected": "LL_PB3_LOAD_MAGIC checked before 0x87A00FFC",
+        "actual": "ok" if "LL_PB3_LOAD_MAGIC" in llab_code and "LL_NET_BOOT_MARKER" in llab_code else "missing",
+        "passed": "LL_PB3_LOAD_MAGIC" in llab_code and "LL_NET_BOOT_MARKER" in llab_code,
+    })
 
     # Disassembly probes for VG_SCISSORING, WFM, and UI table usage
     disasms = {

@@ -1,6 +1,6 @@
 > [简体中文](./DEVELOPER_ARCHITECTURE.md) | **English**
 
-# LUMIX S5 All-in-One `v1.1.0` — Developer Architecture & Reverse-Engineering Guide
+# LUMIX S5 All-in-One `v1.2.0` — Developer Architecture & Reverse-Engineering Guide
 
 > Written for firmware researchers, ARMv7-A developers, and plugin contributors. Photographers should start with [README.en.md](../README.en.md) and the [Install & Upgrade Guide](INSTALL_GUIDE.en.md).
 
@@ -41,7 +41,7 @@
 0x070FC090 - 0x070FC0CF  (64 B)    S5BaseIdentity live RAM mirror
 0x07100000 - 0x0714FFFF  (320 KB)  Core S5_MOD.BIN (Control Center UI, 2bpp 24px font, plugin mgr, hook engine)
 0x07150000 - 0x07167FFF  (96 KB)   Slot 0: S5_VID.S5P   (6K/5.9K/3K OG, FHD 120/100p w/ audio, ALL-I, LPCM24)
-0x07168000 - 0x07177FFF  (64 KB)   Slot 1: S5_AF.S5P    (AF-C/AF-S, 11-category v4 36-layer CEVA-XM4 AI AF)
+0x07168000 - 0x07177FFF  (64 KB)   Slot 1: S5_AF.S5P    (AF-C/AF-S, 11-category v1.2 117-layer PVANET-lite AI AF)
 0x07178000 - 0x0718BFFF  (80 KB)   Slot 2: S5_PHOTO.S5P (96MP 0x501, H+/E-Shutter/AF-C burst, Live ND, HZOOM, Beauty)
 0x0718C000 - 0x071A7FFF  (112 KB)  Slot 3: S5_COLOR.S5P (17³ YCbCr LUT, ARRI LogC3/K1S1, SpektraFilm, Polaroid)
 0x071A8000 - 0x071BBFFF  (80 KB)   Slot 4: S5_LIVE.S5P  (Still-only True Live Photo, HLG->HEIC, RW2->S5M2)
@@ -75,7 +75,7 @@
 # 1. Build unified S5___V30.bin + Core S5_MOD.BIN + 8 .S5P plugins (0 warnings, 0 VFP)
 .venv/bin/python tools/build_all.py
 
-# 2. Static byte guards (156) + code caves (9)
+# 2. Static byte guards (172) + code caves (9)
 .venv/bin/python tests/test_static_guards.py
 
 # 3. Boot integrity & 7 tamper-injection checks
@@ -84,8 +84,8 @@
 # 4. USB Service Mode protocol self-test
 .venv/bin/python tools/s5svc.py selftest
 
-# 5. Docker ARMv7-A QEMU 20-test full-plugin suite
-docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine python3 tests/test_v110_full_qemu.py
+# 5. Docker ARMv7-A QEMU full-plugin + S5P3 + new-feature regression suites (21 + 7 + 5)
+docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine sh -c "python3 tests/test_v110_full_qemu.py && python3 tests/test_v120_s5p3_qemu.py && python3 tests/test_v120_new_features_qemu.py"
 
 # 6. QEMU OpenVG UI capture & render (8 LCD pages + EVF 1024x768 + Favorites + LUT + HUD)
 docker run --rm -v "$PWD":/work -w /work s5-qemu:alpine python3 tools/capture_emulator_ui.py --capture

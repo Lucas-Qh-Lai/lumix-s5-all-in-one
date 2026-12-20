@@ -1,4 +1,4 @@
-name: LumiDeck Native App CI (macOS & Windows)
+name: LumiPrism Native App CI (macOS & Windows)
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
         include:
           - os: macos-latest
             platform: mac
-            artifact_cmd: npx electron-builder --mac dmg --arm64 --x64
+            artifact_cmd: npx electron-builder --mac dmg --arm64
           - os: windows-latest
             platform: win
             artifact_cmd: npx electron-builder --win nsis --x64
@@ -46,7 +46,7 @@ jobs:
       - name: Upload Installer Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: lumideck-${{ matrix.platform }}-installer
+          name: lumiprism-${{ matrix.platform }}-installer
           path: |
             desktop-app/release/*.dmg
             desktop-app/release/*.exe

@@ -56,7 +56,7 @@ static void ldr_sync_icache(uint32_t addr, uint32_t bytes) {
     /* Full clean + invalidate D-cache (DCCIMVAC) before SMP I-cache broadcast */
     ldr_dcache_range(addr, bytes, 0);
     uint32_t z = 0u;
-    /* Broadcast I-Cache & branch predictor invalidate across all 4 Cortex-A7 SMP cores */
+    /* Broadcast I-Cache & branch predictor invalidate across SMP cores (proven v1.1.1-beta sequence; no BPIALLIS) */
     __asm__ volatile(
         "mcr p15, 0, %0, c7, c1, 0\n\t" /* ICIALLUIS (Inner Shareable SMP broadcast) */
         "mcr p15, 0, %0, c7, c5, 0\n\t" /* ICIALLU   (local core I-Cache) */
@@ -68,21 +68,28 @@ static void ldr_sync_icache(uint32_t addr, uint32_t bytes) {
 }
 
 static uint32_t ldr_crc32(const uint8_t *buf, uint32_t len) {
+    /* 16-entry nibble table (64 B): ~4x faster than bit-by-bit while keeping resident loader tiny */
+    static const uint32_t k_nib[16] = {
+        0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
+        0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+        0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
+        0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu
+    };
     uint32_t crc = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < len; ++i) {
         crc ^= buf[i];
-        for (uint32_t b = 0; b < 8u; ++b)
-            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        crc = (crc >> 4) ^ k_nib[crc & 0x0Fu];
+        crc = (crc >> 4) ^ k_nib[crc & 0x0Fu];
     }
     return ~crc;
 }
 
 static volatile S5ModTable *ldr_get_table(void) {
     volatile S5ModTable *tbl = (volatile S5ModTable *)(uintptr_t)S5_MOD_TABLE_ADDR;
-    volatile S5LoaderTelem *telem = (volatile S5LoaderTelem *)(uintptr_t)S5_LOADER_TELEM_ADDR;
-    volatile S5BaseIdentity *live_id = (volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_LIVE_ADDR;
-    const volatile S5BaseIdentity *stat_id = (const volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_STATIC_ADDR;
     if (tbl->magic != S5_MOD_TBL_MAGIC) {
+        volatile S5LoaderTelem *telem = (volatile S5LoaderTelem *)(uintptr_t)S5_LOADER_TELEM_ADDR;
+        volatile S5BaseIdentity *live_id = (volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_LIVE_ADDR;
+        const volatile S5BaseIdentity *stat_id = (const volatile S5BaseIdentity *)(uintptr_t)S5_BASE_ID_STATIC_ADDR;
         volatile uint8_t *p = (volatile uint8_t *)tbl;
         for (uint32_t i = 0; i < sizeof(S5ModTable); ++i)
             p[i] = 0u;
@@ -191,10 +198,12 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
         uint32_t rem = hdr.payload_size;
         uint32_t off = 0u;
         while (rem > 0u) {
+            /* Safe proven v1.1.1-beta path: always DMA into dedicated 2 KiB bounce buffer S5_LOADER_IO_BUF_ADDR */
             uint32_t chunk = (rem > 2048u) ? 2048u : rem;
             uint32_t n = ldr_fs_read_dma(fd, io, chunk);
             if (n == 0u)
                 break;
+            if (n > chunk) n = chunk;
             for (uint32_t i = 0; i < n; ++i)
                 dst[off + i] = io[i];
             off += n;
@@ -213,9 +222,9 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
             continue;
         }
 
-        /* Boot-loop circuit breaker: 2 consecutive crashed loads of identical CRC32 -> Safe Mode */
+        /* Boot-loop circuit breaker: 2 consecutive incomplete/crashed loads of identical CRC32 -> Safe Mode */
         if (bg->magic == S5_BOOT_GUARD_MAGIC && bg->last_crc32 == crc &&
-            (bg->safe_mode || bg->in_progress || bg->fail_count >= 2u)) {
+            (bg->safe_mode || bg->fail_count >= 2u)) {
             bg->safe_mode = 1u;
             bg->in_progress = 0u;
             if (bg->fail_count < 2u)
@@ -226,7 +235,7 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
             telem->boot_fail_count = bg->fail_count;
             telem->last_load_err = 5u;
             ldr_dcache_range(S5_BOOT_GUARD_ADDR, sizeof(S5BootGuard), 0);
-            ldr_dcache_range(S5_MOD_TABLE_ADDR, sizeof(S5ModTable) + 0x80u, 0);
+            ldr_dcache_range(S5_MOD_TABLE_ADDR, 0xD0u, 0);
             __sync_lock_release(lock);
             return 0;
         }
@@ -253,8 +262,21 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
         tbl->load_err = 0u;
         tbl->safe_mode = 0u;
 
+        /* 3-layer handshake: verify optional S5_BASE_FINGERPRINT stored inside reserved0 of live_id
+         * when S5_MOD.BIN opts in via hdr.flags bit31. Mismatch does NOT trip safe_mode! */
         s5_mod_entry_fn entry = (s5_mod_entry_fn)(uintptr_t)hdr.entry_addr;
         entry(tbl);
+        if (tbl->load_err == S5_LOAD_ERR_VER_MISMATCH) {
+            bg->in_progress = 0u;
+            if (bg->fail_count > 0u) bg->fail_count--;
+            telem->boot_fail_count = bg->fail_count;
+            telem->last_load_err = S5_LOAD_ERR_VER_MISMATCH;
+            tbl->loaded = 0u;
+            ldr_dcache_range(S5_BOOT_GUARD_ADDR, sizeof(S5BootGuard), 0);
+            ldr_dcache_range(S5_MOD_TABLE_ADDR, 0xD0u, 0);
+            __sync_lock_release(lock);
+            return 0;
+        }
 
         __asm__ volatile("dmb sy" ::: "memory");
         bg->in_progress = 0u;
@@ -265,14 +287,14 @@ static int ldr_try_load_mod(volatile S5ModTable *tbl) {
         telem->safe_mode_active = 0u;
         telem->last_load_err = 0u;
         ldr_dcache_range(S5_BOOT_GUARD_ADDR, sizeof(S5BootGuard), 0);
-        ldr_dcache_range(S5_MOD_TABLE_ADDR, sizeof(S5ModTable) + 0x80u, 0);
+        ldr_dcache_range(S5_MOD_TABLE_ADDR, 0xD0u, 0);
         __sync_lock_release(lock);
         return 1;
     }
 
     tbl->load_err = last_err;
     telem->last_load_err = last_err;
-    ldr_dcache_range(S5_MOD_TABLE_ADDR, sizeof(S5ModTable) + 0x80u, 0);
+    ldr_dcache_range(S5_MOD_TABLE_ADDR, 0xD0u, 0);
     __sync_lock_release(lock);
     return 0;
 }
@@ -453,7 +475,7 @@ void ldr_egl_swap_overlay(uint32_t dpy, uint32_t surf) {
         if (ready && !tbl->probed)
             ldr_try_load_mod(tbl);
     }
-    if (tbl->loaded && tbl->on_egl_swap)
+    if (tbl->loaded && tbl->abi_version == S5_MOD_ABI_VERSION && tbl->on_egl_swap)
         tbl->on_egl_swap(dpy, surf);
 }
 

@@ -99,7 +99,7 @@ export const LumixButtonGuide: React.FC<{
         <figcaption>
           <span className="camera-guide__power">
             <span className={`camera-guide__power-dot ${stage === 2 ? "on" : ""}`} />
-            {stage === 2 ? "POWER ON · 服务模式" : "POWER OFF"}
+            {stage === 2 ? (lang === "zh" ? "POWER ON · 服务模式" : "POWER ON · Service Mode") : "POWER OFF"}
           </span>
           <button
             type="button"

@@ -16,8 +16,12 @@ export interface CameraMenuItem {
   title: string;
   desc: string;      /* 功能 + 选项 + 提示 (rendered in crisp small print directly under title) */
   tip?: string;      /* Optional short tip / caution line */
-  kind: "toggle" | "select" | "plugin_bit";
+  kind: "toggle" | "select" | "plugin_bit" | "range";
   options?: CameraMenuOption[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
   pluginBit?: number;
   get: (cfg: CcDiskCfgV6) => number;
   set: (cfg: CcDiskCfgV6, val: number) => CcDiskCfgV6;
@@ -34,21 +38,21 @@ export interface CameraMenuPage {
 
 const LUT_SLOT_OPTIONS: CameraMenuOption[] = [
   { value: 0, label: "关" },
-  { value: 1, label: "01 富士 CC (Classic Chrome)" },
-  { value: 2, label: "02 富士 NC (Classic Neg)" },
+  { value: 1, label: "01 富士 Classic Chrome" },
+  { value: 2, label: "02 富士 Classic Neg" },
   { value: 3, label: "03 富士 Velvia 鲜艳风光" },
   { value: 4, label: "04 富士 Eterna 柔光电影" },
   { value: 5, label: "05 柯达 Portra 400 人像" },
   { value: 6, label: "06 柯达 Gold 200 暖调复古" },
   { value: 7, label: "07 柯达 2383 电影印片" },
-  { value: 8, label: "08 电影暖调 (CineWarm)" },
-  { value: 9, label: "09 理光正片 (GR Positive)" },
-  { value: 10, label: "10 徕卡单色 (高反差黑白)" },
-  { value: 11, label: "11 青橙电影 (Teal & Orange)" },
-  { value: 12, label: "12 森系胶片 (Forest Matte)" },
-  { value: 13, label: "13 日系清透 (Airy Japanese)" },
-  { value: 14, label: "14 ARRI LogC3 / AWG3" },
-  { value: 15, label: "15 ARRI K1S1 Rec.709 监看" },
+  { value: 8, label: "08 电影暖调" },
+  { value: 9, label: "09 理光正片" },
+  { value: 10, label: "10 徕卡单色黑白" },
+  { value: 11, label: "11 青橙电影" },
+  { value: 12, label: "12 森系胶片" },
+  { value: 13, label: "13 日系清透" },
+  { value: 14, label: "14 ARRI LogC3" },
+  { value: 15, label: "15 ARRI K1S1 监看" },
   { value: 16, label: "16 SD卡自定义 .cube" },
 ];
 
@@ -83,12 +87,12 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
       },
       {
         id: "video_3k_og",
-        title: "3K 片门全开 (2880×1920 3:2 48/50/60p)",
-        desc: "IMX410 全传感器 2×2 合并高帧率片门全开，果冻仅 12.4–14.8ms，横竖屏剪辑自由裁切，内置拍照画幅保护。",
+        title: "3K 片门全开",
+        desc: "IMX410 全传感器 2×2 合并高帧率 2880×1920 3:2 片门全开，果冻仅 12.4–14.8ms，横竖屏剪辑自由裁切。",
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "仅 48p (NTSC)" },
+          { value: 1, label: "仅 48p" },
           { value: 2, label: "仅 60p / 50p" },
           { value: 3, label: "48 / 50 / 60p 全开" },
         ],
@@ -258,16 +262,16 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
       },
       {
         id: "af_cdnn_sd_en",
-        title: "AI 对焦主体识别分类",
-        desc: "加载 SD 卡 S5_AF/*.BIN 模型并实时热切换，自动停用原机模型并直接接管对焦区域。",
+        title: "AI 主体识别模式",
+        desc: "机内按 SET 弹出纵向快捷子菜单直选主体，自动加载 SD 卡 S5_AF/ 内对应的定制 AI 识别模型。",
         kind: "select",
         options: [
-          { value: 0, label: "关" },
+          { value: 0, label: "原厂默认" },
           { value: 1, label: "综合全主体" },
-          { value: 2, label: "仅人物 / 人眼" },
-          { value: 3, label: "仅猫狗动物" },
-          { value: 4, label: "仅鸟类 / 鸟眼" },
-          { value: 5, label: "仅交通工具" },
+          { value: 2, label: "仅人眼人脸" },
+          { value: 3, label: "仅动物猫狗" },
+          { value: 4, label: "仅鸟类鸟眼" },
+          { value: 5, label: "综合交通" },
           { value: 6, label: "仅汽车 / 巴士" },
           { value: 7, label: "仅摩托 / 骑行" },
           { value: 8, label: "仅飞机 / 航空" },
@@ -392,10 +396,10 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "ND2 (2帧)" },
-          { value: 2, label: "ND4 (4帧)" },
-          { value: 3, label: "ND8 (8帧)" },
-          { value: 4, label: "ND16 (16帧)" },
+          { value: 1, label: "ND2" },
+          { value: 2, label: "ND4" },
+          { value: 3, label: "ND8" },
+          { value: 4, label: "ND16" },
         ],
         get: (c) => c.livendMode,
         set: (c, v) => ({ ...c, livendMode: v }),
@@ -423,8 +427,8 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
       },
       {
         id: "hzoom_step",
-        title: "无级混合裁切变焦 (1.00× – 3.00×)",
-        desc: "定焦镜头平滑数字变焦，并自动将等效焦距写入照片 EXIF。",
+        title: "无级混合裁切变焦",
+        desc: "定焦镜头支持 1.00×–3.00× 平滑数字变焦，并自动将等效焦距写入照片 EXIF。",
         kind: "select",
         options: HZOOM_OPTIONS,
         get: (c) => c.hzoomStep,
@@ -519,13 +523,13 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
       {
         id: "lut_hotkey",
         title: "Fn 键实时 LUT 快捷栏",
-        desc: "在纯取景画面按机身前 Fn2 键或 Fn1/删除键直接呼出底部 LUT 快捷栏（全照片格调生效，滚动即时预览 15 款内置风格 LUT）。",
+        desc: "在取景画面按 Fn2、Fn1 或原厂 Fn 键快速切换 LUT，全照片格调均可即时预览。",
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "Fn2 前键 + 原厂选LUT（推荐）" },
-          { value: 2, label: "Fn1 删除键 + 原厂选LUT" },
-          { value: 3, label: "仅原厂 Fn 选LUT" },
+          { value: 1, label: "Fn2 前键 + 原厂选 LUT" },
+          { value: 2, label: "Fn1 删除键 + 原厂选 LUT" },
+          { value: 3, label: "仅原厂 Fn 选 LUT" },
         ],
         get: (c) => c.lutHotkey,
         set: (c, v) => ({ ...c, lutHotkey: v }),
@@ -541,9 +545,9 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
           { value: 2, label: "Fuji Pro 400H" },
           { value: 3, label: "Fuji Superia" },
           { value: 4, label: "CineStill 800T" },
-          { value: 5, label: "Ilford HP5 黑白" },
-          { value: 6, label: "Kodak Ektar 100" },
-          { value: 7, label: "Fuji Velvia 50" },
+          { value: 5, label: "Kodak Ektar 100" },
+          { value: 6, label: "Kodak Vision3 250D" },
+          { value: 7, label: "Ilford HP5 黑白" },
         ],
         get: (c) => c.filmStockIdx,
         set: (c, v) => ({ ...c, filmStockIdx: v }),
@@ -592,7 +596,7 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         options: [
           { value: 0, label: "iOS + 小红书/安卓双兼容" },
           { value: 1, label: "仅小红书/安卓 MotionPhoto" },
-          { value: 2, label: "仅 iOS 配对 (JPG+MOV)" },
+          { value: 2, label: "仅 iOS 配对" },
         ],
         get: (c) => c.livePhotoFormat,
         set: (c, v) => ({ ...c, livePhotoFormat: v }),
@@ -629,7 +633,7 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "自适应 v4.5" },
+          { value: 1, label: "智能自适应" },
           { value: 2, label: "安全单次" },
           { value: 3, label: "温和优化" },
         ],
@@ -677,8 +681,8 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "亮度波形图 (WFM)" },
-          { value: 2, label: "色彩矢量图 (VSC)" },
+          { value: 1, label: "亮度波形图" },
+          { value: 2, label: "色彩矢量图" },
         ],
         get: (c) => c.wfmMode,
         set: (c, v) => ({ ...c, wfmMode: v }),
@@ -742,11 +746,23 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
       },
       {
         id: "synchro_scan_en",
-        title: "同步扫描频闪微调 (±0.1 Hz)",
-        desc: "精细微调快门同步频率，消除 LED 屏幕与室内灯光横纹。",
+        title: "同步扫描频闪微调",
+        desc: "以 ±0.1 Hz 步进微调快门同步频率，消除 LED 屏幕与室内灯光横纹。",
         kind: "toggle",
         get: (c) => c.synchroScanEn,
         set: (c, v) => ({ ...c, synchroScanEn: v }),
+      },
+      {
+        id: "synchro_hz_off",
+        title: "Synchro Scan 防频闪频率微调",
+        desc: "以 0.1 Hz 步进微调 55.0–65.0 Hz 快门同步基准，消除 LED 屏与舞台灯条纹。",
+        kind: "range",
+        min: -50,
+        max: 50,
+        step: 1,
+        unit: " ×0.1Hz",
+        get: (c) => c.synchroHzOff,
+        set: (c, v) => ({ ...c, synchroHzOff: v }),
       },
       {
         id: "gyroflow_en",
@@ -771,8 +787,8 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         kind: "select",
         options: [
           { value: 0, label: "关" },
-          { value: 1, label: "标准景深图" },
-          { value: 2, label: "增强对比" },
+          { value: 1, label: "三色焦点图" },
+          { value: 2, label: "五色景深图" },
         ],
         get: (c) => c.dofhudMode,
         set: (c, v) => ({ ...c, dofhudMode: v }),
@@ -781,14 +797,9 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         id: "hwmon_mode",
         title: "精准电量百分比 + 三路机身温度",
         desc: "按锂电真实放电曲线显示剩余电量 % 及 CMOS / 机身温度。",
-        kind: "select",
-        options: [
-          { value: 0, label: "关" },
-          { value: 1, label: "简洁电量 + 温度" },
-          { value: 2, label: "完整三温 + 张数" },
-        ],
-        get: (c) => c.hwmonMode,
-        set: (c, v) => ({ ...c, hwmonMode: v }),
+        kind: "toggle",
+        get: (c) => (c.hwmonMode ? 1 : 0),
+        set: (c, v) => ({ ...c, hwmonMode: v ? 1 : 0 }),
       },
       {
         id: "shutoff_mode",
@@ -913,7 +924,7 @@ export const CAMERA_MENU_PAGES: CameraMenuPage[] = [
         desc: "自定义相机内 LumiPrism 控制中心的高亮强调色。",
         kind: "select",
         options: [
-          { value: 0, label: "琥珀橙（经典）" },
+          { value: 0, label: "琥珀橙" },
           { value: 1, label: "光学青蓝" },
           { value: 2, label: "翡翠绿" },
         ],
@@ -1001,7 +1012,7 @@ export function countActiveOnPage(page: CameraMenuPage, cfg: CcDiskCfgV6): numbe
   for (const item of page.items) {
     if (item.kind === "plugin_bit") {
       if (item.get(cfg) > 0) n++;
-    } else if (item.id === "theme" || item.id === "af_damping_lvl" || item.id === "lut_strength_idx" || item.id === "wfm_pos_sz" || item.id === "wfm_opacity_idx" || item.id === "film_stock_idx" || item.id === "polaroid_frame" || item.id === "live_photo_format") {
+    } else if (item.id === "theme" || item.id === "af_damping_lvl" || item.id === "lut_strength_idx" || item.id === "wfm_pos_sz" || item.id === "wfm_opacity_idx" || item.id === "film_stock_idx" || item.id === "polaroid_frame" || item.id === "live_photo_format" || item.id === "synchro_hz_off") {
       continue;
     } else if (item.get(cfg) > 0) {
       n++;
@@ -1010,16 +1021,28 @@ export function countActiveOnPage(page: CameraMenuPage, cfg: CcDiskCfgV6): numbe
   return n;
 }
 
-export function evaluateConfigWarnings(cfg: CcDiskCfgV6): string[] {
+export function evaluateConfigWarnings(cfg: CcDiskCfgV6, isEn = false): string[] {
   const w: string[] = [];
   if (cfg.ttlMode > 0) {
-    w.push("提示：已启用「TTL 预闪降延迟」，使用高速同步 (HSS) 前请先关闭此项以免过曝。");
+    w.push(
+      isEn
+        ? "Note: TTL Pre-Flash Delay Fix is ON. Disable it before using HSS flash to avoid overexposure."
+        : "提示：已启用「TTL 预闪降延迟」，使用高速同步 (HSS) 前请先关闭此项以免过曝。"
+    );
   }
   if (cfg.falseColorEn > 0) {
-    w.push("提示：已开启「LCD 伪色曝光图」，开机后机身屏幕将显示彩虹曝光伪色。");
+    w.push(
+      isEn
+        ? "Note: LCD False Color is ON. The rear LCD will show IRE exposure heatmap on boot."
+        : "提示：已开启「LCD 伪色曝光图」，开机后机身屏幕将显示彩虹曝光伪色。"
+    );
   }
   if (cfg.video3kOg >= 2 && cfg.videoUnlock > 0) {
-    w.push("说明：开启 3K 片门 60p/50p 后，原 C4K 60p/50p 10bit 槽位将显示为 2880×1920 (3:2) 3K 片门全开。");
+    w.push(
+      isEn
+        ? "Note: With 3K Open Gate 60p/50p ON, the C4K 60p/50p 10-bit slot records 2880x1920 (3:2) 3K Open Gate."
+        : "说明：开启 3K 片门 60p/50p 后，原 C4K 60p/50p 10bit 槽位将显示为 2880×1920 (3:2) 3K 片门全开。"
+    );
   }
   return w;
 }

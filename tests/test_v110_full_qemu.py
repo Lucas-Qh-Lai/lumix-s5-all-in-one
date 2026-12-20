@@ -62,9 +62,9 @@ def run_suite() -> dict:
         tag = prog[off + 32:off + 56].split(b"\x00", 1)[0].decode("ascii")
         assert magic == S5_BASE_MAGIC, f"{label} missing S5BV magic"
         assert abi == 4, f"{label} ABI mismatch: {abi}"
-        assert ver == 0x00010101, f"{label} version mismatch: {ver:#x}"
+        assert ver == 0x00010200, f"{label} version mismatch: {ver:#x}"
         assert var == expected_var, f"{label} variant mismatch: {var}"
-        assert caps == 0xF, f"{label} caps mismatch: {caps:#x}"
+        assert caps == 0x0F, f"{label} caps mismatch: {caps:#x}"
         results[f"base_identity_{label}"] = {"passed": True, "tag": tag, "abi": abi, "variant": var}
 
     build_dir = REPO_ROOT / "build" / "permanent_ecdsa"
@@ -76,7 +76,7 @@ def run_suite() -> dict:
         assert struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 4, 4))[0] == 4, "ABI v4 expected"
 
         live_magic, live_abi, live_ver, live_var = struct.unpack("<4I", h.e.read_mem(BASE_ID_LIVE, 16))
-        assert (live_magic, live_abi, live_ver, live_var) == (S5_BASE_MAGIC, 4, 0x00010101, 2)
+        assert (live_magic, live_abi, live_ver, live_var) == (S5_BASE_MAGIC, 4, 0x00010200, 2)
 
         active_plugins = h.state_byte(0x55)
         active_hooks = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
@@ -87,7 +87,7 @@ def run_suite() -> dict:
         for pid in range(8):
             rec = h.e.read_mem(PLUGIN_STAT + pid * 44, 44)
             loaded, enabled, st_code, _rc, ver_u32 = struct.unpack_from("<4BI", rec, 0)
-            assert loaded == 1 and enabled == 1 and st_code == 1 and ver_u32 == 0x00010101, (
+            assert loaded == 1 and enabled == 1 and st_code == 1 and ver_u32 == 0x00010200, (
                 f"Plugin {pid} clean boot state bad: {(loaded, enabled, st_code, hex(ver_u32))}"
             )
         results["default_all_off_and_8_plugins_loaded"] = {
@@ -167,13 +167,16 @@ def run_suite() -> dict:
         h.gui_key(7)  # row 0: video_unlock = 1
         assert struct.unpack("<H", h.e.read_mem(0x068261B6, 2))[0] == 0x4628, "video_unlock wrongly unlocked 30m limit!"
         # Now enable standalone video_unlimit_rec (row 1) + 3K OG (row 2), True 24p (row 3), ALL-I (row 5), Cinema (row 11), 3D NR (row 12), Menu Mode (row 13)
-        for r in (1, 2, 3, 5, 11, 12, 13):
+        for r in (1, 3, 5, 11, 12):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
-            h.gui_key(7)  # SET
-        # Step Row 2 (video_3k_og) from 1 -> 3 (All 48/50/60p)
+            h.gui_key(7)  # SET toggle for 2/3-option rows
+        # >=4-option enum rows step directly via Right arrow (key 4); SET opens CC_VIS_PICKER!
         h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))
-        h.gui_key(7)  # 2 = 60/50p
-        h.gui_key(7)  # 3 = All 48/50/60p
+        h.gui_key(4)  # 1
+        h.gui_key(4)  # 2 = 60/50p
+        h.gui_key(4)  # 3 = All 48/50/60p
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([13]))
+        h.gui_key(4)  # 1 = Favorites Only
         assert h.state_byte(0x0C) == 1 and h.state_byte(0xA3) == 1 and h.state_byte(0x0D) == 3 and h.state_byte(0x0E) == 1 and h.state_byte(0x16) == 1
         assert struct.unpack("<H", h.e.read_mem(0x068261B6, 2))[0] == 0x2000, "Standalone video_unlimit_rec failed to patch 0x068261B6!"
         assert h.state_byte(0x90) == 1, "video_menu_preset not switched to 1 (Favorites Only)"
@@ -216,18 +219,26 @@ def run_suite() -> dict:
         # Seed live 4 MiB CDNN buffer pointer (0x08AA7AE4) & stock 2-class model flag (0x08AA7B70=1)
         h.e.write_mem(0x08AA7AE4, struct.pack("<I", 0x0A100000))
         h.e.write_mem(0x08AA7B70, b"\x01")
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0 = AF-C mode
-        h.gui_key(7)  # SET -> mode=1 (Video Anti-Pulse)
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 0]))  # Page 1, Row 0 = AF-C mode (4 opts)
+        h.gui_key(4)  # Right -> mode=1 (Video Anti-Pulse)
         assert h.state_byte(0x18) == 1
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))     # Page 1, Row 2 = AF-S mode
-        h.gui_key(7)  # 1=Fast
-        h.gui_key(7)  # 2=Precision
-        h.gui_key(7)  # 3=Fast+Precision
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([2]))     # Page 1, Row 2 = AF-S mode (4 opts)
+        h.gui_key(4)  # 1=Fast
+        h.gui_key(4)  # 2=Precision
+        h.gui_key(4)  # 3=Fast+Precision
         assert h.state_byte(0x91) == 3, f"af_afs_mode expected 3, got {h.state_byte(0x91)}"
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))     # Page 1, Row 3 = AI Subject Category (cycle -> 7=Moto Only, mask 0x08)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))     # Page 1, Row 3 = AI Subject Category (11 opts)
+        # Verify native-style CC_VIS_PICKER submenu: SET opens picker (9), Down/Wheel scrolls, BACK cancels, SET commits!
+        h.gui_key(7)
+        assert h.state_byte(0x04) == 9, f"Expected CC_VIS_PICKER (9) on AI Subject Category SET, got {h.state_byte(0x04)}"
+        h.gui_key(6)  # Down -> cursor 1
+        h.gui_key(10) # BACK cancels without mutating value
+        assert h.state_byte(0x04) == 1 and h.state_byte(0x1A) == 0, "CC_VIS_PICKER cancel mutated value!"
+        h.gui_key(7)  # Re-open picker
         for _ in range(7):
-            h.gui_key(7)
-        assert h.state_byte(0x1A) == 7, f"af_cdnn_sd_en expected 7 (Moto Only), got {h.state_byte(0x1A)}"
+            h.gui_key(6)  # Scroll down to 7 = Moto Only (mask 0x08)
+        h.gui_key(7)  # Commit Moto Only
+        assert h.state_byte(0x04) == 1 and h.state_byte(0x1A) == 7, f"af_cdnn_sd_en expected 7 (Moto Only), got {h.state_byte(0x1A)}"
         # Verify stock 2-class flash model (0x08AA7B70) is IMMEDIATELY disabled when custom AI is active!
         assert h.e.read_mem(0x08AA7B70, 1)[0] == 0, "Stock 2-class model 0x08AA7B70 was NOT disabled when custom AI active!"
         # Verify default af_touch_track_en == 0 NEVER hijacks LiveView touches (0 conflict with stock Touch AF!)
@@ -379,11 +390,204 @@ def run_suite() -> dict:
         h.e.write_mem(dets_va, empty_dets)
         call_dsp_out(hdr_va)
         inj_cls, _, ix1, iy1, ix2, iy2 = struct.unpack_from("<BBHHHH", h.e.read_mem(dets_va, 40 * 16), 20 * 16)
-        cdnn_box = struct.unpack("<IIIIB", h.e.read_mem(0x090C663C, 17))
-        assert inj_cls == 3 and cdnn_box[4] == 1 and cdnn_box[0] == ix1, f"Tap-to-Track HW AF injection failed: {(inj_cls, ix1, iy1, ix2, iy2)} vs {cdnn_box}"
+        cdnn_box = struct.unpack("<IIIIBB", h.e.read_mem(0x090C663C, 18))
+        assert inj_cls == 3 and cdnn_box[5] == 2 and cdnn_box[0] == ix1, f"Tap-to-Track HW AF injection failed: {(inj_cls, ix1, iy1, ix2, iy2)} vs {cdnn_box}"
         results["af_tap_to_track_auto_extent_and_moving_lock"] = {
             "passed": True, "auto_extent_wh": [est_w, est_h], "tracked_center": [trk_cx, trk_cy], "conf": b2[7],
         }
+        # 6d2. Verify Mode 2 (Human/Eye) -> HUMAN_EYE.BIN fallback (SMALL_EYE/ALL_SUBJECTS w/ mask 0x03) AND Mode 3 pure mammal mask 0x0C!
+        def make_fake_cdnn(ncls: int = 6) -> bytes:
+            b = bytearray(128)
+            struct.pack_into("<IIIIHH", b, 0, 0x4E4E4443, 1, 128, 0x00100000, ncls, 0)
+            return bytes(b)
+
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))     # CC_VIS_MENU
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 3]))  # Page 1, Row 3 = AI Subject Category
+        # Put ONLY ALL_SUBJECTS.BIN (no HUMAN_EYE.BIN, no SMALL_EYE.BIN) on virtual SD -> Mode 2 MUST fall back to pack 1 w/ mask 0x03!
+        h.files.pop("A:\\S5_AF\\HUMAN_EYE.BIN", None)
+        h.files.pop("A:\\S5_AF\\SMALL_EYE.BIN", None)
+        h.files["A:\\S5_AF\\ALL_SUBJECTS.BIN"] = make_fake_cdnn(6)
+        h.gui_key(7)  # Open picker
+        assert h.state_byte(0x04) == 9
+        # Cursor is currently at 7 -> move up 5 to 2 (Human/Eye)
+        for _ in range(5):
+            h.gui_key(5)
+        h.gui_key(7)  # Commit Mode 2
+        assert h.state_byte(0x1A) == 2
+        fb_dets = bytearray(40 * 16)
+        struct.pack_into("<BBHHHHHI", fb_dets, 0 * 16, 1, 0, 10, 10, 80, 180, 0, 0x3F666666)   # Person (1 -> KEEP)
+        struct.pack_into("<BBHHHHHI", fb_dets, 10 * 16, 2, 0, 25, 18, 55, 48, 0, 0x3F59999A)   # Face/Eye (2 -> KEEP)
+        struct.pack_into("<BBHHHHHI", fb_dets, 20 * 16, 3, 0, 100, 50, 200, 150, 0, 0x3F4CCCCD) # Dog/Car (3 -> MASKED!)
+        h.e.write_mem(dets_va, bytes(fb_dets))
+        call_dsp_out(hdr_va)
+        fb_out = h.e.read_mem(dets_va, 40 * 16)
+        assert fb_out[0 * 16] == 1 and fb_out[10 * 16] == 2 and fb_out[20 * 16] == 0, (
+            f"Mode 2 fallback mask 0x03 violated: cls={[fb_out[0], fb_out[160], fb_out[320]]}"
+        )
+        fb_pack = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))[7]
+        assert fb_pack == 1, f"Mode 2 fallback expected loaded pack_idx=1 (ALL_SUBJECTS), got {fb_pack}"
+
+        # Now place HUMAN_EYE.BIN -> switch to Mode 3 (pure mammal 0x0C) first, check birds masked, then back to Mode 2 and check tight_eye(4) wins!
+        h.files["A:\\S5_AF\\HUMAN_EYE.BIN"] = make_fake_cdnn(6)
+        h.files["A:\\S5_AF\\WILDLIFE.BIN"] = make_fake_cdnn(6)
+        h.gui_key(4)  # Mode 3 = Mammals (Dogs/Cats), mask 0x0C (NO birds!)
+        assert h.state_byte(0x1A) == 3
+        wl_dets = bytearray(40 * 16)
+        struct.pack_into("<BBHHHHHI", wl_dets, 20 * 16, 3, 0, 20, 40, 100, 140, 0, 0x3F4CCCCD)  # Dog (3 -> KEEP)
+        struct.pack_into("<BBHHHHHI", wl_dets, 21 * 16, 5, 0, 140, 20, 190, 70, 0, 0x3F700000)  # Bird (5 -> MASKED!)
+        struct.pack_into("<BBHHHHHI", wl_dets, 30 * 16, 4, 0, 210, 60, 290, 160, 0, 0x3F59999A) # Cat (4 -> KEEP + promoted!)
+        struct.pack_into("<BBHHHHHI", wl_dets, 31 * 16, 6, 0, 300, 20, 350, 60, 0, 0x3F700000)  # Bird head (6 -> MASKED!)
+        h.e.write_mem(dets_va, bytes(wl_dets))
+        call_dsp_out(hdr_va)
+        wl_out = h.e.read_mem(dets_va, 40 * 16)
+        assert wl_out[20 * 16] == 4 and wl_out[21 * 16] == 3 and wl_out[30 * 16] == 0, (
+            f"Mode 3 pure mammal mask 0x0C leaked birds or failed highest-conf sort (Cat 0.85 > Dog 0.80): {[wl_out[320], wl_out[336], wl_out[480]]}"
+        )
+
+        h.gui_key(3)  # Back to Mode 2 with HUMAN_EYE.BIN present!
+        he_dets = bytearray(40 * 16)
+        struct.pack_into("<BBHHHHHI", he_dets, 0 * 16, 1, 0, 10, 10, 120, 220, 0, 0x3F700000)   # Body (1, rank 1)
+        struct.pack_into("<BBHHHHHI", he_dets, 10 * 16, 2, 0, 40, 20, 90, 75, 0, 0x3F600000)    # Face (2, rank 4)
+        struct.pack_into("<BBHHHHHI", he_dets, 30 * 16, 4, 0, 52, 36, 68, 48, 0, 0x3F400000)    # Tight eye (4, rank 6 -> WINS!)
+        h.e.write_mem(dets_va, bytes(he_dets))
+        call_dsp_out(hdr_va)
+        he_out = h.e.read_mem(dets_va, 40 * 16)
+        he_pack = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))[7]
+        assert he_pack == 5, f"Expected HUMAN_EYE pack_idx=5 when file present, got {he_pack}"
+        assert he_out[10 * 16] == 4 and he_out[11 * 16] == 2 and he_out[30 * 16] == 0, (
+            f"HUMAN_EYE group-safe promotion failed: dets[10]={he_out[160]}, dets[11]={he_out[176]}, dets[30]={he_out[480]}"
+        )
+        results["v120_picker_submenu_and_human_eye_fallback"] = {"passed": True, "fallback_pack": fb_pack, "specialist_pack": he_pack}
+
+        # Restore Mode 7 & clean fake files before remaining tests
+        h.files.pop("A:\\S5_AF\\HUMAN_EYE.BIN", None)
+        h.files.pop("A:\\S5_AF\\WILDLIFE.BIN", None)
+        h.files.pop("A:\\S5_AF\\ALL_SUBJECTS.BIN", None)
+        for _ in range(5):
+            h.gui_key(4)
+
+        # 6d3. Real-Hardware Issue 3/4/5 Verification:
+        #   - Stock HW face (0x067027BC) & pipe 2 (0x067F3938) total suppression
+        #   - CEVA-XM4 stop/start hot-reload
+        #   - Focus-Window Builder post-hook (0x06702CBE) real AF takeover (+0x11=2)
+        #   - Dual-threshold confidence gate, multi-subject highest-conf, sticky tracking, 1000ms occlusion memory!
+        h.files["A:\\S5_AF\\ALL_SUBJECTS.BIN"] = make_fake_cdnn(6)
+        h.ceva_events.clear()
+        h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([1, 3]))
+        # Move from Mode 7 -> Mode 1 (All Subjects) via picker
+        h.gui_key(7)
+        for _ in range(6):
+            h.gui_key(5)
+        h.gui_key(7)
+        assert h.state_byte(0x1A) == 1
+        assert "stop" in h.ceva_events and "start" in h.ceva_events, f"CEVA DSP stop/start not called: {h.ceva_events}"
+
+        # Verify all 6 new AF hooks are live (patched away from stock)
+        for va, orig_hex in (
+            (0x067027BC, "6ff0a5fd"),
+            (0x067F3938, "93f708fc"),
+            (0x06702CBE, "f6f78fff"),
+            (0x06701836, "a0f53df9"),
+            (0x06701856, "a0f52df9"),
+            (0x0661DDF2, "83f65ffe"),
+        ):
+            assert h.e.read_mem(va, 4) != bytes.fromhex(orig_hex), f"AF hook @ 0x{va:08x} not installed!"
+
+        # Test HW face fetch suppression hook (0x067027BC)
+        h.e.write_mem(0x08C41F68, struct.pack("<4I", 3, 2, 1, 1))
+        h.e.write_mem(0x090C714C, b"\x55" * 16)
+        h.e.write_mem(0x090C7270, b"\x66" * 16)
+        h.e.write_mem(0x08C9ADF8, struct.pack("<I", 4))
+        h.e.write_mem(0x090C64C4 + 0x14, b"\x02")
+        hw_fetch_target = decode_bl(0x067027BC)
+        rc_hw = h.call(hw_fetch_target, 0x0A003400)
+        assert rc_hw == 1, f"HW face fetch hook should return 1 to skip stock path, got {rc_hw}"
+        assert h.e.read_mem(0x090C714C, 4) == b"\x00\x00\x00\x00", "0x090C714C not zeroed!"
+        assert h.e.read_mem(0x090C7270, 4) == b"\x00\x00\x00\x00", "0x090C7270 not zeroed!"
+        assert h.e.read_mem(0x08C9ADF8, 4) == b"\x00\x00\x00\x00", "0x08C9ADF8 OSD face count not zeroed!"
+        assert h.e.read_mem(0x090C64C4 + 0x14, 1)[0] == 0, "Ch1 face slot priority not cleared!"
+
+        # Test Pipe 2 suppression hook (0x067F3938)
+        h.e.write_mem(0x08AA7B70, b"\x01")
+        pipe2_target = decode_bl(0x067F3938)
+        assert h.call(pipe2_target, 0, 0, 0) == 0
+        assert h.e.read_mem(0x08AA7B70, 1)[0] == 0, "Pipe 2 busy flag 0x08AA7B70 not cleared!"
+
+        # Confidence filter + highest-confidence default + sticky lock + occlusion memory!
+        # First clear tracker state with 35 empty frames so we start cleanly from IDLE
+        h.e.write_mem(dets_va, bytes(40 * 16))
+        for _ in range(35):
+            call_dsp_out(hdr_va)
+
+        # Frame 1: 3 detections: low-conf 0.25 (0x3E800000), med 0.55 (0x3F0CCCCD), high 0.85 (0x3F59999A)
+        def pack_det(buf: bytearray, idx: int, cls: int, x1: int, y1: int, x2: int, y2: int, f32_hex: int) -> None:
+            struct.pack_into("<BBHHHHHI", buf, idx * 16, cls, 0, x1, y1, x2, y2, 0, f32_hex)
+
+        d1 = bytearray(40 * 16)
+        pack_det(d1, 20, 3, 10, 10, 60, 60, 0x3E800000)    # 0.25 -> MUST BE DROPPED
+        pack_det(d1, 21, 3, 200, 50, 280, 130, 0x3F0CCCCD) # 0.55 -> kept, non-primary
+        pack_det(d1, 22, 3, 40, 60, 120, 160, 0x3F59999A)  # 0.85 -> HIGHEST CONF -> LOCKED!
+        h.e.write_mem(dets_va, bytes(d1))
+        call_dsp_out(hdr_va)
+        b_hdr = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        assert b_hdr[5] == 2, f"Low-conf 0.25 was NOT filtered from S5AfLiveBus! count={b_hdr[5]}"
+        # Primary box in bus must be the 0.85 subject (~40..120) with sel==1
+        bus_boxes = [struct.unpack("<HHHHBBBB", h.e.read_mem(AF_LIVE_BUS + 20 + i * 12, 12)) for i in range(b_hdr[5])]
+        prim = [b for b in bus_boxes if b[6] == 1]
+        assert len(prim) == 1 and 30 <= prim[0][0] <= 50, f"Highest-conf subject not selected as primary: {bus_boxes}"
+
+        # Frame 2..6: Introduce challenger B at (200..280) with 0.92 (0x3F6B851F, > +0.07 but < +0.15 margin!)
+        # Tracker MUST stay locked on Subject A (40..120, conf 0.80 = 0x3F4CCCCD)!
+        for _ in range(5):
+            d2 = bytearray(40 * 16)
+            pack_det(d2, 20, 3, 42, 62, 122, 162, 0x3F4CCCCD)  # Subject A (0.80)
+            pack_det(d2, 21, 3, 200, 50, 280, 130, 0x3F6B851F) # Challenger B (0.92, only +0.12 margin)
+            h.e.write_mem(dets_va, bytes(d2))
+            call_dsp_out(hdr_va)
+        b_hdr_s = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        bus_s = [struct.unpack("<HHHHBBBB", h.e.read_mem(AF_LIVE_BUS + 20 + i * 12, 12)) for i in range(b_hdr_s[5])]
+        prim_s = [b for b in bus_s if b[6] == 1]
+        assert len(prim_s) == 1 and prim_s[0][0] < 100, f"Sticky tracker jumped prematurely to challenger B: {bus_s}"
+
+        # Frame 7..12: Occlude Subject A completely while Challenger B (0.95) is visible!
+        # Memory coast window (1000ms / 32 frames) MUST hold lock near A and NOT jump to B!
+        for _ in range(6):
+            d_occ = bytearray(40 * 16)
+            pack_det(d_occ, 20, 3, 200, 50, 280, 130, 0x3F733333)  # Only B (0.95)
+            h.e.write_mem(dets_va, bytes(d_occ))
+            call_dsp_out(hdr_va)
+        cdnn_coast = struct.unpack("<IIIIBB", h.e.read_mem(0x090C663C, 18))
+        assert cdnn_coast[5] == 2 and cdnn_coast[0] < 120, f"Occlusion memory failed or jumped to B: {cdnn_coast}"
+
+        # Frame 13: Subject A reappears near (46..126) with modest 0.42 (0x3ED70A3D > T_keep 0.33) -> instant 1-frame re-acquisition!
+        d_ret = bytearray(40 * 16)
+        pack_det(d_ret, 20, 3, 46, 64, 126, 164, 0x3ED70A3D)   # A returns (0.42)
+        pack_det(d_ret, 21, 3, 200, 50, 280, 130, 0x3F733333)  # B still there (0.95)
+        h.e.write_mem(dets_va, bytes(d_ret))
+        call_dsp_out(hdr_va)
+        b_hdr_r = struct.unpack("<IIIHHBBBB", h.e.read_mem(AF_LIVE_BUS, 20))
+        bus_r = [struct.unpack("<HHHHBBBB", h.e.read_mem(AF_LIVE_BUS + 20 + i * 12, 12)) for i in range(b_hdr_r[5])]
+        prim_r = [b for b in bus_r if b[6] == 1]
+        assert len(prim_r) == 1 and prim_r[0][0] < 100, f"1-frame fast re-acquisition after occlusion failed: {bus_r}"
+
+        # Test Focus-Window Builder post-hook (0x06702CBE) scaling to ref_w=640, ref_h=480 & setting +0x11=2
+        h.e.write_mem(0x090C6678, struct.pack("<HH", 640, 480))
+        h.e.write_mem(0x090C64C4 + 0x14, b"\x02")
+        h.e.write_mem(0x090C663C, b"\x00" * 18)
+        area_target = decode_bl(0x0661DDF2)
+        h.e.write_mem(0x08CC1818, b"\x00")  # AF-S / AF-C
+        assert h.call(area_target, 0, 0, 0, 0) == 1, "AF area-enable hook should return 1 in AF mode!"
+        h.e.write_mem(0x08CC1818, b"\x02")  # MF
+        assert h.call(area_target, 0, 0, 0, 0) == 0, "AF area-enable hook MUST yield in MF mode!"
+        h.e.write_mem(0x08CC1818, b"\x00")
+
+        # Clean up ALL_SUBJECTS.BIN and restore Mode 7
+        h.files.pop("A:\\S5_AF\\ALL_SUBJECTS.BIN", None)
+        for _ in range(6):
+            h.gui_key(4)
+        results["v120_real_hw_af_suppression_takeover_and_stability"] = {"passed": True}
+
         # Restore OSD screen & re-open Control Center menu for remaining tests
         h.e.write_mem(0x0B392E98, struct.pack("<I", 0))
         h.e.write_mem(STATE_ADDR + 0x04, bytes([1]))
@@ -448,8 +652,8 @@ def run_suite() -> dict:
         results["bug2_pr103_playback_and_safefmt_redlines"] = {"passed": True}
 
         # 6. Bug 3 (Fn LUT Quick Bar clean exit & repeated toggle)
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 9]))  # Page 3, Row 9 = lut_hotkey
-        h.gui_key(7)  # Enable LUT hotkey
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 9]))  # Page 3, Row 9 = lut_hotkey (4 opts)
+        h.gui_key(4)  # Right -> Enable LUT hotkey (1)
         assert h.state_byte(0x26) == 1
         h.gui_key(10)  # Exit menu cleanly
         assert h.state_byte(0x04) == 0
@@ -500,9 +704,10 @@ def run_suite() -> dict:
         egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
         next_img_id = [1]
 
-        def render_frame_probe(surf_w: int, surf_h: int, disp_mode: int) -> dict:
+        def render_frame_probe(surf_w: int, surf_h: int, disp_mode: int, fail_full_img: bool = False) -> dict:
             h.e.write_mem(0x08C98790, struct.pack("<I", disp_mode))
-            info = {"clears": [], "created": [], "subdata": 0, "setpix": [], "wrpix": 0}
+            info = {"clears": [], "created": [], "subdata": 0, "setpix": [], "wrpix": 0, "finishes": 0}
+            fin_before = h.vg_finish_calls
             h.e.write_reg(0, 1)
             h.e.write_reg(1, 1)
             h.e.write_reg("sp", 0x0A002FF0)
@@ -527,10 +732,13 @@ def run_suite() -> dict:
                     h.ret()
                 elif pc == vg_create:
                     fmt, w, hh = h.e.read_reg(0), h.e.read_reg(1), h.e.read_reg(2)
-                    iid = next_img_id[0]
-                    next_img_id[0] += 1
-                    info["created"].append((iid, fmt, w, hh))
-                    h.ret(iid)
+                    if fail_full_img and hh > 64:
+                        h.ret(0)
+                    else:
+                        iid = next_img_id[0]
+                        next_img_id[0] += 1
+                        info["created"].append((iid, fmt, w, hh))
+                        h.ret(iid)
                 elif pc == vg_subdata:
                     info["subdata"] += 1
                     h.ret()
@@ -545,6 +753,7 @@ def run_suite() -> dict:
                     h.ret()
                 else:
                     h.handle(pc)
+            info["finishes"] = h.vg_finish_calls - fin_before
             return info
 
         # 8a. Real S5 Rear LCD (disp_mode=1) on 1024x768 surface: VGImage is native 960x640, blitted to top-left (dx=0, dy=128)!
@@ -552,13 +761,25 @@ def run_suite() -> dict:
         lcd_f1 = render_frame_probe(1024, 768, 1)
         assert lcd_f1["created"] and lcd_f1["created"][0][1:] == (3, 960, 640), f"LCD VGImage not VG_sRGB_565(3) 960x640: {lcd_f1}"
         assert lcd_f1["setpix"] == [(0, 128, lcd_f1["created"][0][0], 0, 0, 960, 640)], f"LCD blit not top-left (0,128): {lcd_f1['setpix']}"
-        assert lcd_f1["subdata"] == 40, f"Expected 40 16-row strips for 640px LCD, got {lcd_f1['subdata']}"
+        assert lcd_f1["subdata"] == 20, f"Expected 20 32-row strips for 640px LCD (v1.2.0 CC_STRIP_H=32), got {lcd_f1['subdata']}"
 
         # 8a2. IDLE FRAME FAST PATH: 2nd identical frame MUST issue 1 SINGLE vgSetPixels, 0 vgImageSubData, and <=2 margin clears!
         lcd_f2 = render_frame_probe(1024, 768, 1)
         assert lcd_f2["subdata"] == 0 and len(lcd_f2["setpix"]) == 1 and len(lcd_f2["clears"]) <= 2, (
             f"60fps VGImage cache miss on idle frame: {lcd_f2}"
         )
+
+        # 8a3. VRAM-EXHAUSTION HALF-SCREEN REGRESSION GUARD:
+        # Force context change so g_menu_img drops, then deny full-screen VGImage (960x640 -> 0).
+        # Renderer MUST clear full surface + allocate single 960x32 g_strip_img + complete all 20 strips w/ vgFinish!
+        h.vg_ctx = 0x33334444
+        fb_vram = render_frame_probe(1024, 768, 1, fail_full_img=True)
+        assert len(fb_vram["created"]) == 1 and fb_vram["created"][0][1:] == (3, 960, 32), f"Strip fallback img bad: {fb_vram}"
+        assert fb_vram["subdata"] == 20 and len(fb_vram["setpix"]) == 20 and fb_vram["finishes"] >= 20, (
+            f"Half-screen fallback incomplete: {fb_vram}"
+        )
+        assert (0, 0, 1024, 768) in fb_vram["clears"], f"Full-surface clear missing on fallback: {fb_vram['clears']}"
+        h.vg_ctx = 0x11112222
 
         # 8b. Real S5 EVF (disp_mode=2) on 1024x768 surface: recreates full-bleed 1024x768 VGImage blitted at (0,0)!
         evf_f1 = render_frame_probe(1024, 768, 2)
@@ -585,20 +806,28 @@ def run_suite() -> dict:
         h.rear_touch(40, 210, event=3)
         assert h.state_byte(0x05) == 3, f"Continuous sidebar slide failed: page={h.state_byte(0x05)} (expected 3)"
         h.rear_touch(40, 210, event=2)  # lift finger
-        # Re-render Page 3, then press Value Pill on Row 1 (lut_slot) & scrub right (event=3, dx=+60px) -> lut_slot steps!
+        # Re-render Page 3, then press Value Pill on Row 1 (lut_slot, 17 opts) -> opens CC_VIS_PICKER; tap row 0 -> closes picker!
         render_frame_probe(1024, 768, 1)
         slot_before = h.state_byte(0x23)
         # Row 1 value pill is at x ~ 750/960*640=500, y ~ 178/640*480=134
         h.rear_touch(500, 134, event=1)
-        slot_after_tap = h.state_byte(0x23)
-        h.rear_touch(540, 134, event=3)
-        slot_after_slide = h.state_byte(0x23)
-        h.rear_touch(540, 134, event=2)
-        assert slot_after_tap != slot_before and slot_after_slide != slot_after_tap, (
-            f"Value pill tap+slide scrub failed: {slot_before} -> {slot_after_tap} -> {slot_after_slide}"
+        assert h.state_byte(0x04) == 9, f"Tapping 17-option LUT value pill did not open CC_VIS_PICKER, vis={h.state_byte(0x04)}"
+        h.rear_touch(500, 134, event=2)
+        h.gui_key(10)  # Cancel picker back to CC_VIS_MENU
+        render_frame_probe(1024, 768, 1)  # Re-render CC_VIS_MENU so touch regions refresh
+        # Also verify tap+slide scrub still works on 3-option Row 0 (color_engine_mode @ +0x2C, y ~ 104/640*480=78)
+        eng_before = h.state_byte(0x2C)
+        h.rear_touch(500, 78, event=1)
+        eng_after_tap = h.state_byte(0x2C)
+        h.rear_touch(540, 78, event=3)
+        eng_after_slide = h.state_byte(0x2C)
+        h.rear_touch(540, 78, event=2)
+        assert eng_after_tap != eng_before and eng_after_slide != eng_after_tap, (
+            f"Value pill tap+slide scrub failed: {eng_before} -> {eng_after_tap} -> {eng_after_slide}"
         )
-        # Restore Page 3 lut_slot=0 for deterministic downstream tests
+        # Restore Page 3 lut_slot=0 & color_engine_mode=0 for deterministic downstream tests
         h.e.write_mem(STATE_ADDR + 0x23, bytes([0]))
+        h.e.write_mem(STATE_ADDR + 0x2C, bytes([0]))
         results["bug5_lcd_evf_rgb565_1call_cache_native_menu_hide_and_slide_touch"] = {
             "passed": True,
             "lcd_dirty_strips": lcd_f1["subdata"],
@@ -617,9 +846,11 @@ def run_suite() -> dict:
 
         # 9b. S5_PHOTO.S5P deep verification: ALL 6 independent burst switches COMBINED SIMULTANEOUSLY + zero unsafe stack-arg hooks!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([2, 0]))
-        for r in (0, 2, 3, 4, 5, 6, 7, 8, 9, 11):
+        for r in (0, 2, 3, 4, 5, 6, 7, 9, 11):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([8]))  # livend_mode (5 opts)
+        h.gui_key(4)  # Right -> 1 (ND2)
         # Step burst_es_mode (row 3) -> 2 (Max) and burst_afc_mode (row 4) -> 2 (Max)
         h.e.write_mem(STATE_ADDR + 0x06, bytes([3]))
         h.gui_key(7)  # 2 = Max E-Shutter speedup
@@ -653,10 +884,13 @@ def run_suite() -> dict:
         # 9c. S5_COLOR.S5P deep verification (ARRI LogC3 + Dither + Dual-LUT + PhotoStyle bind + Playback guard + Portrait Beauty moved to Page 3 Row 12!)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 1]))
         h.e.write_mem(STATE_ADDR + 0x23, bytes([13]))  # step right into Slot 14 (ARRI LogC3 / AWG3)
-        h.gui_key(7)  # Row 1: lut_slot -> 14 (ARRI LogC3 / AWG3)
-        for r in (4, 5, 6, 8, 12):
+        h.gui_key(4)  # Row 1: lut_slot -> 14 (ARRI LogC3 / AWG3)
+        for r in (4, 6, 8):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
+        for r in (5, 12):  # >=4-option enum rows: Right arrow direct nudge
+            h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
+            h.gui_key(4)
         assert h.state_byte(0x23) == 14  # lut_slot = ARRI LogC3 / AWG3
         assert h.state_byte(0x27) == 1   # playback_lut_fix (Row 8)
         assert h.state_byte(0x29) == 1   # lut_dither_on (Row 4)
@@ -669,10 +903,11 @@ def run_suite() -> dict:
         results["p_color_arri_logc3_dither_bind_playback_guard"] = {"passed": True}
 
         # 9d. S5_FLASH.S5P (TTL v4.5 + HSS Modal + Always-On 120Hz LCD+EVF + MBURST) & S5_MON.S5P (WFM/FalseColor/DoF/Peaking)
-        h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 0]))  # Page 5, Row 0 = ttl_mode
-        h.gui_key(7)  # First TTL enable triggers CC_VIS_HSS_WARN (4)!
+        h.e.write_mem(STATE_ADDR + 0x05, bytes([5, 0]))  # Page 5, Row 0 = ttl_mode (4 opts)
+        h.gui_key(4)  # Right arrow: first TTL enable triggers CC_VIS_HSS_WARN (4)!
         assert h.state_byte(0x04) == 4, f"Expected CC_VIS_HSS_WARN (4), got {h.state_byte(0x04)}"
-        h.gui_key(7)  # Acknowledge HSS warning -> TTL Adaptive v4.5 enabled!
+        h.gui_key(3)  # Left -> select OK (default focus safely on Cancel!)
+        h.gui_key(7)  # Acknowledge HSS warning -> TTL Adaptive enabled!
         assert h.state_byte(0x04) == 1 and h.state_byte(0x33) == 1
         assert h.e.read_mem(0x064C9034, 2) != bytes.fromhex("00d2"), "TTL patch not applied"
         # Row 2 = flash120_mode: toggle twice -> mode 2 (Always-On 120Hz LCD+EVF)
@@ -695,7 +930,7 @@ def run_suite() -> dict:
         assert h.state_byte(0x40) == 1  # dofhud
         assert h.state_byte(0x41) == 1  # hwmon
         fc_slot1 = struct.unpack("<I", h.e.read_mem(0x08A9D480, 4))[0]
-        assert fc_slot1 != 0 and (fc_slot1 & 0x80000000) != 0, "Hardware False Color 0xBEEF slot1 not installed!"
+        assert fc_slot1 != 0 and 0x071CC000 <= (fc_slot1 & 0x7FFFFFFF) < 0x071E0000, f"Hardware False Color 0xBEEF slot1 invalid: {fc_slot1:#x}"
         # v1.1.1-beta Bug 4 fix: False Color buffer MUST have valid Panasonic header {0xBEEF, 1} (NOT old {0xBEEF, 9}!)
         fc_hdr = struct.unpack("<HH", h.e.read_mem(fc_slot1 & 0x7FFFFFFF, 4))
         assert fc_hdr == (0xBEEF, 1), f"False Color 0xBEEF header invalid: {fc_hdr}"
@@ -705,8 +940,8 @@ def run_suite() -> dict:
 
         # 9e. S5_SYS.S5P (SD Power 600mA, Slot-1 probe, 27-Language, MBG3, SFX, Flow, GPS 16B)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([6, 0]))
-        h.gui_key(7)  # 400mA
-        h.gui_key(7)  # 600mA
+        h.gui_key(4)  # 400mA
+        h.gui_key(4)  # 600mA
         for r in (2, 4, 5, 6, 8, 9):
             h.e.write_mem(STATE_ADDR + 0x06, bytes([r]))
             h.gui_key(7)
@@ -721,13 +956,23 @@ def run_suite() -> dict:
         assert h.e.read_mem(0x063C1982, 4) == orig_prog[0x063C1982 - 0x06280000:0x063C1982 - 0x06280000 + 4]
         results["p_sys_sd_lang_mbg_sfx_flow_gps"] = {"passed": True}
 
-        # Auto-save on menu exit (BACK) MUST overwrite A:\S5_CC.CFG via strict 0x0402 -> 0x0802!
+        # Auto-save on menu exit (BACK) defers off the UI key thread and flushes safely
+        # in cc_on_raw_input (outside eglSwapBuffers & shutter press) -> strict 0x0402 -> 0x0802!
+        raw_fn = h.syms["ldr_raw_input_hook"]
+        raw_buf = 0x0A003200
+        h.e.write_mem(raw_buf, b"\x00" * 40)
+        h.e.write_mem(0x0B392E90, b"\x00" * 0x48)
+        h.e.write_mem(0x0B392E98, struct.pack("<H", 0x1001))
+        h.e.write_mem(0x08AA0CA7, b"\x00")
+        h.e.write_mem(0x08AA45B5, b"\x00")
         h.files.pop("A:\\S5_CC.CFG", None)  # Force fresh 0x0402 O_CREAT path first!
-        h.gui_key(10)  # BACK exits menu -> triggers auto-save!
+        h.gui_key(10)  # BACK exits menu -> schedules g_pending_autosave
         assert h.state_byte(0x04) == 0
-        assert "A:\\S5_CC.CFG" in h.files and len(h.files["A:\\S5_CC.CFG"]) == 128, "Auto-save on BACK (0x0402 create) failed!"
+        h.call(raw_fn, 0, raw_buf)  # Clean LiveView raw poll flushes deferred auto-save
+        assert "A:\\S5_CC.CFG" in h.files and len(h.files["A:\\S5_CC.CFG"]) == 128, "Deferred auto-save on BACK (0x0402 create) failed!"
         assert h.open_control_center() == 1
         h.gui_key(10)  # Second BACK exit -> exercises 0x0402(exists->A406) -> 0x0802(O_TRUNC) overwrite!
+        h.call(raw_fn, 0, raw_buf)
         rich_cfg = h.files["A:\\S5_CC.CFG"]
         assert len(rich_cfg) == 128 and struct.unpack_from("<I", rich_cfg, 0x7C)[0] == cc_checksum_128(rich_cfg)
         (out_dir / "S5_CC_rich_v6.CFG").write_bytes(rich_cfg)
@@ -744,7 +989,8 @@ def run_suite() -> dict:
         # Factory Reset (Page 7, Row 11 -> SET opens modal -> SET confirms)
         h.e.write_mem(STATE_ADDR + 0x05, bytes([7, 11]))
         h.gui_key(7)
-        assert h.state_byte(0x04) == 3  # CC_VIS_RESET_CONF
+        assert h.state_byte(0x04) == 3  # CC_VIS_RESET_CONF (default focus safely on Cancel!)
+        h.gui_key(3)  # Left -> select OK
         h.gui_key(7)  # Confirm Reset All
         hooks_after = struct.unpack("<H", h.e.read_mem(STATE_ADDR + 0x56, 2))[0]
         assert hooks_after == 0, f"Factory Reset left {hooks_after} hooks active!"
@@ -808,8 +1054,8 @@ def run_suite() -> dict:
         # Enable lut_all_styles=1 and lut_hotkey=1 (Fn2+选LUT) with lut_slot=0!
         h.e.write_mem(STATE_ADDR + 0x05, bytes([3, 7]))  # Page 3, Row 7 = lut_all_styles
         h.gui_key(7)  # lut_all_styles = 1
-        h.e.write_mem(STATE_ADDR + 0x06, bytes([9]))     # Page 3, Row 9 = lut_hotkey
-        h.gui_key(7)  # lut_hotkey = 1 (Fn2前键+选LUT)
+        h.e.write_mem(STATE_ADDR + 0x06, bytes([9]))     # Page 3, Row 9 = lut_hotkey (4 opts)
+        h.gui_key(4)  # Right -> lut_hotkey = 1 (Fn2前键+选LUT)
         assert h.state_byte(0x25) == 1 and h.state_byte(0x26) == 1 and h.state_byte(0x23) == 0
         # Bug 4 check: cc_lv_style_gate(0 /* Standard */) MUST return 0 when lut_slot == 0!
         lv_gate_fn = h.syms["ldr_lv_style_gate"]
@@ -840,7 +1086,7 @@ def run_suite() -> dict:
         h.gui_key(10)  # Exit Control Center -> CC_VIS_OFF
         assert h.state_byte(0x04) == 0
         raw_fn = h.syms["ldr_raw_input_hook"]
-        raw_buf = 0x07202D00
+        raw_buf = 0x0A003200
         h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         h.call(raw_fn, 0, raw_buf)  # release edge baseline
         h.e.write_mem(raw_buf, struct.pack("<10I", 0, 0x00100000, 0, 0, 0, 0, 0, 0, 0, 0))
@@ -877,19 +1123,45 @@ def run_suite() -> dict:
         h.e.write_mem(0x090C714C, b"\xAA" * 16)
         # Verify AF_CDNN_BOX_VA gets populated on auto detection even without user tap
         h.e.write_mem(0x090C663C, b"\x00" * 20)
-        # Switch back to Stock (0) and confirm 0x06702E00 rolls back cleanly
+        # Switch back to Stock (0) and confirm ALL AI takeover & suppression hooks roll back cleanly
         h.gui_key(3)
         assert h.e.read_mem(0x06702E00, 4) == bytes.fromhex("f8f7adf8"), "0x06702E00 did not roll back!"
+        assert h.e.read_mem(0x067027BC, 4) == bytes.fromhex("6ff0a5fd"), "0x067027BC did not roll back!"
+        assert h.e.read_mem(0x067F3938, 4) == bytes.fromhex("93f708fc"), "0x067F3938 did not roll back!"
+        assert h.e.read_mem(0x06702CBE, 4) == bytes.fromhex("f6f78fff"), "0x06702CBE did not roll back!"
         results["v111_beta_bug1_to_bug5_regressions"] = {"passed": True}
+
+        # 10b. Verify 20_osdover.bin uses exact-length in-place labels (控制中心 / ControlCenter)
+        # with ZERO pointer-table modifications and 0x01F3 Approved Regulations left 100% stock!
+        osd_patched = (build_dir / "20_osdover.bin").read_bytes()
+        assert osd_patched[0x880208:0x880208 + 12] == "控制中心\x00\x00".encode("utf-16le")
+        assert osd_patched[0x938072:0x938072 + 8] == "控制中心".encode("utf-16le")
+        assert osd_patched[0x56CEB0:0x56CEB0 + 26] == "ControlCenter".encode("utf-16le")
+        assert osd_patched[0x561624:0x561624 + 40] == "Approved Regulations".encode("utf-16le")
+        # 0x01F3 in patched 03_program.bin must remain untouched factory BL 0x068A4704 (4bf05ff8)
+        prog_patched = (build_dir / "03_program.bin").read_bytes()
+        assert prog_patched[0x06859642 - 0x06280000:0x06859642 - 0x06280000 + 4] == bytes.fromhex("4bf05ff8")
+        h.gui_key(10)  # Exit full Control Center -> CC_VIS_OFF
+        assert h.state_byte(0x04) == 0
+
+        # 10c. GLES context guard test: egl_api=0x30A0 MUST cause cc_egl_swap_overlay to skip all OpenVG calls!
+        h.egl_api = 0x30A0  # EGL_OPENGL_ES_API
+        h.open_control_center()
+        assert h.state_byte(0x04) == 1
+        egl_cb = struct.unpack("<I", h.e.read_mem(TABLE_ADDR + 0x18, 4))[0]
+        h.call(egl_cb, 1, 1)  # Must return cleanly without hitting unmocked vgSeti/vgClear!
+        h.egl_api = 0x30A1
+        h.gui_key(10)
+        results["v120_osdover_stock_01f3_and_gles_guard"] = {"passed": True}
 
     # 11. Zero-Button-Press Cold-Boot Autoload via ldr_egl_swap_overlay -> verify S5_CC.CFG auto-restores & live_photo_mode stays OFF!
     with S5QemuHarness(build_dir, out_dir / "run2_coldboot") as h2:
         h2.files["A:\\S5_CC.CFG"] = rich_cfg
         h2.ready_drive(0, True)
-        # Simulate 64 eglSwapBuffers frames on power-on WITHOUT pressing ANY physical button!
+        # Simulate up to 96 eglSwapBuffers frames on power-on (probe starts at hits >= 45 && (hits & 31) == 0 -> frame 64)
         h2.e.write_mem(0x0B392E90, b"\x01")  # Skip HUD draw on boot test
         ldr_egl = h2.syms["ldr_egl_swap_overlay"]
-        for _ in range(64):
+        for _ in range(96):
             h2.call(ldr_egl, 1, 1)
             if h2.e.read_mem(TABLE_ADDR + 8, 1)[0] == 1:
                 break
@@ -906,7 +1178,7 @@ def run_suite() -> dict:
         results["coldboot_zero_button_autoload_and_live_photo_auto_off"] = {"passed": True}
 
     summary = {
-        "version": "1.1.1-beta",
+        "version": "1.2.0",
         "total": len(results),
         "passed": sum(1 for v in results.values() if v.get("passed")),
         "all_passed": all(v.get("passed") for v in results.values()),
@@ -914,7 +1186,7 @@ def run_suite() -> dict:
     }
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"v1.1.1-beta Full QEMU Suite: {summary['passed']}/{summary['total']} PASSED")
+    print(f"v1.2.0 Full QEMU Suite: {summary['passed']}/{summary['total']} PASSED")
     assert summary["all_passed"]
     return summary
 

@@ -1,18 +1,18 @@
 export const APP_NAME = "LumiPrism";
 export const APP_CN_NAME = "光棱";
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 export const APP_AUTHOR = "Lucas-Qh-Lai";
 export const REPO_URL = "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one";
 export const RELEASES_API_URL =
-  "https://api.github.com/repos/Lucas-Qh-Lai/lumix-s5-all-in-one/releases/latest";
+  "https://api.github.com/repos/Lucas-Qh-Lai/lumiprism/releases/latest";
 export const RELEASES_PAGE_URL =
-  "https://github.com/Lucas-Qh-Lai/lumix-s5-all-in-one/releases";
+  "https://github.com/Lucas-Qh-Lai/lumiprism/releases";
 export const ZADIG_URL = "https://zadig.akeo.ie/";
 export const PANASONIC_V29_URL =
   "https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/index4.html";
 
 export const OFFICIAL_V29_SHA256 =
-  "8e569c0d680338275ef4cc72297bb0b2253683f8f7eb55dc3c2a1b4cc3c92820";
+  "b2ec4aeec209693b874df8dfdf11fc85b38fa4675b44ec554b7a167f430827e1";
 export const OFFICIAL_V29_BYTES = 90_238_464;
 export const OFFICIAL_S5_V29_SHA256 = OFFICIAL_V29_SHA256;
 export const OFFICIAL_S5_V29_SIZE = OFFICIAL_V29_BYTES;
@@ -21,6 +21,7 @@ export const EXPECTED_MOD_ABI = 4;
 export interface UpstreamCredit {
   category: "core" | "research" | "companion";
   project: string;
+  projectEn?: string;
   author: string;
   url: string;
   contributionZh: string;
@@ -156,6 +157,7 @@ export const UPSTREAM_CREDITS: UpstreamCredit[] = [
   {
     category: "companion",
     project: "互联监看与定位生态工具集",
+    projectEn: "Tethering, Monitoring & GPS Companion Tools",
     author: "sapoepsilon · BorisPatloch · bobelmassri-cpu · SYZ-0319 · velkilllmer · a2972693369-cloud · USER-HFC · tobiasbrummer",
     url: "https://github.com/SYZ-0319/Lumix-S5-Tether",
     contributionZh: "涵盖 lumix-remote、lumix-monitor、Lumix-S5-Tether、USB-tether-monitor-android、lumix-sync-modded、moment-s5 与 lux-lat-long-log GPS 工具",

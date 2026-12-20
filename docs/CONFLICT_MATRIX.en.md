@@ -1,6 +1,6 @@
 > [简体中文](./CONFLICT_MATRIX.md) | **English**
 
-# Feature Conflicts & Compatibility Matrix (`v1.1.0`)
+# Feature Conflicts & Compatibility Matrix (`v1.2.0`)
 
 Summary of interactions, hardware constraints, and built-in automatic guards across all 8 `.S5P` plugins.
 
@@ -14,3 +14,16 @@ Summary of interactions, hardware constraints, and built-in automatic guards acr
 | **E-Shutter Burst** + **Flash** | Hardware limitation: external flash does not fire in electronic shutter mode. | Switch to mechanical shutter and enable **M / TTL Flash Burst**. |
 | **Custom Menu Wallpaper** + **Post-Shot Review** | Anti-flicker gate automatically hides the wallpaper when returning to LiveView. | Requires `MENU_BG.BIN` at the SD card root. |
 | **Base Flashing** + **USB-C Power** | Never flash firmware on weak USB power banks or rely on continuous USB-C PD for overnight recording. | Use a healthy battery charged to ≥ 50%. |
+
+---
+
+## `v1.2.0` Compatibility & Cross-Flash Rules
+
+| Combination / Scenario | Status | Notes |
+|---|---|---|
+| Cross-flashing directly over `Luminol` or another CFW | 🚫 **Forbidden** | Flash official `S5___V29.bin` (`b2ec4aee...827e1`) and wipe old `S5_MOD.BIN`/`S5_CC.CFG`/`MODS/` first |
+| `S5_COLOR` slots 1..15 vs `S5_MON` LCD-only False Color | ✅ Auto-guarded | Shared `0x08A9D480` (`slot1`); False Color enforces `hdmi_en=0` and checks `lv_lut_beef_ready & 1` |
+| `ARIA LogC3` (slot 14) | ⚠️ `[EXPERIMENTAL]` | Unofficial approximation; AWG3 chroma error ~`−94/+40` code values |
+| `ISO 21496-1 Gain Map (hdrgm)` | ⚠️ `[EXPERIMENTAL]` | Default OFF; keep backups of originals |
+| `DEVKIT_NET` / `LUMIX Lab` | 🔒 Isolated | Modifies Linux/Wi-Fi partitions; excluded from default safe base |
+| `MODS/*.S5P` (`S5P3`) extensions | ✅ Default OFF | All entries in `LIST.TXT` are `#` commented by default |

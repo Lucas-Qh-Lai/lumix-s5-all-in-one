@@ -38,7 +38,7 @@ export interface ModuleItem {
   nameEn: string;
   summaryZh: string;
   summaryEn: string;
-  defaultEnabled: boolean; // v1.1.0: ALWAYS false (clean all-off testing baseline!)
+  defaultEnabled: boolean; // v1.2.0: ALWAYS false (clean all-off testing baseline!)
   warningZh?: string;
   warningEn?: string;
 }
@@ -203,8 +203,8 @@ export const MODULE_CATALOG: ModuleItem[] = [
     category: "af",
     nameZh: "AI 主体识别模型（接管对焦并屏蔽原厂识别）",
     nameEn: "Custom AI Subject Recognition (Overrides Stock Detectors)",
-    summaryZh: "自由选择 11 档对焦主体，启用后自动关闭原机人脸与默认 2 类模型，直接将自定义 AI 目标写入硬件对焦框。",
-    summaryEn: "11 selectable subject packs; automatically disables stock Face/Eye ISP & 2-class flash model so custom AI drives AF directly.",
+    summaryZh: "自由选择 11 档对焦主体（机内支持纵向快捷子菜单直选），模式 2 接入 HUMAN_EYE.BIN 专精模型（缺失时自动回退至人/眼掩码），模式 3 仅限猫狗（0x0C），模式 0 保留原厂 NAND 备用。",
+    summaryEn: "11 selectable subject modes with a native-style vertical quick-picker. Mode 2 uses HUMAN_EYE.BIN (graceful fallback to SMALL_EYE/ALL_SUBJECTS 0x03), Mode 3 is pure mammal 0x0C, and Mode 0 keeps stock NAND backup.",
     defaultEnabled: false,
   },
   {
@@ -355,10 +355,10 @@ export const MODULE_CATALOG: ModuleItem[] = [
     id: "lut_system",
     pluginId: 3,
     category: "color",
-    nameZh: "100 枚 SD 实时 LUT + 4×4 抗断层抖动 + 防双叠 + Fn 快捷栏",
-    nameEn: "100 SD LUTs + 4x4 Dithering + Anti-Double-LUT + Fn Bar",
-    summaryZh: "高精度三维网格插值、消除天空皮肤色阶断层、支持按格调绑定与双 LUT 预烘焙，已彻底修复 Fn 快捷栏退出失灵。",
-    summaryEn: "High-precision 3D LUTs with 4x4 Bayer anti-banding, per-style binding, dual-LUT chain & fixed Fn quick bar.",
+    nameZh: "SD 流式 .cube LUT + 双 33^3 串联 + 4×4 抖动 + 防双叠 + Fn 栏",
+    nameEn: "Streaming SD .cube + Dual-33^3 + 4x4 Dither + Fn Bar",
+    summaryZh: "2 KiB 流式解析 A:\\LUT\\*.cube（17/33/65 阶）；双 LUT 启用 12-bit Q4 双 33^3 串联（实测 Log→709 均值误差降 67.7%），支持格调绑定与回放防双叠。",
+    summaryEn: "2 KiB streaming A:\\LUT\\*.cube parser (17/33/65) with Q4 12-bit Dual-33^3 chaining (-67.7% mean error vs 17^3 pre-bake), style bind & playback fix.",
     defaultEnabled: false,
   },
   {
@@ -463,10 +463,12 @@ export const MODULE_CATALOG: ModuleItem[] = [
     id: "arri_logc3",
     pluginId: 3,
     category: "color",
-    nameZh: "ARRI LogC3 / AWG3 与 K1S1 电影色彩",
-    nameEn: "ARRI LogC3 / AWG3 & K1S1 Monitoring LUT",
-    summaryZh: "内置精确数学 V-Log/V-Gamut → ARRI LogC3 (EI 800)/AWG3（槽位 14）与 ARRI K1S1 Rec.709 监看 LUT（槽位 15），拍 10-bit V-Log 可享纯正 ARRI 监看。",
-    summaryEn: "Exact mathematical V-Log → ARRI LogC3 (EI 800)/AWG3 (slot 14) & ARRI K1S1 Rec.709 monitoring LUT (slot 15).",
+    nameZh: "实验性 ARIA LogC3 / AWG3 与 K1S1 风格 LUT",
+    nameEn: "Experimental ARIA LogC3 / AWG3 & K1S1 Style LUT",
+    summaryZh: "基于 V-Log 30 字曲线近似拟合的 LogC3（槽位 14）与 K1S1 风格 Rec.709 监看 LUT（槽位 15）。",
+    summaryEn: "Experimental V-Log-to-LogC3 (slot 14) & K1S1 Rec.709 monitoring LUT (slot 15).",
+    warningZh: "非官方 ARRI 认证：基于社区研究，AWG3 色度在高饱和区存在约 -94/+40 码误差，专业调色请自行校验。",
+    warningEn: "Unofficial approximation: AWG3 chroma differs by approx. -94/+40 code values on saturated hues.",
     defaultEnabled: false,
   },
   {
@@ -481,9 +483,36 @@ export const MODULE_CATALOG: ModuleItem[] = [
   },
 ];
 
+export interface OptionalS5p3Spec {
+  filename: string;
+  nameZh: string;
+  nameEn: string;
+  experimental: boolean;
+  summaryZh: string;
+  summaryEn: string;
+}
+
+/** Optional Luminol ABI v3 (S5P3) plugins shipped in dist/MODS/ (ALL default OFF '#').
+ * Safe items have no warning badge; risky/unverified items are explicitly marked experimental. */
+export const OPTIONAL_S5P3_PLUGINS: OptionalS5p3Spec[] = [
+  { filename: "HELLO.S5P",     nameZh: "ABI 连通性示例",           nameEn: "ABI Hello Sample",           experimental: false, summaryZh: "最小 S5P3 服务连通性演示插件。", summaryEn: "Minimal S5P3 loader sanity plugin." },
+  { filename: "PREFLIGHT.S5P", nameZh: "拍摄前自检诊断面板",       nameEn: "Pre-Shoot Self-Check",       experimental: false, summaryZh: "100% 只读自检：汇总 8 核心插件、AI 对焦总线、SD 供电保护与 S5P3 内存状态。", summaryEn: "100% read-only diagnostics: 8 core plugins, AI AF bus, SD power/safefmt & S5P3 arena." },
+  { filename: "AFTUNE.S5P",    nameZh: "AI 对焦手感微调面板",      nameEn: "AI AF Tuning Panel",         experimental: false, summaryZh: "实时安全微调 AI 置信度门槛、One-Euro 平滑阻尼与防抽搐释放票数（卸载即还原）。", summaryEn: "Live clamped AI confidence gate, One-Euro smoothing & release vote tuning (clean reset on unload)." },
+  { filename: "LIDAREYE.S5P",  nameZh: "DJI LiDAR 跟焦解锁",       nameEn: "DJI Focus Pro LiDAR",        experimental: false, summaryZh: "零 EEPROM 写入映射 DC-S5D LiDAR 测距协议。", summaryEn: "Zero-EEPROM-write DC-S5D LiDAR unlock." },
+  { filename: "MFASST.S5P",   nameZh: "手动镜半按放大辅助",       nameEn: "MF Half-Press Magnify",      experimental: false, summaryZh: "基于 [0x08CC1818]==2(MF) 校验的手动头放大辅助。", summaryEn: "MF assist gated on [0x08CC1818]==2 (MF)." },
+  { filename: "CLEANSD.S5P",  nameZh: "白名单安全清理 SD 卡",     nameEn: "Whitelist Clean SD Media",   experimental: false, summaryZh: "仅清理 DCIM(+PRIVATE)，保留配置与 LUT。", summaryEn: "Cleans DCIM(+PRIVATE); keeps mods and LUTs." },
+  { filename: "MENUKEY.S5P",  nameZh: "自定义菜单呼出热键",       nameEn: "Custom Menu Hotkey",         experimental: false, summaryZh: "支持自定义组合键呼出扩展菜单。", summaryEn: "Custom hotkey combo for opening the menu." },
+  { filename: "PBBATCH.S5P",  nameZh: "回放区间批量删除",         nameEn: "Playback Range Delete",      experimental: false, summaryZh: "相册范围选择快速批量删除。", summaryEn: "Fast range selection deletion in playback." },
+  { filename: "ARIA.S5P",     nameZh: "ARIA LogC3 [实验性]",      nameEn: "ARIA LogC3 [EXPERIMENTAL]",  experimental: true,  summaryZh: "近似拟合曲线（AWG3 色度高饱和区误差 -94/+40）。", summaryEn: "Approximate curve (AWG3 chroma err -94/+40)." },
+  { filename: "HDRGM.S5P",    nameZh: "ISO HDR 增益图 [实验性]",  nameEn: "ISO HDR Gain Map [EXP]",     experimental: true,  summaryZh: "实验性 JPEG ISO 21496 增益图写入。", summaryEn: "Experimental ISO 21496 HDR gain map writer." },
+  { filename: "ABFOCUS.S5P",  nameZh: "AB 对焦平滑过渡 [实验性]", nameEn: "AB Focus Transition [EXP]",  experimental: true,  summaryZh: "基于 0x06661248 与 0x0664F5BA(0x1D/0x22) 的纯整数 S 曲线跟焦（需 MF 电子镜，待实机标定）。", summaryEn: "Pure-int Q15 smoothstep rack focus via 0x06661248/0x0664F5BA (MF elec lens, camera test pending)." },
+  { filename: "RECMAG.S5P",   nameZh: "录像放大门控探针 [实验性]",nameEn: "RecMag Gate Probe [EXP]",    experimental: true,  summaryZh: "100% 只读诊断探测器（绝不篡改 0x0B3939D8 REC 标志），用于实机定位门控。", summaryEn: "100% read-only diagnostic probe (never writes 0x0B3939D8 REC flag)." },
+  { filename: "LUMIXLAB.S5P", nameZh: "LUMIX Lab 桥接 [实验性]",  nameEn: "LUMIX Lab Bridge [EXP]",     experimental: true,  summaryZh: "双层能力探测；在默认安全底座上安全退回仅 USB-C，BLE/Wi-Fi 需刷入 DEVKIT_NET 底座。", summaryEn: "2-layer probe; falls back safely to USB-C on safe base (BLE/Wi-Fi needs DEVKIT_NET)." },
+];
+
 export type ModuleSelection = Record<string, boolean>;
 
-/** v1.1.0 Default Selection: STRICTLY ALL OFF for clean逐项实测 baseline */
+/** v1.2.0 Default Selection: STRICTLY ALL OFF for clean逐项实测 baseline */
 export function createDefaultSelection(): ModuleSelection {
   const sel: ModuleSelection = {};
   for (const m of MODULE_CATALOG) {
@@ -544,6 +573,8 @@ export function applySelectionToConfigV6(
   cfg.colorEngineMode = sel.spektrafilm ? 1 : 0;
   if (sel.arri_logc3) {
     cfg.lutSlot = 15; // ARRI K1S1 Rec.709 monitoring LUT (slot 14 = LogC3/AWG3)
+  } else if (cfg.lutSlot === 14 || cfg.lutSlot === 15) {
+    cfg.lutSlot = 0;
   }
 
   cfg.fmtfacHspHeic = sel.fmtfac ? 1 : 0;

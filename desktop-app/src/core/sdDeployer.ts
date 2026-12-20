@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CcDiskCfgV6, decodeCcDiskCfgV6, encodeCcDiskCfgV6 } from "./ccConfigV5.js";
+import { deduplicateSdLutFilename, sanitizeLutSdFilename } from "./cubePreview.js";
 import { PLUGIN_FILES } from "./moduleCatalog.js";
 
 const execFileAsync = promisify(execFile);
@@ -19,6 +20,13 @@ export interface BundledBaseInfo {
   sha256: string;
 }
 
+export interface SdDiagnosticItem {
+  level: "ok" | "warn" | "error";
+  code: string;
+  zh: string;
+  en: string;
+}
+
 export interface SdProbeResult {
   sdRoot: string;
   isRootDirectory: boolean;
@@ -28,8 +36,16 @@ export interface SdProbeResult {
   installedPlugins: Array<{ filename: string; bytes: number; versionLabel: string; valid: boolean }>;
   hasConfigFile: boolean;
   configVersion: number;
+  configValid?: boolean;
   hasLegacyBaseFile: boolean;
+  hasRecoveryUpdFile?: boolean;
+  lutCount?: number;
+  afModelCount?: number;
+  s5p3Count?: number;
+  appleDoubleCount?: number;
+  diagnostics?: SdDiagnosticItem[];
   summaryZh: string;
+  summaryEn?: string;
 }
 
 export interface DeployRequest {
@@ -40,8 +56,13 @@ export interface DeployRequest {
   cfg: CcDiskCfgV6;
   selectedPluginFilenames: string[];
   lutPaths?: string[];
+  embeddedCubes?: Array<{ sdFilename: string; originalName?: string; content: string }>;
   menuBgPath?: string;
   soundPaths?: string[];
+  afModelPaths?: string[];
+  includeBundledAfModels?: boolean;
+  s5p3ModPaths?: string[];
+  modsListTxtContent?: string;
   preserveExistingConfig?: boolean;
   autoEject?: boolean;
 }
@@ -57,15 +78,17 @@ export interface DeployResult {
 
 export function isLikelySdRoot(dirPath: string): boolean {
   const norm = path.resolve(dirPath);
+  // Allow explicit automated test temp directories across all platforms (incl. Windows CI)
+  if (norm.includes("lumiprism-test") || norm.includes("lumideck-test")) return true;
   if (process.platform === "win32") {
-    return /^[A-Za-z]:\\?$/.test(norm);
+    if (!/^[A-Za-z]:\\?$/.test(norm)) return false;
+    const sysDrive = (process.env.SystemDrive || "C:").slice(0, 2).toUpperCase();
+    return norm.slice(0, 2).toUpperCase() !== sysDrive;
   }
   // On macOS /Volumes/<Name>, on Linux /media/<user>/<Name> or /mnt/<Name>
   const parts = norm.split(path.sep).filter(Boolean);
   if (parts[0] === "Volumes" && parts.length === 2) return true;
   if ((parts[0] === "media" || parts[0] === "run") && parts.length <= 4) return true;
-  // Allow test temp directories during automated unit tests
-  if ((norm.includes("lumiprism-test") || norm.includes("lumideck-test")) || norm.includes("tmp") || norm.includes("Temp")) return true;
   return false;
 }
 
@@ -87,47 +110,84 @@ async function sha256FileStream(filePath: string): Promise<{ bytes: number; sha2
   }
 }
 
-/** Write with explicit fh.sync() flush-to-media + readback SHA-256 verification. */
-async function writeBytesAndVerify(destPath: string, data: Uint8Array): Promise<{ bytes: number; sha256: string }> {
-  await fs.mkdir(path.dirname(destPath), { recursive: true });
-  const expected = crypto.createHash("sha256").update(data).digest("hex");
-  const fh = await fs.open(destPath, "w");
+/** Safely create non-root directories; avoids Windows `EPERM: mkdir 'D:\'` on drive roots! */
+export async function ensureDir(dirPath: string): Promise<void> {
+  const trimmed = dirPath.trim();
+  if (!trimmed || /^[A-Za-z]:[\\/]?$/.test(trimmed)) {
+    return;
+  }
+  const resolved = path.resolve(trimmed);
+  const root = path.parse(resolved).root;
+  if (resolved === root || /^[A-Za-z]:[\\/]?$/.test(resolved)) {
+    return;
+  }
   try {
-    await fh.writeFile(data);
-    await fh.sync();
-  } finally {
-    await fh.close();
+    const st = await fs.stat(resolved);
+    if (st.isDirectory()) return;
+  } catch {
+    /* need mkdir */
   }
-  const verify = await sha256FileStream(destPath);
-  if (verify.sha256 !== expected || verify.bytes !== data.byteLength) {
-    throw new Error(`写卡回读校验失败: ${path.basename(destPath)}`);
-  }
-  return verify;
+  await fs.mkdir(resolved, { recursive: true });
 }
 
-/** Stream-copy large firmware containers (90MB) without 180MB RAM spikes + fsync + SHA-256 verify. */
-async function copyFileAndVerify(srcPath: string, destPath: string): Promise<{ bytes: number; sha256: string }> {
-  await fs.mkdir(path.dirname(destPath), { recursive: true });
-  const srcHash = await sha256FileStream(srcPath);
-  const inFh = await fs.open(srcPath, "r");
-  const outFh = await fs.open(destPath, "w");
+/** Write atomically (.tmp -> fsync -> readback SHA-256 -> rename) to prevent truncated SD files. */
+async function writeBytesAndVerify(destPath: string, data: Uint8Array): Promise<{ bytes: number; sha256: string }> {
+  await ensureDir(path.dirname(destPath));
+  const expected = crypto.createHash("sha256").update(data).digest("hex");
+  const tmpPath = `${destPath}.lumiprism.tmp`;
   try {
-    const chunk = Buffer.allocUnsafe(512 * 1024);
-    while (true) {
-      const { bytesRead } = await inFh.read(chunk, 0, chunk.length, null);
-      if (bytesRead <= 0) break;
-      await outFh.write(chunk, 0, bytesRead);
+    const fh = await fs.open(tmpPath, "w");
+    try {
+      await fh.writeFile(data);
+      await fh.sync();
+    } finally {
+      await fh.close();
     }
-    await outFh.sync();
-  } finally {
-    await inFh.close();
-    await outFh.close();
+    const verify = await sha256FileStream(tmpPath);
+    if (verify.sha256 !== expected || verify.bytes !== data.byteLength) {
+      throw new Error(`写卡回读校验失败: ${path.basename(destPath)}`);
+    }
+    await fs.rename(tmpPath, destPath);
+    return verify;
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
+    throw err;
   }
-  const dstHash = await sha256FileStream(destPath);
-  if (dstHash.sha256 !== srcHash.sha256 || dstHash.bytes !== srcHash.bytes) {
-    throw new Error(`大文件写卡校验失败: ${path.basename(destPath)}`);
+}
+
+/** Stream-copy large firmware containers (90MB) atomically via .tmp + fsync + SHA-256 + rename. */
+async function copyFileAndVerify(srcPath: string, destPath: string): Promise<{ bytes: number; sha256: string }> {
+  await ensureDir(path.dirname(destPath));
+  const srcHash = await sha256FileStream(srcPath);
+  const tmpPath = `${destPath}.lumiprism.tmp`;
+  try {
+    const inFh = await fs.open(srcPath, "r");
+    try {
+      const outFh = await fs.open(tmpPath, "w");
+      try {
+        const chunk = Buffer.allocUnsafe(512 * 1024);
+        while (true) {
+          const { bytesRead } = await inFh.read(chunk, 0, chunk.length, null);
+          if (bytesRead <= 0) break;
+          await outFh.write(chunk, 0, bytesRead);
+        }
+        await outFh.sync();
+      } finally {
+        await outFh.close();
+      }
+    } finally {
+      await inFh.close();
+    }
+    const dstHash = await sha256FileStream(tmpPath);
+    if (dstHash.sha256 !== srcHash.sha256 || dstHash.bytes !== srcHash.bytes) {
+      throw new Error(`大文件写卡校验失败: ${path.basename(destPath)}`);
+    }
+    await fs.rename(tmpPath, destPath);
+    return dstHash;
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => undefined);
+    throw err;
   }
-  return dstHash;
 }
 
 /** Clean macOS AppleDouble (._*) ONLY inside managed root & plugin folders — NEVER scans DCIM! */
@@ -135,6 +195,8 @@ export async function purgeManagedAppleDoubleFiles(sdRoot: string): Promise<numb
   const dirsToCheck = [
     sdRoot,
     path.join(sdRoot, "S5_MODS"),
+    path.join(sdRoot, "MODS"),
+    path.join(sdRoot, "S5_AF"),
     path.join(sdRoot, "LUT"),
     path.join(sdRoot, "SOUNDS"),
   ];
@@ -211,8 +273,12 @@ export async function probeSdCardState(sdRoot: string): Promise<SdProbeResult> {
         hasCoreMod = true;
         coreAbiVersion = hdr.readUInt32LE(4);
         const flags = hdr.readUInt32LE(28);
+        const maj = (flags >> 8) & 0xff;
+        const min = (flags >> 4) & 0xf;
+        const pat = flags & 0xf;
+        const verStr = maj > 0 ? `v${maj}.${min}.${pat}` : "v1.1+";
         coreVersionLabel = coreAbiVersion >= 4
-          ? `v1.1.0 (ABI v${coreAbiVersion}, 0x${flags.toString(16)})`
+          ? `${verStr} / ABI v${coreAbiVersion} (0x${flags.toString(16)})`
           : `v1.0.x (旧版 ABI v${coreAbiVersion})`;
       }
     } finally {
@@ -249,11 +315,20 @@ export async function probeSdCardState(sdRoot: string): Promise<SdProbeResult> {
 
   let hasConfigFile = false;
   let configVersion = 0;
+  let configValid = true;
   try {
     const cfgBuf = await fs.readFile(path.join(sdRoot, "S5_CC.CFG"));
     if (cfgBuf.length >= 8 && cfgBuf.readUInt32LE(0) === 0x46433553) {
       hasConfigFile = true;
       configVersion = cfgBuf.readUInt32LE(4);
+      try {
+        decodeCcDiskCfgV6(new Uint8Array(cfgBuf.buffer, cfgBuf.byteOffset, cfgBuf.byteLength));
+      } catch {
+        configValid = false;
+      }
+    } else if (cfgBuf.length > 0) {
+      hasConfigFile = true;
+      configValid = false;
     }
   } catch {
     /* absent */
@@ -267,9 +342,111 @@ export async function probeSdCardState(sdRoot: string): Promise<SdProbeResult> {
     /* none */
   }
 
+  let hasRecoveryUpdFile = false;
+  try {
+    await fs.access(path.join(sdRoot, "MC801.upd"));
+    hasRecoveryUpdFile = true;
+  } catch {
+    /* none */
+  }
+
+  const countMatching = async (dir: string, extRe: RegExp): Promise<number> => {
+    try {
+      const ents = await fs.readdir(dir, { withFileTypes: true });
+      return ents.filter((e) => e.isFile() && !e.name.startsWith("._") && extRe.test(e.name)).length;
+    } catch {
+      return 0;
+    }
+  };
+  const [lutCount, afModelCount, s5p3Count] = await Promise.all([
+    countMatching(path.join(sdRoot, "LUT"), /\.cube$/i),
+    countMatching(path.join(sdRoot, "S5_AF"), /\.bin$/i),
+    countMatching(path.join(sdRoot, "MODS"), /\.s5p$/i),
+  ]);
+
+  let appleDoubleCount = 0;
+  for (const d of [sdRoot, path.join(sdRoot, "S5_MODS"), path.join(sdRoot, "MODS"), path.join(sdRoot, "LUT"), path.join(sdRoot, "S5_AF")]) {
+    try {
+      const ents = await fs.readdir(d, { withFileTypes: true });
+      appleDoubleCount += ents.filter((e) => e.isFile() && (e.name.startsWith("._") || e.name === ".DS_Store")).length;
+    } catch {
+      /* absent */
+    }
+  }
+
+  const diagnostics: SdDiagnosticItem[] = [];
+  if (!rootOk) {
+    diagnostics.push({
+      level: "error",
+      code: "not_sd_root",
+      zh: "所选目录不是 SD 卡根目录（请选 /Volumes/<卡名> 或 E:\\ 等顶层目录）",
+      en: "Selected folder is not an SD card root (pick /Volumes/<CARD> or E:\\).",
+    });
+  }
+  if (hasCoreMod && coreAbiVersion < 4) {
+    diagnostics.push({
+      level: "warn",
+      code: "legacy_core_abi",
+      zh: `检测到旧版核心 (ABI v${coreAbiVersion})，建议执行升级并同步覆盖全部 8 个 .S5P 插件`,
+      en: `Legacy Core (ABI v${coreAbiVersion}) detected; upgrade Core & all 8 .S5P plugins together.`,
+    });
+  }
+  const badPlugins = installedPlugins.filter((p) => !p.valid);
+  if (badPlugins.length > 0) {
+    diagnostics.push({
+      level: "error",
+      code: "plugin_abi_mismatch",
+      zh: `${badPlugins.length} 个插件版本不匹配或损坏 (${badPlugins.map((p) => p.filename).join(", ")})，建议重新覆盖升级`,
+      en: `${badPlugins.length} plugin(s) invalid or ABI-mismatched (${badPlugins.map((p) => p.filename).join(", ")}); re-deploy recommended.`,
+    });
+  } else if (hasCoreMod && installedPlugins.length < 8) {
+    diagnostics.push({
+      level: "warn",
+      code: "plugin_incomplete",
+      zh: `当前仅安装 ${installedPlugins.length}/8 个核心插件，缺失模块的功能开关将处于待机状态`,
+      en: `Only ${installedPlugins.length}/8 core plugins installed; missing modules stay inactive.`,
+    });
+  }
+  if (hasConfigFile && !configValid) {
+    diagnostics.push({
+      level: "error",
+      code: "cfg_corrupt",
+      zh: "S5_CC.CFG 校验和不通过或格式异常，建议在「控制中心同步配置」重新写入",
+      en: "S5_CC.CFG checksum or header invalid; re-write config from Control Center tab.",
+    });
+  }
+  if (hasLegacyBaseFile || hasRecoveryUpdFile) {
+    const names = [hasLegacyBaseFile ? "S5___V30.bin" : "", hasRecoveryUpdFile ? "MC801.upd" : ""].filter(Boolean).join(" / ");
+    diagnostics.push({
+      level: "warn",
+      code: "stale_update_bin",
+      zh: `根目录保留着固件包 ${names}（约 90 MB），若已完成机内刷写可删除以释放空间`,
+      en: `Firmware bundle ${names} (~90 MB) is still on SD root; safe to delete after flashing.`,
+    });
+  }
+  if (appleDoubleCount > 0) {
+    diagnostics.push({
+      level: "warn",
+      code: "apple_double_junk",
+      zh: `发现 ${appleDoubleCount} 个 macOS 隐藏残留文件 (._* / .DS_Store)，下次写卡将自动清理`,
+      en: `Found ${appleDoubleCount} macOS hidden file(s) (._* / .DS_Store); auto-cleaned on next write.`,
+    });
+  }
+  if (diagnostics.length === 0 && hasCoreMod) {
+    diagnostics.push({
+      level: "ok",
+      code: "healthy",
+      zh: `SD 卡健康体检通过（核心 + 8 插件完整${lutCount ? ` · ${lutCount} LUT` : ""}${afModelCount ? ` · ${afModelCount} AI 模型` : ""}${s5p3Count ? ` · ${s5p3Count} S5P3` : ""}）`,
+      en: `SD card healthy (Core + 8 plugins valid${lutCount ? ` · ${lutCount} LUT` : ""}${afModelCount ? ` · ${afModelCount} AF` : ""}${s5p3Count ? ` · ${s5p3Count} S5P3` : ""})`,
+    });
+  }
+
   const summaryZh = hasCoreMod
-    ? `检测到核心 ${coreVersionLabel} · 已装 ${installedPlugins.length}/8 个独立插件 · 配置文件 ${hasConfigFile ? `v${configVersion}` : "无"}`
-    : "未检测到 S5_MOD.BIN（全新 SD 卡，建议执行完整安装或先升级 v1.1.0 底座）";
+    ? `检测到核心 ${coreVersionLabel} · 已装 ${installedPlugins.length}/8 个独立插件 · 配置文件 ${hasConfigFile ? (configValid ? `v${configVersion}` : "校验异常") : "无"}`
+    : "未检测到 S5_MOD.BIN（全新 SD 卡，请先确认已刷官方 V2.90 避免混刷，再执行完整安装）";
+  const summaryEn = hasCoreMod
+    ? `Core ${coreVersionLabel} · ${installedPlugins.length}/8 plugins · Config ${hasConfigFile ? (configValid ? `v${configVersion}` : "CORRUPT") : "None"}`
+    : "No S5_MOD.BIN detected (fresh SD card — confirm official V2.90 first to avoid cross-flashing)";
 
   return {
     sdRoot,
@@ -280,8 +457,16 @@ export async function probeSdCardState(sdRoot: string): Promise<SdProbeResult> {
     installedPlugins,
     hasConfigFile,
     configVersion,
+    configValid,
     hasLegacyBaseFile,
+    hasRecoveryUpdFile,
+    lutCount,
+    afModelCount,
+    s5p3Count,
+    appleDoubleCount,
+    diagnostics,
     summaryZh,
+    summaryEn,
   };
 }
 
@@ -419,7 +604,7 @@ export async function deployToSdCard(req: DeployRequest): Promise<DeployResult> 
 
     // 2. Write selected independent .S5P plugins into S5_MODS/
     const modsDir = path.join(req.sdRoot, "S5_MODS");
-    await fs.mkdir(modsDir, { recursive: true });
+    await ensureDir(modsDir);
     for (const fn of req.selectedPluginFilenames) {
       const pSrc = path.join(req.distDir, "S5_MODS", fn);
       const pDst = path.join(modsDir, fn);
@@ -460,16 +645,124 @@ export async function deployToSdCard(req: DeployRequest): Promise<DeployResult> 
       log.push("[Mode] 仅增量更新核心与选中插件，未重写固件底座（免重刷机）。");
     }
 
-    // 5. Optional LUTs / Wallpaper / Custom WAV SFX
+    // 5. Optional LUTs / Wallpaper / Custom WAV SFX / AI AF Models / Luminol S5P3 MODS
+    const lutNotes: Record<string, string> = {};
+    const usedLutNamesLower = new Set<string>();
+    const hasLutWork = (req.lutPaths && req.lutPaths.length > 0) || (req.embeddedCubes && req.embeddedCubes.length > 0);
+    if (hasLutWork) {
+      // Preserve existing LUT_NOTES.json entries on incremental deploys!
+      try {
+        const oldNotesRaw = await fs.readFile(path.join(req.sdRoot, "LUT", "LUT_NOTES.json"), "utf8");
+        const oldNotes = JSON.parse(oldNotesRaw);
+        if (oldNotes && typeof oldNotes === "object" && !Array.isArray(oldNotes)) {
+          for (const [k, v] of Object.entries(oldNotes)) {
+            if (typeof k === "string" && typeof v === "string") lutNotes[k] = v;
+          }
+        }
+      } catch {
+        /* absent or unreadable */
+      }
+    }
     if (req.lutPaths && req.lutPaths.length > 0) {
       const lutDir = path.join(req.sdRoot, "LUT");
-      await fs.mkdir(lutDir, { recursive: true });
+      await ensureDir(lutDir);
+      let renamedCnt = 0;
       for (const lp of req.lutPaths) {
-        const name = path.basename(lp);
-        const r = await copyFileAndVerify(lp, path.join(lutDir, name));
-        writtenFiles.push({ relPath: `LUT/${name}`, ...r });
+        const san = sanitizeLutSdFilename(lp);
+        const finalName = deduplicateSdLutFilename(san.sdFilename, usedLutNamesLower);
+        const r = await copyFileAndVerify(lp, path.join(lutDir, finalName));
+        writtenFiles.push({ relPath: `LUT/${finalName}`, ...r });
+        if (san.renamed || finalName !== san.originalName) {
+          lutNotes[finalName] = san.originalName;
+          renamedCnt++;
+        }
       }
-      log.push(`[LUT] 已同步 ${req.lutPaths.length} 个 LUT 文件至 LUT/`);
+      log.push(
+        renamedCnt > 0
+          ? `[LUT] 已同步 ${req.lutPaths.length} 个 LUT 至 LUT/（其中 ${renamedCnt} 个中文/重名文件已自动安全映射并合并至 LUT_NOTES.json）`
+          : `[LUT] 已同步 ${req.lutPaths.length} 个 LUT 文件至 LUT/`
+      );
+    }
+    if (req.embeddedCubes && req.embeddedCubes.length > 0) {
+      const lutDir = path.join(req.sdRoot, "LUT");
+      await ensureDir(lutDir);
+      for (const ec of req.embeddedCubes) {
+        const san = sanitizeLutSdFilename(ec.sdFilename || ec.originalName || "recipe.cube");
+        const finalName = deduplicateSdLutFilename(san.sdFilename, usedLutNamesLower);
+        const r = await writeBytesAndVerify(path.join(lutDir, finalName), Buffer.from(ec.content, "utf8"));
+        writtenFiles.push({ relPath: `LUT/${finalName}`, ...r });
+        if (ec.originalName && ec.originalName !== finalName) {
+          lutNotes[finalName] = ec.originalName;
+        }
+      }
+      log.push(`[FilmRecipe] 已写入 ${req.embeddedCubes.length} 个配方内嵌 .cube 至 LUT/`);
+    }
+    if (hasLutWork && Object.keys(lutNotes).length > 0) {
+      const notesBytes = Buffer.from(JSON.stringify(lutNotes, null, 2) + "\n", "utf8");
+      const r = await writeBytesAndVerify(path.join(req.sdRoot, "LUT", "LUT_NOTES.json"), notesBytes);
+      writtenFiles.push({ relPath: "LUT/LUT_NOTES.json", ...r });
+    }
+    let effectiveAfPaths = req.afModelPaths && req.afModelPaths.length > 0 ? [...req.afModelPaths] : [];
+    if (effectiveAfPaths.length === 0 && req.includeBundledAfModels) {
+      const bundledAfDir = path.join(req.distDir, "S5_AF");
+      try {
+        const ents = await fs.readdir(bundledAfDir, { withFileTypes: true });
+        effectiveAfPaths = ents
+          .filter((e) => e.isFile() && !e.name.startsWith("._") && /\.bin$/i.test(e.name))
+          .map((e) => path.join(bundledAfDir, e.name))
+          .sort();
+      } catch {
+        /* bundled S5_AF absent */
+      }
+    }
+    if (effectiveAfPaths.length > 0) {
+      const afDir = path.join(req.sdRoot, "S5_AF");
+      await ensureDir(afDir);
+      for (const mp of effectiveAfPaths) {
+        const name = path.basename(mp).toUpperCase();
+        const r = await copyFileAndVerify(mp, path.join(afDir, name));
+        writtenFiles.push({ relPath: `S5_AF/${name}`, ...r });
+      }
+      log.push(`[AI AF] 已写入 ${effectiveAfPaths.length} 个模型包至 S5_AF/`);
+    }
+    if (req.s5p3ModPaths && req.s5p3ModPaths.length > 0) {
+      const p3Dir = path.join(req.sdRoot, "MODS");
+      await ensureDir(p3Dir);
+      const copiedNames: string[] = [];
+      for (const mp of req.s5p3ModPaths) {
+        const name = path.basename(mp).toUpperCase();
+        const r = await copyFileAndVerify(mp, path.join(p3Dir, name));
+        writtenFiles.push({ relPath: `MODS/${name}`, ...r });
+        copiedNames.push(name);
+      }
+      log.push(`[S5P3] 已同步 ${req.s5p3ModPaths.length} 个扩展插件至 MODS/`);
+      if (req.modsListTxtContent === undefined) {
+        const listPath = path.join(p3Dir, "LIST.TXT");
+        let existing = "";
+        try {
+          existing = await fs.readFile(listPath, "ascii");
+        } catch {
+          existing = "# LumiPrism S5P3 Plugin Load List\n";
+        }
+        const present = new Set(
+          existing
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^#/, "").trim().toUpperCase())
+            .filter(Boolean)
+        );
+        const toAdd = copiedNames.filter((n) => !present.has(n)).map((n) => `#${n}`);
+        if (toAdd.length > 0) {
+          const nextTxt = (existing.endsWith("\n") || !existing ? existing : `${existing}\n`) + toAdd.join("\n") + "\n";
+          const r = await writeBytesAndVerify(listPath, Buffer.from(nextTxt, "ascii"));
+          writtenFiles.push({ relPath: "MODS/LIST.TXT", ...r });
+        }
+      }
+    }
+    if (req.modsListTxtContent !== undefined) {
+      const listBytes = Buffer.from(req.modsListTxtContent, "ascii");
+      const r = await writeBytesAndVerify(path.join(req.sdRoot, "MODS", "LIST.TXT"), listBytes);
+      writtenFiles.push({ relPath: "MODS/LIST.TXT", ...r });
+      log.push("[S5P3] 已更新 MODS/LIST.TXT（纯 ASCII）");
     }
     if (req.menuBgPath) {
       const r = await copyFileAndVerify(req.menuBgPath, path.join(req.sdRoot, "MENU_BG.BIN"));
@@ -478,7 +771,7 @@ export async function deployToSdCard(req: DeployRequest): Promise<DeployResult> 
     }
     if (req.soundPaths && req.soundPaths.length > 0) {
       const sfxDir = path.join(req.sdRoot, "SOUNDS");
-      await fs.mkdir(sfxDir, { recursive: true });
+      await ensureDir(sfxDir);
       for (const sp of req.soundPaths) {
         const name = path.basename(sp);
         const r = await copyFileAndVerify(sp, path.join(sfxDir, name));

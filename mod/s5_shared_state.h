@@ -137,7 +137,7 @@ typedef struct {
     uint32_t active_surf_h;      /* +0x8C: last observed EGL surface height */
     uint8_t  video_menu_preset;  /* +0x90: 0=official only(default), 1=favorites only, 2=smart sort all, 3=cinema curated */
     uint8_t  af_afs_mode;        /* +0x91: 0=stock, 1=AF-S Fast, 2=AF-S Precision, 3=Fast+Precision */
-    uint8_t  burst_afc_mode;     /* +0x92: 0=stock, 1=AF-C Fast(2VD), 2=AF-C Max(1VD), 3=AF-C+12bit ES */
+    uint8_t  burst_afc_mode;     /* +0x92: 0=stock, 1=AF-C Fast(2VD), 2=AF-C Max(1VD) */
     uint8_t  burst_6k_boost;     /* +0x93: 0=stock, 1=6K Photo 260M Short-GOP Pre-Burst Boost */
     uint8_t  vid_fav_mask[CC_VID_FAV_BYTES]; /* +0x94..+0x99: 48-bit favorite/show mask */
     uint8_t  vid_fav_cursor;     /* +0x9A: cursor in CC_VIS_VID_FAV sub-screen */
@@ -296,6 +296,32 @@ typedef struct {
 } S5AfLiveBus;
 
 _Static_assert(sizeof(S5AfLiveBus) <= 0x400, "S5AfLiveBus fits in 1KB");
+
+/* Shared directory entry passed by pmgr_dir_fw_cb -> plugins/p_sys.c, p_color.c */
+typedef struct {
+    char     name[64];
+    uint64_t size;
+    uint32_t attr;
+    uint16_t year, month, day, hour, minute, second;
+} S5DirEntry;
+
+/* Shared CleanSD request ABI between src/control_center.c and plugins/p_sys.c */
+#define S5_SYS_CMD_CLEANSD 10u
+typedef struct {
+    uint32_t subcmd;       /* S5_SYS_CMD_CLEANSD */
+    uint8_t  include_priv; /* 0=DCIM only, 1=DCIM+PRIVATE */
+    uint8_t  skip_rdonly;  /* 1=skip RDONLY protected files */
+    uint8_t  pad[2];
+    uint32_t deleted_out;
+    uint32_t skipped_out;
+} SysCleanSdReq;
+
+/* Shared PhotoStyle -> style_lut_map[0..7] index mapping (V-Log=6, HLG=7; matches p_color.c!) */
+static inline uint8_t s5_style_to_map_idx(uint8_t style) {
+    if (style == 0x0Au) return 6u; /* V-Log */
+    if (style == 0x0Bu || style == 0x0Cu || (style >= 0x1Eu && style <= 0x27u)) return 7u; /* HLG */
+    return (uint8_t)(style % 6u);
+}
 
 static inline uint32_t cc_cfg_checksum_words(const uint32_t *w, uint32_t count) {
     uint32_t sum = 0x5A5A1234u;

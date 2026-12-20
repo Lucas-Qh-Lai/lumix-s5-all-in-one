@@ -9,6 +9,8 @@ dist/*.BIN
 dist/*.zip
 dist/MENU_BG.BIN
 dist/S5_MODS/
+dist/MODS/
+dist/S5_AF/
 tools/panasonic-aes5
 .venv/
 __pycache__/
@@ -17,9 +19,20 @@ __pycache__/
 *.o
 *.elf
 *.tmp
+*.pt
+*.pth
+*.onnx
+*.log
+*.nosync
 .DS_Store
 
-# Workspace source prompts & local reference PDFs
+# AI AF training scripts live in the standalone lumix-s5-ai-af-models repo
+tools/train_s5_cdnn_*.py
+tools/fast_fetch_datasets.py
+
+# Internal delivered reports, dev audits, prompts & local reference PDFs (keep locally, never push)
+/reports/
 lumix-s5-all-in-one-firmware-dev-prompt.md
 lumix-s5-all-in-one-v2-upgrade-prompt.md
+lumix-s5-all-in-one-v1.2-dev-prompt.md
 开源相机对焦主体识别模型与数据集调研.pdf

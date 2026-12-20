@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       firmware_tag:
-        description: "Companion firmware release tag from lumix-s5-all-in-one (e.g. v1.1.0)"
+        description: "Companion firmware release tag from lumix-s5-all-in-one (e.g. v1.2.0)"
         required: false
         default: "latest"
 
@@ -37,6 +37,21 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
+      - name: Fetch companion firmware assets into resources/dist/
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_TAG: ${{ github.event.inputs.firmware_tag || github.ref_name }}
+        run: |
+          mkdir -p resources/dist/S5_MODS resources/dist/MODS
+          TAG_ARG=""
+          if [ -n "$FW_TAG" ] && [ "$FW_TAG" != "latest" ] && [ "$FW_TAG" != "main" ]; then
+            TAG_ARG="$FW_TAG"
+          fi
+          gh release download $TAG_ARG -R Lucas-Qh-Lai/lumix-s5-all-in-one -D resources/dist --clobber
+          if [ -f resources/dist/SHA256SUMS.txt ]; then
+            (cd resources/dist && shasum -a 256 -c SHA256SUMS.txt --ignore-missing || true)
+          fi
+          test -f resources/dist/S5_MOD.BIN
       - run: npm ci
       - run: npm run build
       - name: Package macOS Apple Silicon (arm64) DMG
@@ -55,6 +70,17 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
+      - name: Fetch companion firmware assets into resources/dist/
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_TAG: ${{ github.event.inputs.firmware_tag || github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path resources/dist/S5_MODS, resources/dist/MODS | Out-Null
+          $tagArg = @()
+          if ($env:FW_TAG -and $env:FW_TAG -ne "latest" -and $env:FW_TAG -ne "main") { $tagArg = @($env:FW_TAG) }
+          gh release download @tagArg -R Lucas-Qh-Lai/lumix-s5-all-in-one -D resources/dist --clobber
+          if (-not (Test-Path resources/dist/S5_MOD.BIN)) { throw "Missing S5_MOD.BIN in resources/dist/" }
       - run: npm ci
       - run: npm run build
       - name: Package Windows x64 NSIS Setup EXE

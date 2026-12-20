@@ -42,8 +42,16 @@ CHECK_DRIVE = 0x0668794A
 PARSE, OPEN, READ, WRITE, CLOSE, SEEK = (
     0x06426DA6, 0x067DC0D4, 0x06432F00, 0x067302D4, 0x067DA160, 0x067ADAC8
 )
-COMMIT, ISP, GET_DESC = 0x0683291C, 0x066AE6BC, 0x87864ACC
+COMMIT, ISP, GET_DESC, AVIO_SET_WFM = 0x0683291C, 0x066AE6BC, 0x87864ACC, 0x0678DA82
 ORIG_REAR_TOUCH, UI_RELEASE_MSG = 0x0686697C, 0x067F0DD0
+CEVA_IS_RUNNING, CEVA_STOP, CEVA_START = 0x067977B6, 0x067977BC, 0x067976FA
+EGL_GET_THR, VG_GET_CTX = 0x064C0D32, 0x065DAAB4
+VG_FLUSH, VG_FINISH, VG_GET_ERROR = 0x065D92A2, 0x065D92CA, 0x065D92F2
+EGL_QUERY_SURF = 0x064C2180
+VG_GETI, VG_SETI, VG_SETFV, VG_CLEAR = 0x065D9450, 0x065D93D6, 0x065D93F2, 0x065D9B0C
+VG_CREATE_IMG, VG_DESTROY_IMG, VG_SUBDATA = 0x065D9E78, 0x065D9EA0, 0x065D9EF0
+VG_SET_PIXELS, VG_WRITE_PIXELS = 0x065DA020, 0x065DA06C
+EGL_THR_STATE_VA = 0x0A003800
 QUERIES = [
     0x06844CCA, 0x06844F22, 0x066A7100, 0x066A3714, 0x0663BDDC,
     0x066AB3CA, 0x066C1958, 0x066ADCFC, 0x066ADCBC,
@@ -363,11 +371,19 @@ class S5QemuHarness:
         self.fs_events: list[dict] = []
         self.stock: list[list[int]] = []
         self.isp: list[list[int]] = []
+        self.wfm_calls: list[list[int]] = []
         self.forwarded: list[dict] = []
         self.fs_calls = 0
         self.commits = 0
         self.stock_rear_touch: list[list[int]] = []
         self.released_touch_msgs: list[int] = []
+        self.cdnn_loads: list[list[int]] = []
+        self.ceva_events: list[str] = []
+        self.ceva_running = True
+        self.egl_api = 0x30A1  # EGL_OPENVG_API
+        self.vg_ctx = 0x11112222
+        self.vg_finish_calls = 0
+        self.vg_err = 0
         self.calls: list[dict] = []
         self.syms = parse_elf32_syms((self.build_dir / "s5_loader.o").read_bytes(), LOADER_CAVE_LOW)
 
@@ -386,7 +402,11 @@ class S5QemuHarness:
     def __enter__(self) -> "S5QemuHarness":
         self.e = self.emu.__enter__()
         for addr in [RET, UI_ENTRY + 4, RAW_DISPATCH, PARSE, OPEN, READ, WRITE, CLOSE, SEEK,
-                     COMMIT, ISP, GET_DESC, ORIG_REAR_TOUCH, UI_RELEASE_MSG] + QUERIES:
+                     COMMIT, ISP, GET_DESC, AVIO_SET_WFM, ORIG_REAR_TOUCH, UI_RELEASE_MSG, 0x068099B6,
+                     CEVA_IS_RUNNING, CEVA_STOP, CEVA_START, EGL_GET_THR, VG_GET_CTX,
+                     VG_FLUSH, VG_FINISH, VG_GET_ERROR, EGL_QUERY_SURF,
+                     VG_GETI, VG_SETI, VG_SETFV, VG_CLEAR,
+                     VG_CREATE_IMG, VG_DESTROY_IMG, VG_SUBDATA, VG_SET_PIXELS, VG_WRITE_PIXELS] + QUERIES:
             self.e.breakpoint_add(addr)
         for addr in (4, 12, 16):
             self.e.breakpoint_add(addr, kind=4)
@@ -458,6 +478,10 @@ class S5QemuHarness:
         elif pc == ISP:
             self.isp.append([e.read_reg(i) for i in range(3)])
             self.ret()
+        elif pc == AVIO_SET_WFM:
+            h_arg = struct.unpack("<I", e.read_mem(e.read_reg("sp"), 4))[0]
+            self.wfm_calls.append([e.read_reg(i) for i in range(4)] + [h_arg])
+            self.ret()
         elif pc == GET_DESC:
             self.ret(0)
         elif pc == ORIG_REAR_TOUCH:
@@ -468,6 +492,43 @@ class S5QemuHarness:
             self.ret()
         elif pc == UI_RELEASE_MSG:
             self.released_touch_msgs.append(e.read_reg(0))
+            self.ret()
+        elif pc == 0x068099B6:
+            self.cdnn_loads.append([e.read_reg(0), e.read_reg(1), e.read_reg(2)])
+            self.ret(0)
+        elif pc == CEVA_IS_RUNNING:
+            self.ret(1 if self.ceva_running else 0)
+        elif pc == CEVA_STOP:
+            self.ceva_events.append("stop")
+            self.ceva_running = False
+            self.ret(0)
+        elif pc == CEVA_START:
+            self.ceva_events.append("start")
+            self.ceva_running = True
+            self.ret(0)
+        elif pc == EGL_GET_THR:
+            e.write_mem(EGL_THR_STATE_VA, struct.pack("<4I", 0, 0, self.egl_api, 0))
+            self.ret(EGL_THR_STATE_VA)
+        elif pc == VG_GET_CTX:
+            self.ret(self.vg_ctx)
+        elif pc == VG_FLUSH:
+            self.ret()
+        elif pc == VG_FINISH:
+            self.vg_finish_calls += 1
+            self.ret()
+        elif pc == VG_GET_ERROR:
+            err = self.vg_err
+            self.vg_err = 0
+            self.ret(err)
+        elif pc == EGL_QUERY_SURF:
+            attr, out_p = e.read_reg(2), e.read_reg(3)
+            e.write_mem(out_p, struct.pack("<i", 1024 if attr == 0x3057 else 768))
+            self.ret(1)
+        elif pc == VG_GETI:
+            self.ret(1)
+        elif pc == VG_CREATE_IMG:
+            self.ret(1)
+        elif pc in (VG_SETI, VG_SETFV, VG_CLEAR, VG_DESTROY_IMG, VG_SUBDATA, VG_SET_PIXELS, VG_WRITE_PIXELS):
             self.ret()
         elif pc in (PARSE, OPEN, READ, WRITE, CLOSE, SEEK):
             self.fs_calls += 1

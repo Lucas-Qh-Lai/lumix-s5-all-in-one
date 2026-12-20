@@ -32,19 +32,25 @@
 #define MOD_ID_P_PH_BEAUTY 37u
 #define MOD_ID_P_PH_6KBST  38u
 
-/* 1. HHRS 0x501 8-frame */
-#define HHRS_IBIS_BL_VA      0x066866F8u /* bl 0x066866D0 */
-#define HHRS_IBIS_TGT        0x066866D0u
-#define HHRS_MOT_GET_BL_VA   0x065DBF18u /* bl 0x064666E6 */
-#define HHRS_MOT_GET_TGT     0x064666E6u
-#define HHRS_MOT_SET_BL_VA   0x068AB4FEu /* bl 0x064666EE */
-#define HHRS_MOT_SET_TGT     0x064666EEu
-#define HHRS_FRAME_BL_VA     0x067C37EAu /* bl 0x067C4E42 */
-#define HHRS_FRAME_TGT       0x067C4E42u
-#define HHRS_FUSE_BL_VA      0x0679E712u /* bl 0x06665684 */
-#define HHRS_FUSE_TGT        0x06665684u
-#define HHRS_ENABLE_FLAG_VA  0x08CC57C2u
-#define HHRS_SUBMODE_FLAG_VA 0x08CC57C8u
+/* 1. HHRS 0x501 8-frame (signatures verified against LumiMod/Luminol-S5D plugins/hhrs.c!) */
+#define HHRS_IBIS_BL_VA       0x066866F8u /* bl 0x066866D0 (0 args -> 0=allow, 1=block) */
+#define HHRS_IBIS_TGT         0x066866D0u
+#define HHRS_MOT_GET_BL_VA    0x065DBF18u /* bl 0x064666E6 (0 args) */
+#define HHRS_MOT_GET_TGT      0x064666E6u
+#define HHRS_MOT_SET_BL_VA    0x068AB4FEu /* bl 0x064666EE (1 arg) */
+#define HHRS_MOT_SET_TGT      0x064666EEu
+#define HHRS_FRAME_BL_VA      0x067C37EAu /* bl 0x067C4E42 (3 args: void*, u32 cmd, u32 val) */
+#define HHRS_FRAME_TGT        0x067C4E42u
+#define HHRS_FUSE_BL_VA       0x0679E712u /* bl 0x06665684 (3 args: u32 task, u32 worker, HrFusionArgs*) */
+#define HHRS_FUSE_TGT         0x06665684u
+#define HHRS_FUSION_WORKER    0x0679DFEBu
+#define HHRS_ENABLE_FLAG_VA   0x08CC57C2u
+#define HHRS_SUBMODE_FLAG_VA  0x08CC57C8u
+#define HHRS_IBIS_REQ_VA      0x08CC1831u /* 1 / 2 / 0xFF = enabled IBIS modes */
+#define HHRS_CAPTURE_PLAN_VA  0x08CD0940u /* {mode, route, ., ., ., frames} */
+#define HHRS_PLAN_SINGLE      0x100u
+#define HHRS_PLAN_EIGHT       0x501u
+#define HHRS_PLAN_STOCK_ROUTE 0x20000u
 
 /* 2. Extended exposure (60s + ISO 204800 / Auto 51200) */
 #define HHRS_TV_LIMIT_A_VA   0x064AE3BCu /* 0xFFFFFD00 -> 0xFFFFFA00 */
@@ -92,12 +98,21 @@
 /* 6. Dual Native ISO */
 #define DUALISO_EEP_VA       0x063029D0u
 
-/* 7. HZOOM v2.5 (PR #85) */
+/* 7. HZOOM v2.6 (PR #85: 8 pure BL hooks, eliminates r^2 crop + 48x32 JPEG + PB3 EXIF 0xA405!) */
 #define HZOOM_LV_BL_VA       0x065C14B8u /* bl 0x065C8DB4 */
+#define HZOOM_BOX2_BL_VA     0x0653D744u /* bl 0x065C8DB4 (filter callers 0x067991D0/0x067992B2!) */
+#define HZOOM_SHARED_BL_VA   0x06530488u /* bl 0x065C8DB4 */
 #define HZOOM_AF_BL_VA       0x06525B0Au /* bl 0x065C8DB4 */
 #define HZOOM_RATIO_TGT      0x065C8DB4u
+#define HZOOM_JPEG_S_BL_VA   0x067425A6u /* bl 0x067422B2 single JPEG */
+#define HZOOM_JPEG_A_BL_VA   0x06743044u /* bl 0x067422B2 RAW+JPEG twin */
+#define HZOOM_JPEG_TGT       0x067422B2u
+#define HZOOM_PB3_BASE_VA    0x07707000u
+#define HZOOM_PB3_LOAD_MAGIC 0x44414F4Cu /* "LOAD" */
 #define HZOOM_EXIF1_BL_VA    0x07804CB6u /* PB3 bl 0x078047EE */
 #define HZOOM_EXIF1_TGT      0x078047EEu
+#define HZOOM_EXIF2_BL_VA    0x07804CE4u /* PB3 bl 0x078045E2 (EXIF 0xA405) */
+#define HZOOM_EXIF2_TGT      0x078045E2u
 
 /* 8. Portrait Beauty / Skin Retouch */
 #define BEAUTY_CDU_A_BL_VA   0x0677A6E6u /* bl 0x068243C0 */
@@ -114,6 +129,10 @@ static uint8_t  g_burst_eshut_sfx  = 0u; /* Independent: 0=silent, 1=Electronic 
 static uint8_t  g_beep_muted       = 0u;
 static uint8_t  g_6k_boost_en      = 0u; /* Independent: 6K Photo 260M / GOP3 boost */
 static uint32_t g_burst_shots      = 0u;
+static uint32_t g_burst_last_ms    = 0u; /* Reset g_burst_shots after >1500ms idle gap (fixes permanent lockout!) */
+static uint32_t g_dualiso_saved    = 0u;
+static uint8_t  g_dualiso_touched  = 0u;
+static volatile uint32_t g_lvcnd_lock = 0u;
 static uint32_t g_last_sfx_ms      = 0u;
 static uint32_t g_sfx_fired_cnt    = 0u;
 static uint8_t  g_lvcnd_mode       = 0u;
@@ -122,36 +141,69 @@ static uint32_t g_lvcnd_w_q16      = 32768u;
 static uint32_t g_lvcnd_seed       = 0x9E3779B9u;
 static uint8_t  g_tlae_en          = 0u;
 static uint32_t g_hzoom_q10        = 1024u; /* 1024 = 1.00x, 3072 = 3.00x */
+static uint8_t  g_hzoom_pb3_in     = 0u;
+static uint8_t  g_exif_a405_armed  = 0u;
+static uint32_t g_exif_a405_dst    = 0u;
 static uint8_t  g_beauty_mode      = 0u;
 static uint32_t g_photo_hits       = 0u;
 
-/* ---- 1. HHRS 0x501 8-frame hooks ---- */
-static uint32_t hhrs_ibis_hook(uint32_t a0, uint32_t a1) {
-    if (g_hhrs_en &&
-        *(const volatile uint8_t *)(uintptr_t)HHRS_ENABLE_FLAG_VA == 1u &&
-        *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA == 0u) {
+/* ---- 1. HHRS 0x501 8-frame hooks (exact signatures verified against Luminol-S5D hhrs.c) ---- */
+typedef struct {
+    const uint32_t *descriptor;   /* +0x00 -> *descriptor == 0x501 */
+    uint32_t frame;               /* +0x04 */
+    void    *geometry;            /* +0x08 */
+    uint8_t  motion_processing;   /* +0x0C: 0 = MODE1, 1 = MODE2 */
+} HhrsFusionArgs;
+
+static uint32_t hhrs_ibis_hook(void) {
+    uint32_t blocked = ((uint32_t (*)(void))(uintptr_t)(HHRS_IBIS_TGT | 1u))();
+    if (blocked != 1u || !g_hhrs_en ||
+        *(const volatile uint8_t *)(uintptr_t)HHRS_ENABLE_FLAG_VA != 1u ||
+        *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA != 0u) {
+        return blocked;
+    }
+    uint8_t req = *(const volatile uint8_t *)(uintptr_t)HHRS_IBIS_REQ_VA;
+    if (req != 1u && req != 2u && req != 0xFFu) return blocked;
+    const volatile uint32_t *plan = (const volatile uint32_t *)(uintptr_t)HHRS_CAPTURE_PLAN_VA;
+    uint32_t mode = plan[0], route = plan[1], frames = plan[5];
+    uint32_t allow = 0u;
+    if ((mode | route | plan[2] | plan[3] | plan[4] | frames) == 0u) {
+        allow = 1u; /* cold boot: no plan published yet */
+    } else if (route == HHRS_PLAN_STOCK_ROUTE &&
+               ((mode == HHRS_PLAN_EIGHT && frames == 8u) ||
+                (mode == HHRS_PLAN_SINGLE && frames == 0u))) {
+        allow = 1u; /* stock 8-frame 0x501 plan, or entry refresh before it */
+    }
+    if (allow) {
         g_photo_hits++;
         return 0u;
     }
-    return ((uint32_t (*)(uint32_t, uint32_t))(uintptr_t)(HHRS_IBIS_TGT | 1u))(a0, a1);
+    return blocked;
 }
 static uint32_t hhrs_mot_get_hook(void) {
-    if (g_hhrs_en) return 1u;
+    if (g_hhrs_en && *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA == 0u) return 1u;
     return ((uint32_t (*)(void))(uintptr_t)(HHRS_MOT_GET_TGT | 1u))();
 }
 static void hhrs_mot_set_hook(uint32_t v) {
-    if (g_hhrs_en) return;
+    if (g_hhrs_en && *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA == 0u) return;
     ((void (*)(uint32_t))(uintptr_t)(HHRS_MOT_SET_TGT | 1u))(v);
 }
-static uint32_t hhrs_frame_hook(void *args) {
-    uint32_t r = ((uint32_t (*)(void *))(uintptr_t)(HHRS_FRAME_TGT | 1u))(args);
-    if (g_hhrs_en && args) ((uint16_t *)args)[2] = 1u;
-    return r;
+static void hhrs_frame_hook(void *args, uint32_t cmd, uint32_t val) {
+    ((void (*)(void *, uint32_t, uint32_t))(uintptr_t)(HHRS_FRAME_TGT | 1u))(args, cmd, val);
+    if (g_hhrs_en && args &&
+        *(const volatile uint8_t *)(uintptr_t)HHRS_ENABLE_FLAG_VA == 1u &&
+        *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA == 0u) {
+        ((uint16_t *)args)[2] = 1u;
+    }
 }
-static uint32_t hhrs_fuse_hook(uint32_t worker, uint32_t *arg_blk) {
-    if (g_hhrs_en && arg_blk && arg_blk[0] == 0x501u)
-        arg_blk[3] = 1u;
-    return ((uint32_t (*)(uint32_t, uint32_t *))(uintptr_t)(HHRS_FUSE_TGT | 1u))(worker, arg_blk);
+static int hhrs_fuse_hook(uint32_t task, uint32_t worker, HhrsFusionArgs *arg_blk) {
+    if (g_hhrs_en && worker == HHRS_FUSION_WORKER &&
+        *(const volatile uint8_t *)(uintptr_t)HHRS_SUBMODE_FLAG_VA == 0u &&
+        arg_blk && arg_blk->descriptor && *arg_blk->descriptor == HHRS_PLAN_EIGHT) {
+        arg_blk->motion_processing = 1u;
+        g_photo_hits++;
+    }
+    return ((int (*)(uint32_t, uint32_t, HhrsFusionArgs *))(uintptr_t)(HHRS_FUSE_TGT | 1u))(task, worker, arg_blk);
 }
 
 /* ---- 3. Independent Burst Controls (ZERO stack corruption, ZERO colored stripes!) ---- */
@@ -236,7 +288,12 @@ static uint32_t burst_wait_vds_hook(uint32_t a0, uint32_t a1, uint32_t a2, uint3
         return 0u;
     }
 
-    if (stock_wait < 2u || g_burst_shots >= 1000u)
+    /* Reset burst counter cleanly on idle gap (>1500ms) instead of permanent 1000-shot lockout! */
+    uint32_t now_b = *(const volatile uint32_t *)(uintptr_t)PHOTO_TICK_MS_VA;
+    if ((uint32_t)(now_b - g_burst_last_ms) > 1500u) g_burst_shots = 0u;
+    g_burst_last_ms = now_b;
+
+    if (stock_wait < 2u)
         return stock_wait;
 
     /* 4. Dial-II Dedicated H+ (max E-Shutter speed for BOTH AF-S & AF-C!) */
@@ -264,8 +321,8 @@ static uint32_t burst_wait_vds_hook(uint32_t a0, uint32_t a1, uint32_t a2, uint3
         }
     }
 
-    /* 6. Stock Electronic Shutter Burst-H Speedup (AF-S / MF, or combined with AF-C above!) */
-    if (g_burst_es_mode > 0u && eshut && (af_mode != 1u || g_burst_afc_mod > 0u)) {
+    /* 6. Stock Electronic Shutter Burst-H Speedup (works for AF-S, MF, and AF-C when combined!) */
+    if (g_burst_es_mode > 0u && eshut) {
         uint32_t target_wait = (g_burst_es_mode >= 2u) ? 0u : 1u;
         if (stock_wait > target_wait) {
             g_burst_shots++;
@@ -308,7 +365,7 @@ static uint32_t lvcnd_dispatch_hook(uint32_t *st, uint32_t a1) {
     if (g_lvcnd_mode > 0u) {
         uint32_t max_frames = 1u << g_lvcnd_mode; /* ND2=2, ND4=4, ND8=8, ND16=16 */
         uint32_t k = g_lvcnd_k;
-        if (k < max_frames) {
+        if (k + 1u < max_frames) { /* Fix off-by-one: fuses exactly max_frames (not max_frames+1)! */
             g_lvcnd_w_q16 = 65536u / (k + 2u);
             g_lvcnd_seed  = (k + 1u) * 0x9E3779B9u;
             g_lvcnd_k     = k + 1u;
@@ -347,6 +404,12 @@ static void lvcnd_leaf_hook(const uint32_t *src_new, const uint32_t *src_acc, ui
             src_new, src_acc, dst, lanes);
         return;
     }
+    if (g_lvcnd_lock) {
+        ((void (*)(const uint32_t *, const uint32_t *, uint32_t *, uint32_t))(uintptr_t)(LVCND_LEAF_TGT | 1u))(
+            src_new, src_acc, dst, lanes);
+        return;
+    }
+    g_lvcnd_lock = 1u;
     uint32_t w = g_lvcnd_w_q16;
     uint32_t rng = g_lvcnd_seed ^ (uint32_t)(uintptr_t)dst;
     for (uint32_t l = 0u; l < lanes; ++l) {
@@ -367,6 +430,8 @@ static void lvcnd_leaf_hook(const uint32_t *src_new, const uint32_t *src_acc, ui
         }
         lvcnd_pack9(&dst[l * 4u], p, da[3]);
     }
+    if (g_ph_api) g_ph_api->dcache_clean_inv((uint32_t)(uintptr_t)dst, lanes * 16u);
+    g_lvcnd_lock = 0u;
 }
 
 /* ---- 5. Time-Lapse AE 30s (Stack-Preserving Naked Pre-Hook for 9-arg 0x0670F7D4!) ---- */
@@ -392,7 +457,16 @@ __attribute__((naked)) static void tlae_solver_tramp(void) {
     );
 }
 
-/* ---- 7. HZOOM v2.5 hooks (Q10 ratio: 1024=1.00x .. 3072=3.00x) ---- */
+/* ---- 7. HZOOM v2.6 PR#85 (8 pure BL hooks, caller-LR filter, 48x32 crop, PB3 EXIF 0xA405) ---- */
+static inline uint16_t hz_rd16_u(const void *p) {
+    const volatile uint8_t *b = (const volatile uint8_t *)p;
+    return (uint16_t)((uint16_t)b[0] | ((uint16_t)b[1] << 8));
+}
+static inline void hz_wr16_u(void *p, uint16_t v) {
+    volatile uint8_t *b = (volatile uint8_t *)p;
+    b[0] = (uint8_t)(v & 0xFFu); b[1] = (uint8_t)(v >> 8);
+}
+
 static uint32_t hzoom_lv_ratio_hook(uint32_t a0, uint32_t a1) {
     uint32_t base = ((uint32_t (*)(uint32_t, uint32_t))(uintptr_t)(HZOOM_RATIO_TGT | 1u))(a0, a1);
     if (g_hzoom_q10 <= 1024u) return base;
@@ -401,12 +475,73 @@ static uint32_t hzoom_lv_ratio_hook(uint32_t a0, uint32_t a1) {
     return scaled ? scaled : g_hzoom_q10;
 }
 
-static uint32_t hzoom_exif_hook(uint32_t a0, uint32_t a1, uint32_t a2) {
-    uint32_t focal_35mm = ((uint32_t (*)(uint32_t, uint32_t, uint32_t))(uintptr_t)(HZOOM_EXIF1_TGT | 1u))(a0, a1, a2);
-    if (g_hzoom_q10 > 1024u && focal_35mm > 0u && focal_35mm < 2000u) {
-        return (focal_35mm * g_hzoom_q10 + 512u) >> 10;
+static uint32_t hzoom_box2_ratio_hook(const void *arg) {
+    /* Filter still-photo callers 0x067991D0/0x067992B2 (saved lr @ arg+24) to eliminate r^2 double crop! */
+    if (arg) {
+        uint32_t va = (uint32_t)(uintptr_t)arg;
+        if (va >= 0x06000000u && va < 0x40000000u && (va & 3u) == 0u) {
+            uint32_t lr = *(const volatile uint32_t *)(uintptr_t)(va + 24u) & ~1u;
+            if (lr == 0x067991D0u || lr == 0x067992B2u) {
+                return ((uint32_t (*)(const void *))(uintptr_t)(HZOOM_RATIO_TGT | 1u))(arg);
+            }
+        }
     }
-    return focal_35mm;
+    return hzoom_lv_ratio_hook((uint32_t)(uintptr_t)arg, 0u);
+}
+
+static void hzoom_jpeg_desc_hook(uint32_t sc, uint32_t a1, uint32_t q10, uint32_t a3, void *od) {
+    typedef void (*fn_jd)(uint32_t, uint32_t, uint32_t, uint32_t, void *);
+    uint32_t eff = (g_hzoom_q10 > q10) ? g_hzoom_q10 : q10;
+    ((fn_jd)(uintptr_t)(HZOOM_JPEG_TGT | 1u))(sc, a1, eff, a3, od);
+    if (g_hzoom_q10 <= 1024u || !od) return;
+    uint32_t ova = (uint32_t)(uintptr_t)od;
+    if (ova < 0x06000000u || ova >= 0xC0000000u) return;
+    uint8_t *db = (uint8_t *)od;
+    uint16_t ow = hz_rd16_u(db + 4u), oh = hz_rd16_u(db + 6u);
+    if (ow >= 96u && oh >= 64u) {
+        uint16_t nw = (uint16_t)((((uint32_t)ow << 10) / eff) / 48u * 48u);
+        uint16_t nh = (uint16_t)((((uint32_t)oh << 10) / eff) / 32u * 32u);
+        if (nw >= 96u && nh >= 64u && nw <= ow && nh <= oh) {
+            hz_wr16_u(db + 0u, nw); hz_wr16_u(db + 2u, nh);
+            hz_wr16_u(db + 4u, nw); hz_wr16_u(db + 6u, nh);
+            hz_wr16_u(db + 8u, nw); hz_wr16_u(db + 10u, nh);
+            g_photo_hits++;
+        }
+    }
+}
+
+static uint32_t hzoom_exif_hdr_hook(void *dst, const void *tag_entry, uint32_t endian) {
+    uint16_t tag = 0u;
+    if (tag_entry) tag = hz_rd16_u(tag_entry);
+    if (tag == 0xA405u) { g_exif_a405_armed = 1u; g_exif_a405_dst = (uint32_t)(uintptr_t)dst; }
+    else { g_exif_a405_armed = 0u; g_exif_a405_dst = 0u; }
+    return ((uint32_t (*)(void *, const void *, uint32_t))(uintptr_t)(HZOOM_EXIF1_TGT | 1u))(dst, tag_entry, endian);
+}
+
+static uint32_t hzoom_exif_val_hook(void *dst, const void *src, uint32_t type, uint32_t count, uint32_t endian) {
+    uint8_t arm = g_exif_a405_armed;
+    uint32_t adst = g_exif_a405_dst;
+    g_exif_a405_armed = 0u; g_exif_a405_dst = 0u;
+    if (arm && g_hzoom_q10 > 1024u && src && type == 3u && count == 1u &&
+        adst != 0u && (uint32_t)((uint32_t)(uintptr_t)dst - adst) <= 16u) {
+        uint16_t mm = hz_rd16_u(src);
+        if (mm > 0u && mm < 2000u) {
+            uint16_t eq = (uint16_t)(((uint32_t)mm * g_hzoom_q10 + 512u) >> 10);
+            if (eq > 0u) return ((uint32_t (*)(void *, const void *, uint32_t, uint32_t, uint32_t))(uintptr_t)(HZOOM_EXIF2_TGT | 1u))(dst, &eq, type, count, endian);
+        }
+    }
+    return ((uint32_t (*)(void *, const void *, uint32_t, uint32_t, uint32_t))(uintptr_t)(HZOOM_EXIF2_TGT | 1u))(dst, src, type, count, endian);
+}
+
+static void hzoom_try_install_pb3(const S5CoreApi *api) {
+    if (g_hzoom_pb3_in || g_hzoom_q10 <= 1024u || !api) return;
+    if (mod_read_u32(HZOOM_PB3_BASE_VA) != HZOOM_PB3_LOAD_MAGIC) return;
+    if (mod_read_u32(HZOOM_EXIF1_BL_VA) == mod_thumb_branch_u32(HZOOM_EXIF1_BL_VA, HZOOM_EXIF1_TGT, 1) &&
+        mod_read_u32(HZOOM_EXIF2_BL_VA) == mod_thumb_branch_u32(HZOOM_EXIF2_BL_VA, HZOOM_EXIF2_TGT, 1)) {
+        int h1 = api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_EXIF1_BL_VA, (uint32_t)(uintptr_t)&hzoom_exif_hdr_hook);
+        int h2 = api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_EXIF2_BL_VA, (uint32_t)(uintptr_t)&hzoom_exif_val_hook);
+        g_hzoom_pb3_in = (h1 && h2) ? 1u : 0u;
+    }
 }
 
 /* ---- 8. Portrait Beauty / Skin Retouch CDU hook ---- */
@@ -421,18 +556,28 @@ static void beauty_process_yuv_skin(PhotoCduParam *p, uint8_t strength) {
         return;
     uint32_t y_lo = p->y_addr & 0x7FFFFFFFu;
     uint32_t c_lo = p->c_addr & 0x7FFFFFFFu;
-    if (y_lo < 0x06000000u || y_lo >= 0x40000000u || c_lo < 0x06000000u || c_lo >= 0x40000000u)
+    int y_bank1 = (y_lo >= 0x40000000u && y_lo < 0x80000000u);
+    int c_bank1 = (c_lo >= 0x40000000u && c_lo < 0x80000000u);
+    if ((!y_bank1 && (y_lo < 0x06000000u || y_lo >= 0x40000000u)) ||
+        (!c_bank1 && (c_lo < 0x06000000u || c_lo >= 0x40000000u)))
         return;
 
-    uint8_t *Y = (uint8_t *)(uintptr_t)y_lo;
-    uint8_t *C = (uint8_t *)(uintptr_t)c_lo;
+    /* MC801 Bank 1 MUST use uncached +0x80000000 alias (matching src/hook.c::plane_to_cpu_va) */
+    uint32_t y_va = y_bank1 ? (y_lo + 0x80000000u) : y_lo;
+    uint32_t c_va = c_bank1 ? (c_lo + 0x80000000u) : c_lo;
+    uint8_t *Y = (uint8_t *)(uintptr_t)y_va;
+    uint8_t *C = (uint8_t *)(uintptr_t)c_va;
     uint32_t ys = p->y_stride ? p->y_stride : p->w;
     uint32_t cs = p->c_stride ? p->c_stride : p->w;
     int32_t alpha = (strength == 1u) ? 72 : ((strength == 2u) ? 128 : 176);
     uint32_t blocks_done = 0u;
 
-    for (uint32_t by = 32u; by + 32u < p->h && blocks_done < 48u; by += 32u) {
-        for (uint32_t bx = 32u; bx + 32u < p->w && blocks_done < 48u; bx += 32u) {
+    /* Portrait-centered scan (fixes top-left bias!) & clean ONLY modified row band! */
+    uint32_t y_min_t = p->h, y_max_t = 0u;
+    uint32_t start_y = p->h / 6u, end_y = (p->h * 5u) / 6u;
+    uint32_t start_x = p->w / 6u, end_x = (p->w * 5u) / 6u;
+    for (uint32_t by = start_y; by + 32u < end_y && blocks_done < 64u; by += 32u) {
+        for (uint32_t bx = start_x; bx + 32u < end_x && blocks_done < 64u; bx += 32u) {
             uint32_t c_off = ((by >> 1) * cs) + (bx & ~1u);
             uint8_t cb = C[c_off];
             uint8_t cr = C[c_off + 1u];
@@ -448,12 +593,16 @@ static void beauty_process_yuv_skin(PhotoCduParam *p, uint8_t strength) {
                         }
                     }
                 }
+                if (by < y_min_t) y_min_t = by;
+                if (by + 32u > y_max_t) y_max_t = by + 32u;
                 blocks_done++;
             }
         }
     }
-    if (blocks_done > 0u && g_ph_api) {
-        g_ph_api->dcache_clean_inv(y_lo, p->h * ys);
+    if (blocks_done > 0u && y_max_t > y_min_t && g_ph_api) {
+        if (!y_bank1) {
+            g_ph_api->dcache_clean_inv(y_va + y_min_t * ys, (y_max_t - y_min_t) * ys);
+        }
         g_photo_hits++;
     }
 }
@@ -486,7 +635,11 @@ static void pphoto_rollback_all(const S5CoreApi *api) {
     api->hook_rollback_module(MOD_ID_P_PH_BURST);
     api->hook_rollback_module(MOD_ID_P_PH_EXP);
     api->hook_rollback_module(MOD_ID_P_PH_HHRS);
-    (void)api->cas_eeprom_u32(DUALISO_EEP_VA, 0x0000F0F0u, 0u);
+    /* Restore exact snapshot bits for Dual Native ISO (never blindly clear 0x0000F0F0!) */
+    if (g_dualiso_touched) {
+        (void)api->cas_eeprom_u32(DUALISO_EEP_VA, 0x0000F0F0u, g_dualiso_saved & 0x0000F0F0u);
+        g_dualiso_touched = 0u;
+    }
     g_hhrs_en         = 0u;
     g_burst_hplus_d2  = 0u;
     g_burst_es_mode   = 0u;
@@ -499,6 +652,9 @@ static void pphoto_rollback_all(const S5CoreApi *api) {
     g_lvcnd_k         = 0u;
     g_tlae_en         = 0u;
     g_hzoom_q10       = 1024u;
+    g_hzoom_pb3_in    = 0u;
+    g_exif_a405_armed = 0u;
+    g_exif_a405_dst   = 0u;
     g_beauty_mode     = 0u;
 }
 
@@ -614,24 +770,37 @@ static int pphoto_apply(const S5CoreApi *api, const CcState *st) {
         }
     }
 
-    /* 6. Manual Dual Native ISO (Atomic LDREX/STREX CAS) */
+    /* 6. Manual Dual Native ISO (Snapshot + Atomic LDREX/STREX CAS) */
     if (st->dualiso_mode == 1u || st->dualiso_mode == 2u) {
+        uint32_t prev = mod_read_u32(DUALISO_EEP_VA) & 0x0000F0F0u;
         uint32_t v = (uint32_t)st->dualiso_mode;
         uint32_t set_bits = (v << 4) | (v << 12);
-        (void)api->cas_eeprom_u32(DUALISO_EEP_VA, 0x0000F0F0u, set_bits);
-        active_mask |= (1u << 5);
+        if (api->cas_eeprom_u32(DUALISO_EEP_VA, 0x0000F0F0u, set_bits)) {
+            if (!g_dualiso_touched) {
+                g_dualiso_saved = prev;
+                g_dualiso_touched = 1u;
+            }
+            active_mask |= (1u << 5);
+        }
     }
 
-    /* 7. Stepless 1.00x-3.00x Hybrid/Crop Zoom (PR #85 hzoom) */
+    /* 7. Stepless 1.00x-3.00x Hybrid/Crop Zoom (PR #85 v2.6: 8 pure BL hooks) */
     if (st->hzoom_step > 0u && st->hzoom_step <= 20u) {
         g_hzoom_q10 = 1024u + (uint32_t)st->hzoom_step * 102u;
         if (g_hzoom_q10 > 3072u) g_hzoom_q10 = 3072u;
         if (mod_read_u32(HZOOM_LV_BL_VA) == mod_thumb_branch_u32(HZOOM_LV_BL_VA, HZOOM_RATIO_TGT, 1))
             api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_LV_BL_VA, (uint32_t)(uintptr_t)&hzoom_lv_ratio_hook);
+        if (mod_read_u32(HZOOM_BOX2_BL_VA) == mod_thumb_branch_u32(HZOOM_BOX2_BL_VA, HZOOM_RATIO_TGT, 1))
+            api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_BOX2_BL_VA, (uint32_t)(uintptr_t)&hzoom_box2_ratio_hook);
+        if (mod_read_u32(HZOOM_SHARED_BL_VA) == mod_thumb_branch_u32(HZOOM_SHARED_BL_VA, HZOOM_RATIO_TGT, 1))
+            api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_SHARED_BL_VA, (uint32_t)(uintptr_t)&hzoom_lv_ratio_hook);
         if (mod_read_u32(HZOOM_AF_BL_VA) == mod_thumb_branch_u32(HZOOM_AF_BL_VA, HZOOM_RATIO_TGT, 1))
             api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_AF_BL_VA, (uint32_t)(uintptr_t)&hzoom_lv_ratio_hook);
-        if (mod_read_u32(HZOOM_EXIF1_BL_VA) == mod_thumb_branch_u32(HZOOM_EXIF1_BL_VA, HZOOM_EXIF1_TGT, 1))
-            api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_EXIF1_BL_VA, (uint32_t)(uintptr_t)&hzoom_exif_hook);
+        if (mod_read_u32(HZOOM_JPEG_S_BL_VA) == mod_thumb_branch_u32(HZOOM_JPEG_S_BL_VA, HZOOM_JPEG_TGT, 1))
+            api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_JPEG_S_BL_VA, (uint32_t)(uintptr_t)&hzoom_jpeg_desc_hook);
+        if (mod_read_u32(HZOOM_JPEG_A_BL_VA) == mod_thumb_branch_u32(HZOOM_JPEG_A_BL_VA, HZOOM_JPEG_TGT, 1))
+            api->hook_patch_bl(MOD_ID_P_PH_HZOOM, HZOOM_JPEG_A_BL_VA, (uint32_t)(uintptr_t)&hzoom_jpeg_desc_hook);
+        hzoom_try_install_pb3(api);
         active_mask |= (1u << 6);
     }
 
@@ -662,6 +831,7 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
         case S5_PCMD_APPLY:
             return st ? pphoto_apply(api, st) : 0;
         case S5_PCMD_TICK:
+            if (g_hzoom_q10 > 1024u && !g_hzoom_pb3_in) hzoom_try_install_pb3(api);
             return 1;
         case S5_PCMD_UNLOAD:
             pphoto_rollback_all(api);

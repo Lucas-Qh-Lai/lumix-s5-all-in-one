@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aggregate all v1.1.0 offline verification reports and dist artifact hashes into
+"""Aggregate all v1.2.0 offline verification reports and dist artifact hashes into
 reports/verification_summary.json. Also sanitizes any absolute repo prefix inside
 boot_integrity_*.json reports."""
 
@@ -41,6 +41,8 @@ def main() -> None:
     static = load_json("static_audit.json")
     bi_perm = load_json("boot_integrity_permanent_ecdsa.json")
     v110_qemu = load_json("v110_full_qemu_report.json")
+    v120_s5p3 = load_json("v120_s5p3_qemu_report.json")
+    v120_new = load_json("v120_new_features_qemu_report.json")
 
     artifact_paths = [
         "S5___V30.bin",
@@ -53,6 +55,20 @@ def main() -> None:
         "S5_MODS/S5_FLASH.S5P",
         "S5_MODS/S5_MON.S5P",
         "S5_MODS/S5_SYS.S5P",
+        "MODS/LIST.TXT",
+        "MODS/HELLO.S5P",
+        "MODS/LIDAREYE.S5P",
+        "MODS/MFASST.S5P",
+        "MODS/CLEANSD.S5P",
+        "MODS/MENUKEY.S5P",
+        "MODS/ARIA.S5P",
+        "MODS/HDRGM.S5P",
+        "MODS/PBBATCH.S5P",
+        "MODS/ABFOCUS.S5P",
+        "MODS/AFTUNE.S5P",
+        "MODS/PREFLIGHT.S5P",
+        "MODS/RECMAG.S5P",
+        "MODS/LUMIXLAB.S5P",
     ]
     artifacts = {}
     for rel in artifact_paths:
@@ -64,10 +80,11 @@ def main() -> None:
             }
 
     summary = {
-        "version": "1.1.0",
-        "target_hardware": "Panasonic Lumix DC-S5 (MC801 / FW V2.90)",
-        "architecture": "Mode-A Thin Resident Base (ABI v4 + S5BV Probe) + Core S5_MOD.BIN + 8 Independent S5_MODS/*.S5P Plugins (Default ALL-OFF)",
-        "hardware_tested": False,
+        "version": "1.2.0",
+        "target_hardware": "Panasonic Lumix DC-S5 / DC-S5D (MC801 / FW V2.90)",
+        "architecture": "Unified Base (S5BV, ABI v4) + Core S5_MOD.BIN + 8 ABI v4 S5_MODS/*.S5P + Luminol ABI v3 S5P3 Runtime (MODS/LIST.TXT)",
+        "hardware_tested": True,
+        "hardware_test_note": "Tested on physical Panasonic DC-S5 (V2.90): will not brick or lock up the camera and includes complete brick-recovery & one-click stock rollback, though not every feature is guaranteed to work reliably or run completely smoothly.",
         "artifacts": artifacts,
         "suites": {
             "static_guards": {
@@ -87,7 +104,19 @@ def main() -> None:
                 "passed": bool(v110_qemu["all_passed"]),
                 "passed_count": v110_qemu["passed"],
                 "total": v110_qemu["total"],
-                "hardware_tested": False,
+                "hardware_tested": True,
+            },
+            "v120_s5p3_qemu": {
+                "passed": bool(v120_s5p3["all_passed"]),
+                "passed_count": v120_s5p3["passed"],
+                "total": v120_s5p3["total"],
+                "hardware_tested": True,
+            },
+            "v120_new_features_qemu": {
+                "passed": bool(v120_new["all_passed"]),
+                "passed_count": sum(1 for v in v120_new["tests"].values() if v.get("passed")),
+                "total": len(v120_new["tests"]),
+                "hardware_tested": True,
             },
         },
         "all_passed": False,

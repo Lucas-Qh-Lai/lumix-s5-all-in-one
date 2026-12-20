@@ -10,10 +10,15 @@ contextBridge.exposeInMainWorld("s5Desktop", {
   },
   probeWindowsDriver: () => ipcRenderer.invoke("s5:win-driver-status"),
   listBundledBases: () => ipcRenderer.invoke("s5:list-bundled-bases"),
+  listBundledAssets: () => ipcRenderer.invoke("s5:list-bundled-assets"),
   pickDir: (title: string) => ipcRenderer.invoke("s5:pick-dir", title),
-  pickFiles: (opts: { title: string; extensions: string[]; multi?: boolean }) =>
+  pickFiles: (opts: { title: string; extensions: string[]; multi?: boolean; defaultFolder?: "af" | "mods" | "dist" }) =>
     ipcRenderer.invoke("s5:pick-files", opts),
   verifyOfficialV29: (filePath: string) => ipcRenderer.invoke("s5:verify-v29", filePath),
+  inspectCubeFiles: (filePaths: string[]) => ipcRenderer.invoke("s5:inspect-cubes", filePaths),
+  readTextFile: (filePath: string) => ipcRenderer.invoke("s5:read-text-file", filePath),
+  exportFilmRecipe: (payload: any) => ipcRenderer.invoke("s5:export-recipe", payload),
+  importFilmRecipe: () => ipcRenderer.invoke("s5:import-recipe"),
   probeSdCard: (sdRoot: string) => ipcRenderer.invoke("s5:probe-sd", sdRoot),
   readSdConfig: (sdRoot: string) => ipcRenderer.invoke("s5:read-sd-cfg", sdRoot),
   exportConfig: (cfg: any, format: "json" | "cfg") => ipcRenderer.invoke("s5:export-cfg", cfg, format),

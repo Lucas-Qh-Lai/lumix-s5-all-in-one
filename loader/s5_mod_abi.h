@@ -4,15 +4,28 @@
 
 #include <stdint.h>
 
-/* Memory map in 03_program.bin tail cave (0x070DC95C..0x07267000, AP=011 XN=0 RWX):
- * - 0x070F8000 .. 0x070FBFBF (~16 KB): Resident s5_loader.c code (permanent in NAND)
- * - 0x070FBFC0 .. 0x070FBFFF (  64 B): Static S5BaseIdentity block (readable over USB & runtime)
- * - 0x070FC000 .. 0x070FCFFF (  4 KB): Resident S5ModTable + Telemetry + Live BaseIdentity + 2 KB DMA IO
- * - 0x07100000 .. 0x0714FFFF (320 KB): Hot-pluggable Core S5_MOD.BIN (Control Center + Plugin Manager)
- * - 0x07150000 .. 0x071F7FFF (672 KB): 8 independent SD-card .S5P plugin slots (A:\S5_MODS\*.S5P)
- * - 0x071F8000 .. 0x071FFFFF ( 32 KB): Shared plugin status / dynamic tables
- * - 0x07200000 .. 0x07203FFF ( 16 KB): Module runtime state (CcState, 100 LUT list, 0xBEEF buf, BootGuard)
+/* Memory map in 03_program.bin tail cave (0x070DC95C..0x07267000, 1,576 KiB pure 0xFF, RWX):
+ * - 0x070DD000 .. 0x070F7FFF (108 KiB): S5P3 Relocatable Plugin Arena 2 (Luminol ABI v3!)
+ * - 0x070F8000 .. 0x070FBFBF ( 16 KiB): Resident s5_loader.c code (permanent in NAND)
+ * - 0x070FBFC0 .. 0x070FBFFF (   64 B): Static S5BaseIdentity block ("S5BV" + S5VR fingerprint)
+ * - 0x070FC000 .. 0x070FCFFF (  4 KiB): Resident S5ModTable + Telemetry + Live BaseIdentity + 2 KiB DMA IO
+ * - 0x07100000 .. 0x0714FFFF (320 KiB): Hot-pluggable Core S5_MOD.BIN (Control Center + Plugin Mgr + S5P3)
+ * - 0x07150000 .. 0x071F7FFF (672 KiB): 8 independent ABI v4 .S5P plugin slots (A:\S5_MODS\*.S5P)
+ * - 0x071F8000 .. 0x071F8FFF (  4 KiB): S5PluginStatusTable (8 ABI v4 live slots)
+ * - 0x071F9000 .. 0x071F9FFF (  4 KiB): S5AfLiveBus (AI boxes + Tap-to-Track mailbox + LiDAR telemetry)
+ * - 0x071FA000 .. 0x071FBFFF (  8 KiB): Unified Debug Log Ring (A:\S5_DK.LOG, default OFF)
+ * - 0x071FC000 .. 0x071FCFFF (  4 KiB): S5P3 Relocatable Plugin Ledger (up to 24 loaded .s5p)
+ * - 0x071FD000 .. 0x071FDFFF (  4 KiB): S5V12ExtState (v1.2.0 extended state; CcDiskCfg v6 stays 128B!)
+ * - 0x07200000 .. 0x07203FFF ( 16 KiB): CcState, SD LUT 0xBEEF buf, BootGuard, HeapSentinel
+ * - 0x07204000 .. 0x07204FFF (  4 KiB): S5P3 Low-VA Hook Trampoline Pool (128 x 32 B)
+ * - 0x07205000 .. 0x0724CFFF (288 KiB): S5P3 Relocatable Plugin Arena 0 (396 KiB total w/ Arena 2!)
+ * - 0x0724D000 .. 0x07260FFF ( 80 KiB): Core Scratch Pool (64 KiB strip + 16 KiB UI cmds/text/touch)
+ * - 0x0726102E .. 0x07266C5A ( ~23 KiB): Reserved exclusively for MBG3 wallpaper caves (ZERO overlap!)
  */
+#include "s5_ver_generated.h"
+
+#define S5_P3_ARENA2_BASE         0x070DD000u
+#define S5_P3_ARENA2_SIZE         0x0001B000u  /* 108 KiB */
 #define S5_LOADER_CODE_ADDR       0x070F8000u
 #define S5_BASE_ID_STATIC_ADDR    0x070FBFC0u  /* 64B static base version block inside 03_program */
 #define S5_MOD_TABLE_ADDR         0x070FC000u
@@ -27,7 +40,18 @@
 #define S5_MOD_MAX_SIZE           0x00100000u  /* 1 MB total Core + Plugins arena */
 #define S5_PLUGIN_ARENA_BASE      0x07150000u
 #define S5_PLUGIN_ARENA_END       0x071F8000u
+#define S5_DK_LOG_RING_BASE       0x071FA000u  /* 8 KiB unified debug log ring */
+#define S5_P3_LEDGER_BASE         0x071FC000u  /* 4 KiB S5P3 loaded plugin ledger */
+#define S5_V12_EXT_STATE_BASE     0x071FD000u  /* 4 KiB v1.2.0 extended state */
 #define S5_MOD_STATE_ADDR         0x07200000u
+#define S5_P3_TRAMP_BASE          0x07204000u  /* 4 KiB (128 x 32B) Low-VA hook trampoline pool */
+#define S5_P3_ARENA0_BASE         0x07205000u
+#define S5_P3_ARENA0_SIZE         0x00048000u  /* 288 KiB (avoids MBG3 caves @ 0x0726102E..0x07266C5A) */
+#define S5_CORE_SCRATCH_BASE      0x0724D000u  /* 80 KiB (64 KiB strip + 16 KiB UI cmds/text/touch; ends 0x07261000 < MBG3 0x0726102E!) */
+#define S5_CORE_SCRATCH_SIZE      0x00014000u
+
+#define S5_ENTRY_ERR_VER_MISMATCH (-2)
+#define S5_LOAD_ERR_VER_MISMATCH  6u
 
 #define S5_MOD_HDR_MAGIC          0x444D3553u  /* "S5MD" */
 #define S5_MOD_TBL_MAGIC          0x544D3553u  /* "S5MT" */
@@ -37,7 +61,7 @@
 
 #define S5_MOD_ABI_VERSION        4u
 #define S5_BASE_VER_MAJOR         1u
-#define S5_BASE_VER_MINOR         1u
+#define S5_BASE_VER_MINOR         2u
 #define S5_BASE_VER_PATCH         0u
 #define S5_BASE_VER_PACKED        ((S5_BASE_VER_MAJOR << 16) | (S5_BASE_VER_MINOR << 8) | S5_BASE_VER_PATCH)
 
@@ -108,12 +132,13 @@ typedef struct {
     uint16_t               base_ver_u16;     /* +0x32: (major<<8)|minor e.g. 0x0101 = v1.1 */
     s5_on_rear_touch_fn    on_rear_touch;    /* +0x34: 1 consumes & releases packet, 0 passes to stock */
     s5_on_raw_input_fn     on_raw_input;     /* +0x38: optional lightweight raw-input observer */
-    uint32_t               reserved_tail;    /* +0x3C */
+    s5_on_setup_menu_fn    reserved_fav_unused; /* +0x3C: reserved (Fav Menu removed) */
 } S5ModTable;
 
 _Static_assert(sizeof(S5ModTable) <= 0x40, "Dispatch table overlaps loader lock");
 _Static_assert(__builtin_offsetof(S5ModTable, on_rear_touch) == 0x34, "on_rear_touch offset mismatch");
 _Static_assert(__builtin_offsetof(S5ModTable, on_raw_input)  == 0x38, "on_raw_input offset mismatch");
+_Static_assert(__builtin_offsetof(S5ModTable, reserved_fav_unused) == 0x3C, "reserved_fav_unused offset mismatch");
 
 /* Resident telemetry @ 0x070FC050 (64 bytes, right before S5BaseIdentity @ 0x070FC090) */
 typedef struct {
@@ -255,8 +280,74 @@ typedef struct S5CoreApi {
                               uint32_t hits, uint32_t aux0, uint32_t aux1, uint32_t aux2);
     volatile S5ModTable *mod_table;
     void    *cc_state;
+    /* v1.2.0 appended fields (backward-compatible with ABI v4 .S5P plugins!) */
+    void    *ext_state;          /* S5V12ExtState* @ 0x071FD000 */
+    void    (*dcache_inv_only)(uint32_t addr, uint32_t bytes);
+    void    (*heap_free)(void *ptr);
+    void    (*diag_log)(const char *msg);
+    int     (*diag_is_enabled)(void);
+    int     (*fs_unlink)(const char *path);
+    int     (*fs_dir_list)(const char *dir_path, int (*cb)(const void *entry, void *ctx), void *ctx);
+    uint32_t core_fingerprint;   /* S5_CORE_FINGERPRINT */
+    uint32_t base_fingerprint;   /* S5_BASE_FINGERPRINT */
 } S5CoreApi;
 
 typedef int (*s5_plugin_entry_fn)(const S5CoreApi *api, uint32_t cmd, void *arg);
+
+/* v1.2.0 extended runtime/persistent state @ S5_V12_EXT_STATE_BASE (0x071FD000).
+ * Keeps legacy CcDiskCfg v6 (128 B) 100% byte-identical while persisting all v1.2.0
+ * features cleanly via A:\S5_UD_A.BIN / B.BIN (KV3) under namespace "__core__". */
+#define S5_V12_EXT_MAGIC  0x32315635u /* "5V12" */
+typedef struct {
+    uint32_t magic;
+    uint8_t  lidar_en;            /* 0=off, 1=DJI Focus Pro LiDAR DC-S5D shadow unlock */
+    uint8_t  lidar_osd_en;        /* 0=off, 1=AF-ON+dial toast/HUD */
+    int16_t  lidar_offset;        /* signed -1000..+1000 distance offset calibration */
+    uint32_t lidar_pkt_hits;      /* real 0x03010031 packet counter */
+    uint32_t lidar_pkt_errs;      /* error counter */
+    uint32_t lidar_last_raw;      /* last raw LiDAR distance */
+    uint32_t lidar_last_adj;      /* last adjusted distance */
+
+    uint8_t  mfasst_en;           /* 0=off, 1=half-shutter auto MF magnify assist */
+    uint8_t  mfasst_mf_gate;      /* 0=any, 1=require MF mode [0x08CC1818]==2 (0x08CC84E2 was LCD flip!) */
+    uint8_t  aria_log_en;         /* 0=off, 1=experimental ARIA LogC3 V-Log 30-word curve */
+    uint8_t  lut_follow_style;    /* 0=off, 1=follow Photo Style binding */
+    uint8_t  lut_fav_only;        /* 0=All page, 1=Favorites page inside LUT quick bar */
+    uint8_t  lut_max_cap_hi;      /* 0=100, 1=256, 2=512 SD LUT catalog cap */
+    uint8_t  hdrgm_ev;            /* 0=off, 1=+2EV, 2=+3EV, 3=+4EV [EXPERIMENTAL] */
+    uint8_t  wm_mode;             /* 0=off, 1=white, 2=black, 3=sig-white, 4=cinema, 5=amber-date */
+    uint8_t  wm_half_frame;       /* 0=off, 1=half-frame dual-shot stitch */
+    uint8_t  wm_pose_auto;        /* 0=off, 1=0x08B18D94 accelerometer pose auto-rotate */
+    uint8_t  flash_fn2_preview;   /* 0=off, 1=Fn2 flash ambient preview (opt-in!) */
+    uint8_t  cleansd_priv;        /* 0=DCIM only, 1=DCIM+PRIVATE/AVCHD */
+    uint8_t  cleansd_skip_lock;   /* 1=skip RDONLY protected files (default 1) */
+    uint8_t  debug_log_en;        /* 0=off (default, zero overhead), 1=A:\S5_DK.LOG */
+    uint8_t  ui_lang;             /* 0=auto(camera SC/TC->ZH, else EN), 1=zh, 2=en */
+    uint8_t  s5d_detected;        /* 1 if 0x062B5C00 == 2 (DC-S5D hardware) */
+    uint8_t  flare_mode;          /* 0=off, 1..6 optical flare/halation (optional plugin) */
+    uint8_t  pbbatch_en;          /* 0=off, 1=range/multi-delete shift-select */
+    uint8_t  synchro_lock_rec;    /* 1=auto-lock Synchro Scan during recording */
+    uint8_t  gyro_orient_idx;     /* default 6 ("Zxy") */
+    uint8_t  dirty;               /* 1 if KV flush needed */
+    uint8_t  pad[3];
+    uint32_t s5p3_loaded_cnt;     /* loaded Luminol S5P3 plugins */
+    uint32_t s5p3_arena_used;     /* used bytes in Arena 0 + Arena 2 */
+    uint32_t base_fp;             /* S5_BASE_FINGERPRINT */
+    uint32_t core_fp;             /* S5_CORE_FINGERPRINT */
+    uint32_t ui_frame_us;         /* last dirty menu frame time (simulated/tick) */
+    uint32_t ui_dirty_strips;     /* last dirty strip count */
+    uint32_t ui_idle_skips;       /* idle frames skipped with zero rasterization */
+    uint32_t cleansd_deleted;     /* last cleansd run count */
+    uint32_t af_filt_hits;        /* One-Euro / ByteTrack-lite filter hits */
+    uint32_t af_lidar_assists;    /* LiDAR distance prior assists */
+    /* v1.2.0 optional AFTUNE.S5P bridge */
+    uint8_t  af_tune_active;      /* 0=built-in defaults (0.45), 1=AFTUNE override active */
+    uint8_t  af_tune_conf_lvl;    /* 0=sensitive(0.35), 1=std(0.45), 2=strict(0.55) */
+    uint8_t  af_tune_smooth_lvl;  /* 0=snappy, 1=balanced, 2=cinema-smooth */
+    uint8_t  af_tune_vote_lvl;    /* 0=2-vote fast, 1=3-vote std, 2=4-vote steady */
+    uint8_t  reserved_fav[18];    /* reserved (Favorites Menu removed) */
+} S5V12ExtState;
+
+_Static_assert(sizeof(S5V12ExtState) <= 0x100u, "S5V12ExtState fits in 256B");
 
 #endif /* S5_MOD_ABI_H */

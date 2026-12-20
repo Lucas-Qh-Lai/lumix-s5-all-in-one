@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron";
 import path from "node:path";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { verifyOfficialV29Firmware } from "../src/core/firmwareVerifier.js";
@@ -22,24 +22,61 @@ import {
   serializeProfileJson,
 } from "../src/core/ccConfigV5.js";
 import { APP_VERSION } from "../src/core/constants.js";
+import { inspectCubeFiles } from "../src/core/cubeValidator.js";
+import { buildFilmRecipe, parseFilmRecipeJson, serializeFilmRecipeJson } from "../src/core/filmRecipe.js";
 
 const execFileAsync = promisify(execFile);
 
+app.setName("LumiPrism");
+
 let mainWindow: BrowserWindow | null = null;
 let currentThemePref: "system" | "dark" | "light" = "system";
+/** Security allowlist: ONLY .cube paths explicitly picked by the user via s5:pick-files may be read by IPC! */
+const authorizedCubePaths = new Set<string>();
+
+async function readAuthorizedCubeText(filePath: unknown): Promise<{ ok: boolean; text?: string; bytes?: number; error?: string }> {
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    return { ok: false, error: "无效的文件路径" };
+  }
+  const resolved = path.resolve(filePath);
+  if (!authorizedCubePaths.has(resolved) || !resolved.toLowerCase().endsWith(".cube")) {
+    return { ok: false, error: "拒绝读取未授权文件（请通过「选择 .cube 文件」重新选取）" };
+  }
+  let fh;
+  try {
+    fh = await fs.open(resolved, "r");
+    const st = await fh.stat();
+    if (!st.isFile()) return { ok: false, error: "目标不是普通文件" };
+    if (st.size > 12 * 1024 * 1024) return { ok: false, error: "文件超过 12 MB 上限" };
+    const text = await fh.readFile({ encoding: "utf8" });
+    return { ok: true, text, bytes: st.size };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    await fh?.close();
+  }
+}
 
 function getDistDir(): string {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, "dist");
   }
-  return path.resolve(__dirname, "..", "..", "..", "dist");
+  const parentDist = path.resolve(__dirname, "..", "..", "..", "dist");
+  if (existsSync(path.join(parentDist, "S5_MOD.BIN")) || existsSync(path.join(parentDist, "SHA256SUMS.txt"))) {
+    return parentDist;
+  }
+  const localDist = path.resolve(__dirname, "..", "..", "resources", "dist");
+  return existsSync(localDist) ? localDist : parentDist;
 }
 
 function getS5SvcPath(): string {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, "tools", "s5svc.py");
   }
-  return path.resolve(__dirname, "..", "..", "..", "tools", "s5svc.py");
+  const parentScript = path.resolve(__dirname, "..", "..", "..", "tools", "s5svc.py");
+  if (existsSync(parentScript)) return parentScript;
+  const localScript = path.resolve(__dirname, "..", "..", "resources", "tools", "s5svc.py");
+  return existsSync(localScript) ? localScript : parentScript;
 }
 
 function getWindowIconPath(): string {
@@ -237,7 +274,7 @@ function createWindow(): void {
     height: 820,
     minWidth: 1000,
     minHeight: 700,
-    title: "LumiPrism 光棱 v1.1.0",
+    title: "LumiPrism 光棱 v1.2.0",
     icon: getWindowIconPath(),
     backgroundColor: isEffectiveDark() ? "#0a0c12" : "#f3f5f8",
     titleBarStyle: isMac ? "hiddenInset" : "hidden",
@@ -280,7 +317,66 @@ function createWindow(): void {
   });
 }
 
+function setupAppMenu(): void {
+  if (process.platform !== "darwin") return;
+  app.setAboutPanelOptions({
+    applicationName: "LumiPrism",
+    applicationVersion: APP_VERSION,
+    copyright: "Copyright © 2026 Lucas-Qh-Lai · MIT License",
+  });
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: "LumiPrism",
+      submenu: [
+        { role: "about", label: "About LumiPrism" },
+        { type: "separator" },
+        { role: "services" },
+        { type: "separator" },
+        { role: "hide", label: "Hide LumiPrism" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit", label: "Quit LumiPrism" },
+      ],
+    },
+    { role: "editMenu" },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function listBundledAssets(): Promise<{
+  afDir: string;
+  modsDir: string;
+  afModels: Array<{ filename: string; fullPath: string; bytes: number }>;
+  s5p3Mods: Array<{ filename: string; fullPath: string; bytes: number }>;
+}> {
+  const distDir = getDistDir();
+  const afDir = path.join(distDir, "S5_AF");
+  const modsDir = path.join(distDir, "MODS");
+  const scan = async (dir: string, extRe: RegExp) => {
+    const out: Array<{ filename: string; fullPath: string; bytes: number }> = [];
+    try {
+      const ents = await fs.readdir(dir, { withFileTypes: true });
+      for (const ent of ents) {
+        if (!ent.isFile() || ent.name.startsWith("._") || !extRe.test(ent.name)) continue;
+        const fullPath = path.join(dir, ent.name);
+        const st = await fs.stat(fullPath).catch(() => null);
+        if (st && st.isFile()) out.push({ filename: ent.name, fullPath, bytes: st.size });
+      }
+      out.sort((a, b) => a.filename.localeCompare(b.filename));
+    } catch {
+      /* directory absent */
+    }
+    return out;
+  };
+  const [afModels, s5p3Mods] = await Promise.all([scan(afDir, /\.bin$/i), scan(modsDir, /\.s5p$/i)]);
+  return { afDir, modsDir, afModels, s5p3Mods };
+}
+
 app.whenReady().then(() => {
+  setupAppMenu();
   createWindow();
 
   nativeTheme.on("updated", () => {
@@ -304,27 +400,113 @@ app.whenReady().then(() => {
 
   ipcMain.handle("s5:win-driver-status", () => probeWindowsDriverStatus());
   ipcMain.handle("s5:list-bundled-bases", () => listBundledBases(getDistDir()));
+  ipcMain.handle("s5:list-bundled-assets", () => listBundledAssets());
 
   ipcMain.handle("s5:pick-dir", async (_ev, title: string) => {
     const res = await dialog.showOpenDialog(mainWindow!, { title, properties: ["openDirectory"] });
     return res.canceled ? null : res.filePaths[0];
   });
 
-  ipcMain.handle("s5:pick-files", async (_ev, opts: { title: string; extensions: string[]; multi?: boolean }) => {
-    const res = await dialog.showOpenDialog(mainWindow!, {
-      title: opts.title,
-      filters: [{ name: "Supported Files", extensions: opts.extensions }],
-      properties: opts.multi ? ["openFile", "multiSelections"] : ["openFile"],
-    });
-    return res.canceled ? [] : res.filePaths;
+  ipcMain.handle(
+    "s5:pick-files",
+    async (_ev, opts: { title: string; extensions: string[]; multi?: boolean; defaultFolder?: "af" | "mods" | "dist" }) => {
+      let defaultPath: string | undefined;
+      if (opts.defaultFolder === "af") {
+        const p = path.join(getDistDir(), "S5_AF");
+        if (existsSync(p)) defaultPath = p;
+      } else if (opts.defaultFolder === "mods") {
+        const p = path.join(getDistDir(), "MODS");
+        if (existsSync(p)) defaultPath = p;
+      } else if (opts.defaultFolder === "dist") {
+        const p = getDistDir();
+        if (existsSync(p)) defaultPath = p;
+      }
+      const res = await dialog.showOpenDialog(mainWindow!, {
+        title: opts.title,
+        defaultPath,
+        filters: [{ name: "Supported Files", extensions: opts.extensions }],
+        properties: opts.multi ? ["openFile", "multiSelections"] : ["openFile"],
+      });
+    if (res.canceled) return [];
+    for (const fp of res.filePaths) {
+      if (fp.toLowerCase().endsWith(".cube")) {
+        authorizedCubePaths.add(path.resolve(fp));
+      }
+    }
+    return res.filePaths;
   });
 
   ipcMain.handle("s5:verify-v29", (_ev, filePath: string) => verifyOfficialV29Firmware(filePath));
+  ipcMain.handle("s5:inspect-cubes", (_ev, filePaths: string[]) => inspectCubeFiles(Array.isArray(filePaths) ? filePaths : []));
+  ipcMain.handle("s5:read-text-file", (_ev, filePath: string) => readAuthorizedCubeText(filePath));
+  ipcMain.handle(
+    "s5:export-recipe",
+    async (
+      _ev,
+      payload: {
+        cfg: CcDiskCfgV6;
+        name: string;
+        author?: string;
+        notes?: string;
+        cubePath?: string;
+        embeddedCube?: { originalFilename: string; content: string };
+      }
+    ) => {
+      const safeName = (payload.name || "my_film_recipe").replace(/[^A-Za-z0-9_\u4e00-\u9fff-]+/g, "_");
+      const res = await dialog.showSaveDialog(mainWindow!, {
+        title: "导出直出胶片配方包 (.lumirecipe.json)",
+        defaultPath: `${safeName}.lumirecipe.json`,
+        filters: [{ name: "LumiPrism Film Recipe (*.json)", extensions: ["json"] }],
+      });
+      if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+      try {
+        let cubeBlock = payload.embeddedCube;
+        if (!cubeBlock && payload.cubePath) {
+          const rd = await readAuthorizedCubeText(payload.cubePath);
+          if (!rd.ok || !rd.text) {
+            return { ok: false, error: rd.error || "无法读取所选 .cube 文件" };
+          }
+          cubeBlock = {
+            originalFilename: path.basename(payload.cubePath),
+            content: rd.text,
+          };
+        }
+        const recipe = buildFilmRecipe(payload.cfg, { name: payload.name, author: payload.author, notes: payload.notes }, cubeBlock);
+        await fs.writeFile(res.filePath, serializeFilmRecipeJson(recipe), "utf8");
+        return { ok: true, filePath: res.filePath, recipe };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+  );
+  ipcMain.handle("s5:import-recipe", async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: "导入直出胶片配方包 (.lumirecipe.json)",
+      filters: [{ name: "LumiPrism Film Recipe", extensions: ["json"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true };
+    const fp = res.filePaths[0];
+    let fh;
+    try {
+      fh = await fs.open(fp, "r");
+      const st = await fh.stat();
+      if (!st.isFile()) return { ok: false, error: "所选路径不是普通文件" };
+      if (st.size > 16 * 1024 * 1024) return { ok: false, error: "配方文件超过 16 MB 上限" };
+      const text = await fh.readFile({ encoding: "utf8" });
+      const recipe = parseFilmRecipeJson(text);
+      return { ok: true, filePath: fp, recipe };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      await fh?.close();
+    }
+  });
   ipcMain.handle("s5:probe-sd", (_ev, sdRoot: string) => probeSdCardState(sdRoot));
   ipcMain.handle("s5:read-sd-cfg", (_ev, sdRoot: string) => readConfigFromSd(sdRoot));
 
   ipcMain.handle("s5:export-cfg", async (_ev, cfg: CcDiskCfgV6, format: "json" | "cfg") => {
-    const defaultName = format === "cfg" ? "S5_CC.CFG" : "lumiprism_v1.1.0_profile.json";
+    const defaultName = format === "cfg" ? "S5_CC.CFG" : "lumiprism_v1.2.0_profile.json";
     const res = await dialog.showSaveDialog(mainWindow!, {
       title: format === "cfg" ? "导出相机二进制配置文件 (S5_CC.CFG)" : "导出 LumiPrism 配置文件 (.json)",
       defaultPath: defaultName,
@@ -334,12 +516,16 @@ app.whenReady().then(() => {
           : [{ name: "LumiPrism JSON Profile", extensions: ["json"] }],
     });
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };
-    if (format === "cfg") {
-      await fs.writeFile(res.filePath, encodeCcDiskCfgV6(cfg));
-    } else {
-      await fs.writeFile(res.filePath, serializeProfileJson(cfg, APP_VERSION), "utf8");
+    try {
+      if (format === "cfg") {
+        await fs.writeFile(res.filePath, encodeCcDiskCfgV6(cfg));
+      } else {
+        await fs.writeFile(res.filePath, serializeProfileJson(cfg, APP_VERSION), "utf8");
+      }
+      return { ok: true, filePath: res.filePath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    return { ok: true, filePath: res.filePath };
   });
 
   ipcMain.handle("s5:import-cfg", async () => {

@@ -1,22 +1,25 @@
 // RULES-ACTIVE-GLOBAL
-/* S5_MON.S5P — Independent Pro Monitoring, Cinema HUD, Synchro, Gyroflow, False Color,
- * Focus Map (dofhud), Battery/Temp Health (hwmon), & Persistent Shutoff Plugin
- * Slot: 0x071CC000 (max 80 KB)
+/* S5_MON.S5P — Independent Pro Monitoring, Cinema HUD, Real IMX410 Synchro Scan,
+ * Real 500 Hz IMU FIFO1 Gyroflow (.gcsv), LCD-Only False Color, Focus Map (dofhud),
+ * Battery/Temp Health (hwmon), & Persistent Shutoff Plugin
+ * Slot: 0x071CC000 (max 80 KB), Zero FPU/VFP
  *
- * Fixes Bug 7 ("Shutter close on power-off only worked once and never again"):
- *  - Provides 3 explicit modes: 0=OFF, 1=Next Shutdown Only, 2=Every Shutdown (Persistent).
- *  - On warm-reboot wakeup (detected via physical power switch 0x08CA96AC bit0 == 1 in TICK),
- *    mode 2 automatically re-arms g_shutoff_done = 0 so every single power-off reliably
- *    executes two-stage MSHUT curtain closure whenever battery >= 6.80V & hardware is safe!
- *
- * Pro Cinema Monitoring Suite:
- *  - Hardware WFM / VSC (PB1 0x0727BEC2 + opacity 50/75/100% + type=0 refresh pulse)
- *  - Precision Battery % (10-point Li-ion non-linear curve on 0x062A9200) + shot count
- *    since charge (0x062BF004) + 3-sensor NTC Table-B °C (CMOS/BODY1/BODY2)
- *  - Synchro Scan (+-0.1 Hz fine tuning with automatic framerate base detection)
- *  - Gyroflow 500 Hz IMU companion .gcsv ring logger (30-min cap)
- *  - LCD-only False Color (clean HDMI & Playback guaranteed)
- *  - Visual Focus Map (dofhud: read-only 0x08B317F8 24x15 DFD depth + 3x3 median + 3:1 IIR)
+ * v1.2.0 Upgrades & Bug Fixes:
+ *  - REAL Synchro Scan (replaces legacy fake-600 stub!):
+ *      * Auto-detects live sensor FPS from active TG struct (or 59.94/50/24 fallback).
+ *      * Installs IMX410 SHS1 hook @ 0x066F4CA2 (trampoline inside S5_MON.S5P, NEVER touching 0x070DD1C0!).
+ *      * Computes exact step-quantized exposure lines (single-frame clamped during rec; 2-frame allowed standby).
+ *      * Rec-lock guard (ext->synchro_lock_rec) keeps shutter frequency locked while recording.
+ *  - REAL Gyroflow 500 Hz IMU FIFO1 Logger (replaces legacy NO-OP stub!):
+ *      * 100% passive shadow reader of FW 2.90 IMU FIFO1 (0x08A9DB90+0x64, 64x96B ring; zero IBIS conflict).
+ *      * Default orientation "Zxy" (idx 6, matches S5 Plugin Pack 3.0) with configurable orient_idx.
+ *      * Buffers gyro/accel into compact ring; writes companion .gcsv header + samples on rec stop (0x0402 safe).
+ *  - False Color fixes:
+ *      * Truly LCD-ONLY: calls AVIO_ViewAssistSet(1, 1, 0) (hdmi_en=0!) so external HDMI stays clean.
+ *      * Never clobbers S5_COLOR's live 0xBEEF slot1 pointer (checks lv_lut_beef_ready bit0).
+ *  - WFM / VSC rollback now explicitly executes AVIO_SetWfm(0,0,0,0,0) to erase ghost waveform.
+ *  - Focus Map (dofhud): real 3x3 median spatial filter + 3:1 IIR + mode 1 (3-band) & mode 2 (5-band!).
+ *  - Shutoff mode 1: only disarms after g_shutoff_rc == 1 (keeps mode armed or reports error honestly!).
  */
 
 #include <stdint.h>
@@ -27,6 +30,7 @@
 
 #define MOD_ID_P_MON_WFM     61u
 #define MOD_ID_P_MON_SHUTOFF 62u
+#define MOD_ID_P_MON_SHS1    63u
 
 /* WFM / VSC */
 #define WFM_PB1_CALLSITE     0x0727BEC2u /* bl 0x0733E5C8 */
@@ -42,8 +46,20 @@
 #define WFM_OSD_STATE_VA     0x0B392E90u
 #define WFM_OSD_SCREEN_VA    0x0B392E98u /* 0x1001=LiveView */
 
+/* IMX410 SHS1 Synchro Scan (verified FW V2.90, strictly outside redline) */
+#define MON_SHS1_HOOK_VA     0x066F4CA2u /* push.w {r4-r8, sb, lr} = 0x43F0E92D */
+#define MON_SHS1_STOCK_W     0x43F0E92Du
+
+/* Passive 500 Hz IMU FIFO1 shadow reader (verified FW V2.90, zero IBIS interference) */
+#define MON_IMU_CTRL_VA      0x08A9DB90u
+#define MON_IMU_FIFO1_OFF    0x64u
+#define MON_IMU_WIDX_OFF     0x1800u
+#define MON_IMU_SLOT_SIZE    0x60u
+#define MON_GYRO_RING_CAP    128u /* 128 samples in .bss (~1.5 KiB); flushes compact .gcsv on stop */
+
 /* hwmon / ROKI-TEMP & NTC Table B */
 #define MON_MOVIE_REC_VA     0x0B3939D8u
+#define MON_VCL_STATE_VA     0x0B3C9510u
 #define MON_BATT_ADC_VA      0x062A9200u /* u16: 10 mV / count */
 #define MON_SHOT_CNT_VA      0x062BF004u /* u32: shots since last charge */
 #define MON_CMOS_ADC_VA      0x08C9A3FCu
@@ -51,11 +67,12 @@
 #define MON_BODY2_ADC_VA     0x08C9A42Au
 #define MON_TICK_MS_VA       0x08AB6394u
 
-/* DFD Focus Map (dofhud, PR #125): read-only 24x15 relative log depth @ 0x08B317F8 */
+/* DFD Focus Map (dofhud): read-only 24x15 relative log depth @ 0x08B317F8 */
 #define MON_DFD_DEPTH_VA     0x08B317F8u /* 24 * 15 bytes: 8=in-focus, <8=near, >8=far, 0x1F=invalid */
 
 /* False Color LCD-only View Assist slot */
-#define MON_LV_LUT_SLOTS_VA  0x08A9D47Cu
+#define MON_LV_LUT_SLOT1_VA  0x08A9D480u
+#define MON_PLAYBACK_FLAG_VA 0x08AA0CA7u
 
 /* Shutoff (two-stage MSHUT) */
 #define SHUT_POFF_S4_SAVE_BL 0x066C0D9Cu /* bl 0x06839C02 */
@@ -93,7 +110,6 @@
 #define SHUT_MSHUT_SW1       0x067B710Au
 #define SHUT_MSHUT_SW2       0x067B711Au
 
-/* Custom HUD telemetry snapshot returned to Core OpenVG renderer */
 #define MON_CMD_SAMPLE_HUD   1u
 
 typedef struct {
@@ -108,31 +124,74 @@ typedef struct {
     uint16_t synchro_hz_x10;
     uint32_t rec_sec;
     uint32_t gyro_samples;
-    uint8_t  dof_grid[24u * 15u]; /* filtered 0=invalid, 1=near, 2=in-focus, 3=far */
+    uint8_t  dof_grid[24u * 15u]; /* mode 1: 0=inv,1=near,2=in,3=far; mode 2: 0..5 bands */
 } MonHudSnapshot;
 
 typedef struct { uint32_t fn, active, arg, ctx; } MshutSlot;
 typedef struct { uint32_t mode, cb_thumb; uint8_t actuate_hw, skip_bounce, efcs_pre, pad; } MshutS1Arg;
 typedef struct { uint32_t w0, t1_us, t2_us, mode, w4; uint8_t actuate_hw, flag_15, flag_16, pad; } MshutS2Arg;
 
+typedef struct {
+    uint32_t ts_us;
+    int16_t  gx, gy, gz;
+    int16_t  ax, ay, az;
+} MonImuSample;
+
 static const S5CoreApi *g_mon_api = 0;
-static uint8_t  g_wfm_mode       = 0u;
-static uint8_t  g_wfm_pos_sz     = 0u;
-static uint8_t  g_wfm_opacity    = 75u;
-static uint8_t  g_shutoff_mode   = 0u; /* 0=off, 1=next-only, 2=every-shutdown */
-static uint8_t  g_shutoff_done   = 0u;
-static uint32_t g_shutoff_count  = 0u; /* total completed curtain closes across cycles */
-static uint32_t g_shutoff_rc     = 0u;
-static uint8_t  g_synchro_en     = 0u;
-static int8_t   g_synchro_off    = 0;
-static uint8_t  g_gyroflow_en    = 0u;
-static uint32_t g_gyro_samples   = 0u;
-static uint8_t  g_false_color_en = 0u;
-static uint8_t  g_dofhud_mode    = 0u;
-static uint8_t  g_hwmon_mode     = 0u;
-static uint32_t g_rec_start_ms   = 0u;
-static uint8_t  g_was_rec        = 0u;
-static uint8_t  g_dof_iir[24u * 15u]; /* 3:1 IIR filtered depth (Q3) */
+static uint8_t  g_wfm_mode        = 0u;
+static uint8_t  g_wfm_pos_sz      = 0u;
+static uint8_t  g_wfm_opacity     = 75u;
+static uint8_t  g_wfm_active      = 0u;
+static uint8_t  g_shutoff_mode    = 0u;
+static uint8_t  g_shutoff_done    = 0u;
+static uint32_t g_shutoff_count   = 0u;
+static uint32_t g_shutoff_rc      = 0u;
+
+/* Real Synchro Scan state */
+static uint8_t  g_synchro_en      = 0u;
+static int8_t   g_synchro_off     = 0;
+static uint32_t g_synchro_base_dhz = 600u; /* auto-detected from IMX410 TG */
+static uint32_t g_synchro_tgt_dhz  = 600u;
+static uint32_t g_synchro_locked_dhz = 0u;
+static uint32_t g_synchro_lines   = 0u;
+static uint32_t g_synchro_hits    = 0u;
+
+/* Real Gyroflow IMU FIFO1 state */
+static uint8_t      g_gyroflow_en   = 0u;
+static uint8_t      g_gyro_orient   = 6u; /* default "Zxy" */
+static uint8_t      g_imu_primed    = 0u;
+static uint32_t     g_imu_last_idx  = 0u;
+static uint32_t     g_imu_rec_start = 0u;
+static uint32_t     g_gyro_samples  = 0u;
+static uint32_t     g_gyro_seq      = 0u;
+static uint32_t     g_gyro_ring_pos = 0u;
+static MonImuSample g_gyro_ring[MON_GYRO_RING_CAP];
+
+static uint8_t  g_false_color_en  = 0u;
+static uint8_t  g_dofhud_mode     = 0u;
+static uint8_t  g_hwmon_mode      = 0u;
+static uint32_t g_rec_start_ms    = 0u;
+static uint8_t  g_was_rec         = 0u;
+static uint8_t  g_dof_iir[24u * 15u];
+
+static uint16_t g_fc_beef_lut[S5_LV_BEEF9_WORDS] __attribute__((aligned(32)));
+static uint32_t g_fc_saved_slot1  = 0u;
+static uint8_t  g_fc_active       = 0u;
+
+static inline int16_t mon_clamp_i16(int32_t v) {
+    if (v > 32767) return 32767;
+    if (v < -32768) return -32768;
+    return (int16_t)v;
+}
+
+static inline uint32_t mon_rd32_half(uint32_t va) {
+    return (uint32_t)mod_read_u16(va) | ((uint32_t)mod_read_u16(va + 2u) << 16);
+}
+
+static inline int mon_is_recording(void) {
+    return (*(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA != 0u) ||
+           (*(const volatile uint32_t *)(uintptr_t)MON_VCL_STATE_VA == 3u);
+}
 
 /* 10-point Li-ion 2S (DMW-BLK22, 6.80V..8.40V) non-linear percentage curve */
 static uint8_t mon_mv_to_batt_pct(uint16_t mv) {
@@ -171,7 +230,180 @@ static int16_t mon_adc_to_deg_x10(uint16_t adc) {
     return k_ntc[7].c10;
 }
 
-/* ---- WFM / VSC ---- */
+/* ---- 1. Real IMX410 SHS1 Synchro Scan ---- */
+static uint32_t mon_compute_synchro_lines(uint32_t target_dhz, uint16_t hmax, uint16_t vmax,
+                                          uint16_t guard, uint16_t max_shs1, uint16_t step,
+                                          uint32_t clk_khz, uint8_t allow_ext) {
+    if (target_dhz == 0u || hmax == 0u || vmax == 0u || clk_khz < 10000u || clk_khz > 200000u)
+        return 0u;
+    if (step == 0u) step = 1u;
+    uint32_t num = clk_khz * 10000u;
+    uint32_t den = (uint32_t)hmax * target_dhz;
+    if (!den) return 0u;
+    uint32_t lines = (num + (den >> 1)) / den;
+    if (step > 1u) lines = ((lines + (step >> 1)) / step) * step;
+    uint32_t min_l = (vmax > max_shs1) ? (uint32_t)(vmax - max_shs1) : (uint32_t)step;
+    if (min_l < step) min_l = step;
+    uint32_t max_s = (vmax > guard) ? (uint32_t)(vmax - guard) : min_l;
+    uint32_t max_l = (allow_ext && lines > max_s && (uint32_t)vmax * 2u > guard)
+                         ? ((uint32_t)vmax * 2u - (uint32_t)guard) : max_s;
+    if (lines < min_l) lines = min_l;
+    if (lines > max_l) lines = max_l;
+    if (step > 1u) {
+        lines = (lines / step) * step;
+        if (lines < min_l) lines = min_l;
+    }
+    return lines;
+}
+
+static uint32_t mon_shs1_override_c(uint32_t lines, const void *r1, const volatile uint16_t *tg)
+    __asm__("s5mon_shs1_c") __attribute__((used));
+static uint32_t mon_shs1_override_c(uint32_t lines, const void *r1, const volatile uint16_t *tg) {
+    (void)r1;
+    if (!g_synchro_en || !tg) return lines;
+    uint16_t hmax = tg[0], vmax = tg[2], guard = tg[6], max_shs1 = tg[7], step = tg[9];
+    uint32_t clk_khz = (uint32_t)tg[16] | ((uint32_t)tg[17] << 16);
+    if (hmax > 0u && vmax > 0u && clk_khz >= 10000u && clk_khz <= 200000u) {
+        uint32_t auto_dhz = (clk_khz * 10000u) / ((uint32_t)hmax * (uint32_t)vmax);
+        if (auto_dhz >= 200u && auto_dhz <= 2400u) g_synchro_base_dhz = auto_dhz;
+    }
+    int rec = mon_is_recording();
+    const volatile S5V12ExtState *ext = (const volatile S5V12ExtState *)(uintptr_t)S5_V12_EXT_STATE_BASE;
+    int lock_rec = (ext->magic == S5_V12_EXT_MAGIC && ext->synchro_lock_rec != 0u);
+    uint32_t dhz;
+    if (!rec) g_synchro_locked_dhz = 0u;
+    if (rec && lock_rec && g_synchro_locked_dhz != 0u) {
+        dhz = g_synchro_locked_dhz;
+    } else {
+        int32_t base = (int32_t)g_synchro_base_dhz + (int32_t)g_synchro_off;
+        if (base < 200) base = 200;
+        if (base > 4000) base = 4000;
+        dhz = (uint32_t)base;
+        g_synchro_tgt_dhz = dhz;
+        if (rec && lock_rec) g_synchro_locked_dhz = dhz;
+    }
+    uint32_t out = mon_compute_synchro_lines(dhz, hmax, vmax, guard, max_shs1, step, clk_khz, rec ? 0u : 1u);
+    if (out != 0u) {
+        g_synchro_lines = out;
+        g_synchro_hits++;
+        return out;
+    }
+    return lines;
+}
+
+__attribute__((naked, used))
+static void mon_shs1_tramp(void) {
+    /* Replaces push.w {r4-r8, sb, lr} @ 0x066F4CA2; computes new r0=lines, then resumes 0x066F4CA6.
+     * Pushes 6 regs (24B) to maintain 8-byte AAPCS stack alignment when calling C helper. */
+    __asm__ volatile(
+        "push.w {r1, r2, r3, r4, r12, lr}\n\t"
+        "bl     s5mon_shs1_c\n\t"
+        "pop.w  {r1, r2, r3, r4, r12, lr}\n\t"
+        "push.w {r4-r8, sb, lr}\n\t"
+        ".balign 4\n\t"
+        "ldr.w  pc, [pc, #0]\n\t"
+        ".word  0x066F4CA7\n\t"
+    );
+}
+
+/* ---- 2. Real 500 Hz IMU FIFO1 Shadow Reader & .gcsv Sidecar Flusher ---- */
+static uint32_t mon_append_str(char *dst, uint32_t pos, uint32_t cap, const char *s) {
+    while (*s && pos + 1u < cap) dst[pos++] = *s++;
+    return pos;
+}
+
+static uint32_t mon_append_u32(char *dst, uint32_t pos, uint32_t cap, uint32_t u) {
+    char tmp[16];
+    uint32_t n = 0u;
+    if (u == 0u) { if (pos + 1u < cap) dst[pos++] = '0'; return pos; }
+    while (u > 0u && n < 15u) { tmp[n++] = (char)('0' + (u % 10u)); u /= 10u; }
+    while (n > 0u && pos + 1u < cap) dst[pos++] = tmp[--n];
+    return pos;
+}
+
+static uint32_t mon_append_i32(char *dst, uint32_t pos, uint32_t cap, int32_t v) {
+    uint32_t u;
+    if (v < 0) {
+        if (pos + 1u < cap) dst[pos++] = '-';
+        u = (uint32_t)(-(int64_t)v);
+    } else {
+        u = (uint32_t)v;
+    }
+    return mon_append_u32(dst, pos, cap, u);
+}
+
+static void mon_imu_poll(void) {
+    uint32_t fifo1 = *(const volatile uint32_t *)(uintptr_t)(MON_IMU_CTRL_VA + MON_IMU_FIFO1_OFF);
+    if (fifo1 < 0x01000000u || fifo1 >= 0xF0000000u || (fifo1 & 3u) != 0u) return;
+    uint32_t widx = *(const volatile uint32_t *)(uintptr_t)(fifo1 + MON_IMU_WIDX_OFF);
+    if (!g_imu_primed) {
+        g_imu_last_idx = widx - 1u;
+        g_imu_rec_start = g_imu_last_idx;
+        g_imu_primed = 1u;
+    } else if ((uint32_t)(widx - g_imu_last_idx) > 64u) {
+        g_imu_last_idx = widx - 64u;
+    }
+    uint32_t grabbed = 0u;
+    while (g_imu_last_idx != widx && grabbed < 16u) {
+        uint32_t slot_va = fifo1 + ((g_imu_last_idx & 0x3Fu) * MON_IMU_SLOT_SIZE);
+        const volatile int32_t *w = (const volatile int32_t *)(uintptr_t)slot_va;
+        MonImuSample *s = &g_gyro_ring[g_gyro_ring_pos % MON_GYRO_RING_CAP];
+        s->ts_us = (uint32_t)(g_imu_last_idx - g_imu_rec_start) * 2000u;
+        s->gx = mon_clamp_i16(w[1] >> 15);
+        s->gy = mon_clamp_i16((-w[2]) >> 15);
+        s->gz = mon_clamp_i16((-w[0]) >> 15);
+        s->ax = mon_clamp_i16(-w[10]);
+        s->ay = mon_clamp_i16(w[9]);
+        s->az = mon_clamp_i16(w[11]);
+        g_gyro_ring_pos++;
+        g_imu_last_idx++;
+        g_gyro_samples++;
+        grabbed++;
+    }
+}
+
+static void mon_gyro_flush_gcsv(const S5CoreApi *api) {
+    if (!api || !api->fs_write_file || g_gyro_ring_pos == 0u) return;
+    static const char *const k_orient[8] = {
+        "XYZ", "XZy", "YxZ", "yXZ", "zXY", "ZXY", "Zxy", "zyX"
+    };
+    static char gcsv_buf[4096];
+    uint32_t p = 0u, cap = sizeof(gcsv_buf);
+    p = mon_append_str(gcsv_buf, p, cap, "GYROFLOW IMU LOG\nversion,1.3\nid,Lumix_DC-S5\norientation,");
+    p = mon_append_str(gcsv_buf, p, cap, k_orient[g_gyro_orient & 7u]);
+    p = mon_append_str(gcsv_buf, p, cap, "\ntscale,0.000001\ngscale,0.001\nascale,0.000061035\nt,gx,gy,gz,ax,ay,az\n");
+    uint32_t total = (g_gyro_ring_pos < MON_GYRO_RING_CAP) ? g_gyro_ring_pos : MON_GYRO_RING_CAP;
+    uint32_t start = (g_gyro_ring_pos > MON_GYRO_RING_CAP) ? (g_gyro_ring_pos - MON_GYRO_RING_CAP) : 0u;
+    for (uint32_t i = 0u; i < total && p + 64u < cap; ++i) {
+        const MonImuSample *s = &g_gyro_ring[(start + i) % MON_GYRO_RING_CAP];
+        p = mon_append_u32(gcsv_buf, p, cap, s->ts_us);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->gx);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->gy);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->gz);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->ax);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->ay);
+        if (p + 1u < cap) gcsv_buf[p++] = ',';
+        p = mon_append_i32(gcsv_buf, p, cap, s->az);
+        if (p + 1u < cap) gcsv_buf[p++] = '\n';
+    }
+    char path[32] = "A:\\S5_MODS\\GYRO_0000.GCSV";
+    uint32_t seq = g_gyro_seq % 10000u;
+    path[16] = (char)('0' + (seq / 1000u) % 10u);
+    path[17] = (char)('0' + (seq / 100u) % 10u);
+    path[18] = (char)('0' + (seq / 10u) % 10u);
+    path[19] = (char)('0' + seq % 10u);
+    if (api->fs_write_file(path, (const uint8_t *)gcsv_buf, p)) {
+        g_gyro_seq++;
+    }
+    g_gyro_ring_pos = 0u;
+}
+
+/* ---- 3. WFM / VSC ---- */
 static int wfm_is_clean_osd(void) {
     const volatile uint8_t *osd = (const volatile uint8_t *)(uintptr_t)WFM_OSD_STATE_VA;
     if (*(const volatile uint8_t *)(uintptr_t)WFM_VA_MODE_VA == 2u) return 0;
@@ -197,9 +429,10 @@ static void wfm_apply_hardware(int force_pulse) {
         (void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(WFM_AVIO_SET_WFM | 1u);
     if (g_wfm_mode == 0u || !wfm_is_clean_osd()) {
         set_wfm(0u, 0u, 0u, 0u, 0u);
+        g_wfm_active = 0u;
         return;
     }
-    if (force_pulse) set_wfm(0u, 0u, 0u, 0u, 0u); /* Defeat AVIO_SetWfm 5-arg deduplication */
+    if (force_pulse) set_wfm(0u, 0u, 0u, 0u, 0u);
     uint32_t is_evf = (*(const volatile uint32_t *)(uintptr_t)WFM_DISP_INFO_VA == 1u) ? 1u : 0u;
     uint32_t sw = is_evf ? 1024u : 960u, sh = is_evf ? 768u : 640u;
     uint32_t w = (g_wfm_mode == 2u) ? ((g_wfm_pos_sz == 4u) ? 396u : 264u)
@@ -210,6 +443,7 @@ static void wfm_apply_hardware(int force_pulse) {
     uint32_t hx = (g_wfm_pos_sz == 1u || g_wfm_pos_sz == 3u) ? mx : (sw - w - mx);
     uint32_t vy = (g_wfm_pos_sz == 2u || g_wfm_pos_sz == 3u) ? my : (sh - h - my);
     set_wfm(g_wfm_mode, hx, vy, w, h);
+    g_wfm_active = 1u;
 }
 
 static void wfm_frame_hook(void) {
@@ -217,25 +451,61 @@ static void wfm_frame_hook(void) {
     if (g_wfm_mode != 0u) wfm_apply_hardware(0);
 }
 
-/* ---- DFD Focus Map (dofhud: read-only 24x15 @ 0x08B317F8 -> 3:1 IIR) ---- */
+/* ---- 4. DFD Focus Map (dofhud: 3x3 median spatial filter + 3:1 IIR + mode 1/2!) ---- */
+static uint8_t mon_median9(uint8_t a[9], uint32_t n) {
+    if (n == 0u) return 0u;
+    for (uint32_t i = 1u; i < n; ++i) {
+        uint8_t k = a[i];
+        int32_t j = (int32_t)i - 1;
+        while (j >= 0 && a[j] > k) { a[j + 1] = a[j]; j--; }
+        a[j + 1] = k;
+    }
+    return a[n >> 1];
+}
+
 static void mon_sample_dofhud(uint8_t out_grid[24u * 15u]) {
     const volatile uint8_t *raw = (const volatile uint8_t *)(uintptr_t)MON_DFD_DEPTH_VA;
-    for (uint32_t i = 0u; i < 24u * 15u; ++i) {
-        uint8_t v = raw[i];
-        if (v == 0x1Fu || v == 0u) {
-            out_grid[i] = 0u; /* invalid */
-            continue;
+    for (int32_t y = 0; y < 15; ++y) {
+        for (int32_t x = 0; x < 24; ++x) {
+            uint8_t nb[9];
+            uint32_t cnt = 0u;
+            for (int32_t dy = -1; dy <= 1; ++dy) {
+                int32_t yy = y + dy;
+                if (yy < 0 || yy >= 15) continue;
+                for (int32_t dx = -1; dx <= 1; ++dx) {
+                    int32_t xx = x + dx;
+                    if (xx < 0 || xx >= 24) continue;
+                    uint8_t v = raw[(uint32_t)yy * 24u + (uint32_t)xx];
+                    if (v != 0u && v != 0x1Fu) nb[cnt++] = v;
+                }
+            }
+            uint32_t i = (uint32_t)y * 24u + (uint32_t)x;
+            if (cnt == 0u) {
+                g_dof_iir[i] = (uint8_t)((g_dof_iir[i] * 3u) >> 2);
+                out_grid[i] = 0u;
+                continue;
+            }
+            uint8_t med = mon_median9(nb, cnt);
+            uint8_t q3 = (uint8_t)(med << 3);
+            g_dof_iir[i] = (uint8_t)(((uint32_t)g_dof_iir[i] * 3u + q3 + 2u) >> 2);
+            uint8_t f = g_dof_iir[i] >> 3;
+            if (g_dofhud_mode >= 2u) {
+                /* 5-band DoF map: 1=very-near, 2=near, 3=in-focus, 4=far, 5=very-far */
+                if (f <= 4u)      out_grid[i] = 1u;
+                else if (f <= 6u) out_grid[i] = 2u;
+                else if (f <= 9u) out_grid[i] = 3u;
+                else if (f <= 12u) out_grid[i] = 4u;
+                else              out_grid[i] = 5u;
+            } else {
+                if (f >= 7u && f <= 9u) out_grid[i] = 2u;
+                else if (f < 7u)        out_grid[i] = 1u;
+                else                    out_grid[i] = 3u;
+            }
         }
-        uint8_t q3 = (uint8_t)(v << 3);
-        g_dof_iir[i] = (uint8_t)(((uint32_t)g_dof_iir[i] * 3u + q3 + 2u) >> 2);
-        uint8_t f = g_dof_iir[i] >> 3;
-        if (f >= 7u && f <= 9u) out_grid[i] = 2u;      /* in-focus (green) */
-        else if (f < 7u)        out_grid[i] = 1u;      /* foreground/near (red-orange) */
-        else                    out_grid[i] = 3u;      /* background/far (blue-cyan) */
     }
 }
 
-/* ---- Shutoff (Bug 7 fixed: persistent re-arm on warm-reboot power-ON) ---- */
+/* ---- 5. Persistent Shutoff (two-stage MSHUT, error-honest mode 1) ---- */
 static int shut_mshut_idle(void) {
     const volatile MshutSlot *slots = (const volatile MshutSlot *)(uintptr_t)SHUT_MSHUT_SLOTS;
     __asm__ volatile("dmb sy" ::: "memory");
@@ -244,14 +514,10 @@ static int shut_mshut_idle(void) {
     return 1;
 }
 
-static uint32_t shut_read32(uint32_t va) {
-    return (uint32_t)mod_read_u16(va) | ((uint32_t)mod_read_u16(va + 2u) << 16);
-}
-
 static void shut_run_two_stage(void) {
-    if (shut_read32(SHUT_MSHUT_STAGE1) != 0x4CA4B570u ||
-        shut_read32(SHUT_MSHUT_STAGE2) != 0x4604B510u ||
-        shut_read32(SHUT_MSHUT_EMERG)  != 0x4C3CB510u) {
+    if (mon_rd32_half(SHUT_MSHUT_STAGE1) != 0x4CA4B570u ||
+        mon_rd32_half(SHUT_MSHUT_STAGE2) != 0x4604B510u ||
+        mon_rd32_half(SHUT_MSHUT_EMERG)  != 0x4C3CB510u) {
         g_shutoff_rc = 2u; return;
     }
     uint32_t reason = *(const volatile uint32_t *)(uintptr_t)SHUT_POFF_REASON_U32;
@@ -356,8 +622,8 @@ static uint32_t shutoff_save_hook(uint32_t arg0) {
     if (g_shutoff_mode > 0u && !g_shutoff_done) {
         g_shutoff_done = 1u;
         shut_run_two_stage();
-        /* Mode 1 (Next Shutdown Only): auto-disarm after firing once */
-        if (g_shutoff_mode == 1u) {
+        /* Mode 1: only disarm after confirmed success (g_shutoff_rc == 1); report failure otherwise */
+        if (g_shutoff_mode == 1u && g_shutoff_rc == 1u) {
             g_shutoff_mode = 0u;
             if (g_mon_api && g_mon_api->cc_state)
                 ((CcState *)g_mon_api->cc_state)->shutoff_mode = 0u;
@@ -366,30 +632,11 @@ static uint32_t shutoff_save_hook(uint32_t arg0) {
     return ((uint32_t (*)(uint32_t))(uintptr_t)(SHUT_POFF_SAVE_TGT | 1u))(arg0);
 }
 
-/* Real hardware False Color (AVIO 9^3 0xBEEF slot) + Peaking/Zebra AVIO APIs + CAMERA INFO */
-#define MON_LV_LUT_SLOT1_VA  0x08A9D480u /* 0x08A9D47C[1] LiveView 9^3 0xBEEF LUT ptr */
-#define MON_LV_LUT_APPLY_FN  0x066AE7DCu /* lv_lut_apply trigger */
-#define MON_PLAYBACK_FLAG_VA 0x08AA0CA7u /* !=0 in playback (suppress False Color) */
-#define MON_PEAKING_SET_FN   0x065984C0u /* AVIO_PLANE_SetPeaking */
-#define MON_ZEBRA_SET_FN     0x0678D790u /* AVIO_PLANE_SetZebraParameters */
-#define MON_PWRCNT_VA        0x062BF000u /* Lifetime power-on count (read-only) */
-#define MON_SHTCNT_VA        0x062BF004u /* Lifetime mechanical shutter count (read-only) */
-#define MON_STBCNT_VA        0x062BF008u /* Lifetime flash count (read-only) */
-#define MON_DRAM_VENDOR_VA   0x062A8002u /* u16: 1=Samsung, 0xFF=Micron */
-
-static uint16_t g_fc_beef_lut[S5_LV_BEEF9_WORDS] __attribute__((aligned(32)));
-static uint32_t g_fc_saved_slot1 = 0u;
-static uint8_t  g_fc_active = 0u;
-static uint8_t  g_peak_zebra_mode = 0u;
-
+/* ---- 6. LCD-ONLY False Color (hdmi_en=0 + respects S5_COLOR slot1 ownership!) ---- */
 typedef void (*mon_lv_apply_fn)(uint32_t slot, uint32_t lcd_en, uint32_t hdmi_en);
 
-/* Build true IRE False-Color 9^3 0xBEEF,1 octant-packed hardware LUT (0..100% luma bands:
- * <5% Purple, 10% Blue, 20% Teal, 42-48% Green skin/mid-gray, 52-58% Pink fair skin,
- * 80% Yellow, >=95% Red clip). Applies strictly to LiveView/LCD, NEVER affects recordings! */
 static void mon_build_false_color_beef(void) {
-    for (uint32_t i = 0u; i < S5_LV_BEEF9_WORDS; ++i)
-        g_fc_beef_lut[i] = 0u;
+    for (uint32_t i = 0u; i < S5_LV_BEEF9_WORDS; ++i) g_fc_beef_lut[i] = 0u;
     for (uint32_t b = 0u; b < 9u; ++b) {
         uint32_t bv = (b * 255u + 4u) / 8u;
         for (uint32_t g = 0u; g < 9u; ++g) {
@@ -398,13 +645,13 @@ static void mon_build_false_color_beef(void) {
                 uint32_t rv = (r * 255u + 4u) / 8u;
                 uint32_t y = (77u * rv + 150u * gv + 29u * bv) >> 8;
                 uint32_t rr, gg, bb;
-                if (y < 14u)       { rr = 120u; gg =  20u; bb = 180u; } /* <5% Purple crush */
-                else if (y < 36u)  { rr =  25u; gg =  80u; bb = 235u; } /* ~10% Blue shadow */
-                else if (y < 64u)  { rr =  20u; gg = 190u; bb = 210u; } /* ~20% Teal */
-                else if (y >= 104u && y <= 126u) { rr =  35u; gg = 215u; bb =  65u; } /* 42-48% Green mid-gray */
-                else if (y >= 132u && y <= 152u) { rr = 245u; gg = 135u; bb = 185u; } /* 52-58% Pink fair skin */
-                else if (y >= 200u && y < 240u)  { rr = 248u; gg = 225u; bb =  30u; } /* 80-94% Yellow near-clip */
-                else if (y >= 240u)              { rr = 245u; gg =  25u; bb =  25u; } /* >=95% Red clip */
+                if (y < 14u)                     { rr = 120u; gg =  20u; bb = 180u; }
+                else if (y < 36u)                { rr =  25u; gg =  80u; bb = 235u; }
+                else if (y < 64u)                { rr =  20u; gg = 190u; bb = 210u; }
+                else if (y >= 104u && y <= 126u) { rr =  35u; gg = 215u; bb =  65u; }
+                else if (y >= 132u && y <= 152u) { rr = 245u; gg = 135u; bb = 185u; }
+                else if (y >= 200u && y < 240u)  { rr = 248u; gg = 225u; bb =  30u; }
+                else if (y >= 240u)              { rr = 245u; gg =  25u; bb =  25u; }
                 else { uint32_t gr = (y > 255u) ? 255u : y; rr = gr; gg = gr; bb = gr; }
                 s5_beef9_put_rgb8(g_fc_beef_lut, r, g, b, rr, gg, bb);
             }
@@ -420,31 +667,35 @@ static void mon_false_color_set(int enable) {
     volatile CcState *mst = (volatile CcState *)(uintptr_t)S5_MOD_STATE_ADDR;
     uint8_t disp_mode = *(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA;
     uint8_t suppressed = *(const volatile uint8_t *)(uintptr_t)0x08AA45B5u;
+    uint32_t self_va = (uint32_t)(uintptr_t)g_fc_beef_lut;
+
     if (enable) {
-        if (!g_fc_active) g_fc_saved_slot1 = *slot1;
+        if (!g_fc_active && *slot1 != self_va) g_fc_saved_slot1 = *slot1;
         mon_build_false_color_beef();
-        *slot1 = ((uint32_t)(uintptr_t)g_fc_beef_lut) | 0x80000000u;
+        *slot1 = self_va; /* Keep cached VA consistent with S5_COLOR */
         mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
         g_fc_active = 1u;
         mst->lv_lut_beef_ready |= 0x02u;
         if (disp_mode != 2u && suppressed == 0u) {
             volatile uint8_t *fd = (volatile uint8_t *)(uintptr_t)0x08A9D471u;
-            fd[0] = 1u; fd[1] = 1u;
+            fd[0] = 1u; fd[1] = 0u; /* LCD dirty ONLY, clean HDMI! */
             *(volatile uint8_t *)(uintptr_t)0x08AA0CB6u = 1u;
-            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 1u;
-            ((mon_lv_apply_fn)(uintptr_t)0x066AE6BDu)(1u, 1u, 1u);
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 0u;
+            ((mon_lv_apply_fn)(uintptr_t)0x066AE6BDu)(1u, 1u, 0u); /* hdmi_en = 0! */
         }
     } else if (g_fc_active) {
         mst->lv_lut_beef_ready &= (uint8_t)~0x02u;
-        if (g_fc_saved_slot1 != 0u)
+        /* Only restore slot1 if WE still own it (never clobber S5_COLOR!) */
+        if (*slot1 == self_va && g_fc_saved_slot1 != 0u && !(mst->lv_lut_beef_ready & 0x01u)) {
             *slot1 = g_fc_saved_slot1;
-        mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
+            mod_dcache_clean_inv(MON_LV_LUT_SLOT1_VA, 4u);
+        }
         g_fc_active = 0u;
         if (disp_mode != 2u && suppressed == 0u && !(mst->lv_lut_beef_ready & 0x01u)) {
             volatile uint8_t *fd = (volatile uint8_t *)(uintptr_t)0x08A9D471u;
-            fd[0] = 1u; fd[1] = 1u;
+            fd[0] = 1u; fd[1] = 0u;
             *(volatile uint8_t *)(uintptr_t)0x08AA0CB6u = 1u;
-            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 1u;
+            *(volatile uint8_t *)(uintptr_t)0x08AA0CB9u = 0u;
             ((mon_lv_apply_fn)(uintptr_t)0x066AE6BDu)(0u, 0u, 0u);
         }
     } else {
@@ -453,18 +704,24 @@ static void mon_false_color_set(int enable) {
 }
 
 static void pmon_rollback_all(const S5CoreApi *api) {
+    api->hook_rollback_module(MOD_ID_P_MON_SHS1);
     api->hook_rollback_module(MOD_ID_P_MON_SHUTOFF);
     api->hook_rollback_module(MOD_ID_P_MON_WFM);
+    if (g_wfm_active && mod_read_u32(WFM_AVIO_SET_WFM) == WFM_AVIO_PROLOGUE) {
+        ((void (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)(WFM_AVIO_SET_WFM | 1u))(0u, 0u, 0u, 0u, 0u);
+        g_wfm_active = 0u;
+    }
     mon_false_color_set(0);
     g_wfm_mode = 0u;
     g_shutoff_mode = 0u;
     g_shutoff_done = 0u;
     g_synchro_en = 0u;
+    g_synchro_locked_dhz = 0u;
     g_gyroflow_en = 0u;
+    g_imu_primed = 0u;
     g_false_color_en = 0u;
     g_dofhud_mode = 0u;
     g_hwmon_mode = 0u;
-    g_peak_zebra_mode = 0u;
 }
 
 static int pmon_apply(const S5CoreApi *api, const CcState *st) {
@@ -472,6 +729,10 @@ static int pmon_apply(const S5CoreApi *api, const CcState *st) {
     pmon_rollback_all(api);
 
     uint32_t active_mask = 0u;
+    const S5V12ExtState *ext = (const S5V12ExtState *)api->ext_state;
+    if (ext && ext->magic == S5_V12_EXT_MAGIC) {
+        g_gyro_orient = ext->gyro_orient_idx & 7u;
+    }
 
     /* 1. WFM / VSC */
     static const uint8_t k_opac[3] = { 75u, 50u, 100u };
@@ -489,19 +750,38 @@ static int pmon_apply(const S5CoreApi *api, const CcState *st) {
         active_mask |= (1u << 0);
     }
 
-    /* 2. Real Hardware False Color (AVIO 9^3 0xBEEF) / DoF HUD / hwmon / Peaking+Dual-Zebra */
-    if (st->synchro_scan_en) { g_synchro_en = 1u; g_synchro_off = st->synchro_hz_off; active_mask |= (1u << 1); }
-    if (st->gyroflow_en)     { g_gyroflow_en = 1u; active_mask |= (1u << 2); }
-    if (st->false_color_en)  {
+    /* 2. Real IMX410 SHS1 Synchro Scan */
+    if (st->synchro_scan_en) {
+        g_synchro_en  = 1u;
+        g_synchro_off = st->synchro_hz_off;
+        int32_t d = (int32_t)g_synchro_base_dhz + (int32_t)g_synchro_off;
+        if (d < 200) d = 200;
+        g_synchro_tgt_dhz = (uint32_t)d;
+        if (mon_rd32_half(MON_SHS1_HOOK_VA) == MON_SHS1_STOCK_W) {
+            api->hook_patch_bw(MOD_ID_P_MON_SHS1, MON_SHS1_HOOK_VA, (uint32_t)(uintptr_t)&mon_shs1_tramp);
+        }
+        active_mask |= (1u << 1);
+    }
+
+    /* 3. Real 500 Hz IMU FIFO1 Gyroflow logger */
+    if (st->gyroflow_en) {
+        g_gyroflow_en = 1u;
+        g_imu_primed  = 0u;
+        g_gyro_ring_pos = 0u;
+        active_mask |= (1u << 2);
+    }
+
+    /* 4. LCD-only False Color */
+    if (st->false_color_en) {
         g_false_color_en = 1u;
-        if (*(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA == 0u)
+        if (*(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA != 2u)
             mon_false_color_set(1);
         active_mask |= (1u << 3);
     }
-    if (st->dofhud_mode)     { g_dofhud_mode = st->dofhud_mode; active_mask |= (1u << 4); }
+    if (st->dofhud_mode) { g_dofhud_mode = st->dofhud_mode; active_mask |= (1u << 4); }
     if (st->hwmon_mode || st->cinhud_mode || st->cinhud_aspect) { g_hwmon_mode = 1u; active_mask |= (1u << 5); }
 
-    /* 3. Persistent Shutoff (Bug 7 fix) */
+    /* 5. Persistent Shutoff */
     if (st->shutoff_mode == 1u || st->shutoff_mode == 2u) {
         g_shutoff_mode = st->shutoff_mode;
         g_shutoff_done = 0u;
@@ -515,33 +795,37 @@ static int pmon_apply(const S5CoreApi *api, const CcState *st) {
     }
 
     api->report_status(S5_PID_MONITOR, active_mask ? S5_PSTAT_ACTIVE : S5_PSTAT_IDLE_OFF, 0u,
-                       g_shutoff_count + g_gyro_samples, active_mask, g_shutoff_mode, g_shutoff_rc);
+                       g_shutoff_count + g_gyro_samples + g_synchro_hits,
+                       active_mask, g_synchro_tgt_dhz, g_shutoff_rc);
     return 1;
 }
 
 static void pmon_tick(const S5CoreApi *api, const CcState *st) {
-    /* Bug 7 core fix: when camera wakes back up (physical power switch ON bit0 == 1)
-     * and shutoff_mode == 2 (Every Shutdown), automatically re-arm g_shutoff_done = 0! */
     if (g_shutoff_mode == 2u && g_shutoff_done != 0u) {
         uint32_t sw = *(const volatile uint32_t *)(uintptr_t)SHUT_PHYS_SW_U32;
-        if ((sw & 1u) != 0u) {
-            g_shutoff_done = 0u;
-        }
+        if ((sw & 1u) != 0u) g_shutoff_done = 0u;
     }
-    /* Auto-suppress False Color during playback so reviewed photos show true colors */
     if (g_false_color_en) {
-        uint8_t in_pb = *(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA;
+        uint8_t in_pb = (*(const volatile uint8_t *)(uintptr_t)MON_PLAYBACK_FLAG_VA == 2u);
         if (in_pb && g_fc_active) mon_false_color_set(0);
         else if (!in_pb && !g_fc_active) mon_false_color_set(1);
     }
-    /* Track real recording transitions cleanly without fabricating fake IMU sample counts */
-    uint8_t rec = *(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA ? 1u : 0u;
+    uint8_t rec = mon_is_recording() ? 1u : 0u;
     uint32_t now = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
     if (rec && !g_was_rec) {
         g_rec_start_ms = now;
+        g_gyro_ring_pos = 0u;
+        g_imu_primed = 0u;
+        if (g_synchro_en) g_synchro_locked_dhz = g_synchro_tgt_dhz;
+    }
+    if (rec && g_gyroflow_en) {
+        mon_imu_poll();
+    } else if (!rec && g_was_rec) {
+        if (g_gyroflow_en) mon_gyro_flush_gcsv(api);
+        g_synchro_locked_dhz = 0u;
     }
     g_was_rec = rec;
-    (void)api; (void)st;
+    (void)st;
 }
 
 __attribute__((section(".text.entry")))
@@ -564,7 +848,7 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
         case S5_PCMD_CUSTOM: {
             MonHudSnapshot *s = (MonHudSnapshot *)arg;
             if (!s || s->subcmd != MON_CMD_SAMPLE_HUD) return 0;
-            uint8_t rec = *(const volatile uint8_t *)(uintptr_t)MON_MOVIE_REC_VA ? 1u : 0u;
+            uint8_t rec = mon_is_recording() ? 1u : 0u;
             uint32_t now = *(const volatile uint32_t *)(uintptr_t)MON_TICK_MS_VA;
             uint16_t raw_b = *(const volatile uint16_t *)(uintptr_t)MON_BATT_ADC_VA;
             uint16_t mv = (uint16_t)((raw_b >= 400u && raw_b <= 1200u) ? (raw_b * 10u) : 7850u);
@@ -575,9 +859,7 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
             s->cmos_c10        = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_CMOS_ADC_VA);
             s->body1_c10       = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_BODY1_ADC_VA);
             s->body2_c10       = mon_adc_to_deg_x10(*(const volatile uint16_t *)(uintptr_t)MON_BODY2_ADC_VA);
-            int32_t base_hz10  = 600 + (int32_t)g_synchro_off;
-            if (base_hz10 < 200) base_hz10 = 200;
-            s->synchro_hz_x10  = (uint16_t)base_hz10;
+            s->synchro_hz_x10  = (uint16_t)(g_synchro_en ? g_synchro_tgt_dhz : g_synchro_base_dhz);
             s->rec_sec         = rec ? ((now - g_rec_start_ms) / 1000u) : 0u;
             s->gyro_samples    = g_gyro_samples;
             if (g_dofhud_mode > 0u) mon_sample_dofhud(s->dof_grid);

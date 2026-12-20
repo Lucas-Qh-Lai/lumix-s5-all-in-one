@@ -262,6 +262,9 @@ class S5WebUsbSession {
       throw new Error(`USB 读取 16 字节应答体失败 (len=${r2?.data?.byteLength ?? 0})`);
     }
     const reply = new Uint8Array(r2.data.buffer, r2.data.byteOffset, 16);
+    if (reply[0] !== REQ_KIND || reply[1] !== 0x00 || reply[2] !== 0xff) {
+      throw new Error(`USB 应答帧头异常 (${Array.from(reply.slice(0, 4), (x) => x.toString(16).padStart(2, "0")).join(" ")})`);
+    }
     const expectedSum = checksumFrame(reply);
     if (reply[14] !== expectedSum) {
       throw new Error(`USB 帧校验异常 (got 0x${reply[14].toString(16)}, exp 0x${expectedSum.toString(16)})`);
@@ -283,11 +286,20 @@ class S5WebUsbSession {
   }
 
   async readU16(addr: number): Promise<number> {
-    const rep = await this.exchange(build0x9b(addr));
-    if (rep.length < 6 || rep[3] !== 0x36) {
-      throw new Error(`读 0x${(addr >>> 0).toString(16)} 响应异常 (op=0x${(rep[3] ?? 0).toString(16)})`);
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const rep = await this.exchange(build0x9b(addr));
+        if (rep.length < 6 || rep[3] !== 0x36) {
+          throw new Error(`读 0x${(addr >>> 0).toString(16)} 响应异常 (op=0x${(rep[3] ?? 0).toString(16)})`);
+        }
+        return new DataView(rep.buffer, rep.byteOffset, rep.byteLength).getUint16(4, true);
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2) await sleep(15 * (attempt + 1));
+      }
     }
-    return new DataView(rep.buffer, rep.byteOffset, rep.byteLength).getUint16(4, true);
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
   async writeU16Rmw(addr: number, mask: number, value: number): Promise<[number, number]> {
@@ -446,15 +458,23 @@ export async function webUsbInspect(): Promise<WebUsbInspectResult> {
   }
 }
 
+async function verifyV29AnchorsAndMenuInsn(sess: S5WebUsbSession): Promise<void> {
+  for (const [addr, exp, label] of V29_ANCHORS) {
+    const got = await sess.readU16(addr);
+    if (got !== exp) {
+      throw new Error(`安全拒写：${label} 不匹配 (0x${got.toString(16)} != 0x${exp.toString(16)})，请确认机身固件为官方 V2.90。`);
+    }
+  }
+  const insn = await sess.readU16(ADDR_MENU_INSN);
+  if (insn !== 0x2102 && insn !== 0x2104) {
+    throw new Error(`安全拒写：菜单按钮指令异常 (0x${insn.toString(16)}，预期 0x2102/0x2104)，请确认机身固件为官方 V2.90。`);
+  }
+}
+
 export async function webUsbApplyBypass(targetVersion = 0x0200): Promise<WebUsbBypassResult> {
   const sess = await openCameraDevice();
   try {
-    for (const [addr, exp, label] of V29_ANCHORS) {
-      const got = await sess.readU16(addr);
-      if (got !== exp) {
-        throw new Error(`安全拒写：${label} 不匹配 (0x${got.toString(16)} != 0x${exp.toString(16)})，请确认机身固件为官方 V2.90。`);
-      }
-    }
+    await verifyV29AnchorsAndMenuInsn(sess);
     for (const [addr, desc] of SAFETY_WIRELESS_GATES) {
       const v = await sess.readU16(addr);
       if (v !== 0) {
@@ -503,6 +523,7 @@ export async function webUsbApplyBypass(targetVersion = 0x0200): Promise<WebUsbB
 export async function webUsbRestoreBypass(): Promise<{ ok: boolean; log: string[] }> {
   const sess = await openCameraDevice();
   try {
+    await verifyV29AnchorsAndMenuInsn(sess);
     await sess.writeU16Rmw(ADDR_SIG_BYPASS, 0xffff, 0);
     await sess.writeU16Rmw(ADDR_VER_SKIP, 0xffff, 0);
     await sess.writeU16Rmw(ADDR_MENU_STATE, 0x00ff, 0x0002);
