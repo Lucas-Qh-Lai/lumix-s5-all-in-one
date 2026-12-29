@@ -85,9 +85,10 @@ export function isLikelySdRoot(dirPath: string): boolean {
     const sysDrive = (process.env.SystemDrive || "C:").slice(0, 2).toUpperCase();
     return norm.slice(0, 2).toUpperCase() !== sysDrive;
   }
-  // On macOS /Volumes/<Name>, on Linux /media/<user>/<Name> or /mnt/<Name>
+  // On macOS /Volumes/<Name>, on Linux /media/<user>/<Name>, /run/media/<user>/<Name>, or /mnt/<Name>
   const parts = norm.split(path.sep).filter(Boolean);
   if (parts[0] === "Volumes" && parts.length === 2) return true;
+  if (parts[0] === "mnt" && parts.length === 2) return true;
   if ((parts[0] === "media" || parts[0] === "run") && parts.length <= 4) return true;
   return false;
 }
@@ -487,6 +488,7 @@ export async function readConfigFromSd(sdRoot: string): Promise<{ ok: boolean; c
  * - Windows: Win32 FSCTL_LOCK_VOLUME + FSCTL_DISMOUNT_VOLUME + IOCTL_STORAGE_EJECT_MEDIA
  *   via hidden PowerShell P/Invoke + DriveType===2 removable check + post-eject verification!
  *   (Completely replaces broken silent-fail Shell.Application InvokeVerb('Eject')!)
+ * - Linux: `sync` + `findmnt` + `udisksctl unmount -b <dev>` (fallback `umount <mountPoint>`)
  */
 export async function ejectSdCard(sdRoot: string): Promise<{ ejected: boolean; message: string }> {
   const resolved = path.resolve(sdRoot);
@@ -573,6 +575,43 @@ Write-Output 'OK:EJECTED'
     } catch (err: any) {
       const detail = String(err?.stdout || err?.message || err).trim();
       return { ejected: false, message: `Windows 弹出被占用或失败 (${detail})，请先关闭资源管理器窗口后手动安全弹出。` };
+    }
+  }
+
+  if (process.platform === "linux") {
+    const allowedPrefix =
+      resolved.startsWith("/media/") ||
+      resolved.startsWith("/run/media/") ||
+      resolved.startsWith("/mnt/");
+    if (!allowedPrefix) {
+      return { ejected: false, message: "当前目录不在 /media、/run/media 或 /mnt 挂载路径下，已跳过自动弹出。" };
+    }
+    try {
+      await execFileAsync("sync", [], { timeout: 15000 });
+    } catch {
+      // Best effort sync before unmount
+    }
+    let devPath = "";
+    try {
+      const { stdout } = await execFileAsync("findmnt", ["-n", "-o", "SOURCE", "--target", resolved], { timeout: 5000 });
+      devPath = stdout.trim();
+    } catch {
+      devPath = "";
+    }
+    if (devPath.startsWith("/dev/")) {
+      try {
+        const { stdout } = await execFileAsync("udisksctl", ["unmount", "-b", devPath], { timeout: 15000 });
+        return { ejected: true, message: stdout.trim() || `已安全卸载 ${devPath}，现在可以拔卡。` };
+      } catch {
+        // Fallback to umount below
+      }
+    }
+    try {
+      await execFileAsync("umount", [resolved], { timeout: 15000 });
+      return { ejected: true, message: `已安全卸载 ${resolved}，现在可以拔卡。` };
+    } catch (err) {
+      const detail = String((err as { stderr?: string; message?: string })?.stderr || err).trim();
+      return { ejected: false, message: `Linux 卸载失败（请关闭占用窗口或终端后手动弹出）: ${detail}` };
     }
   }
 

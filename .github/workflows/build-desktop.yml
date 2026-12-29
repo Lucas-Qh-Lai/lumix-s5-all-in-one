@@ -1,4 +1,4 @@
-name: LumiPrism Native App CI (macOS & Windows)
+name: LumiPrism Native App CI (macOS, Windows & Linux)
 
 on:
   push:
@@ -22,6 +22,9 @@ jobs:
           - os: windows-latest
             platform: win
             artifact_cmd: npx electron-builder --win nsis --x64
+          - os: ubuntu-latest
+            platform: linux
+            artifact_cmd: npx electron-builder --linux AppImage --x64 --publish never
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -41,7 +44,7 @@ jobs:
           npm test
       - name: Build Renderer & Main Process
         run: npm run build
-      - name: Package Native Installers (.dmg / .exe)
+      - name: Package Native Installers (.dmg / .exe / .AppImage)
         run: ${{ matrix.artifact_cmd }}
       - name: Upload Installer Artifacts
         uses: actions/upload-artifact@v4
@@ -50,3 +53,4 @@ jobs:
           path: |
             desktop-app/release/*.dmg
             desktop-app/release/*.exe
+            desktop-app/release/*.AppImage

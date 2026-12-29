@@ -35,6 +35,17 @@ export function pickPlatformAsset(
     const chosen = exact ?? anyMac;
     return chosen ? { name: chosen.name, url: chosen.browser_download_url } : null;
   }
+  if (platform === "linux") {
+    const normArch = arch === "x64" ? "x86_64" : arch;
+    const exact = assets.find(
+      (a) =>
+        /\.AppImage$/i.test(a.name) &&
+        (a.name.toLowerCase().includes(arch.toLowerCase()) || a.name.toLowerCase().includes(normArch.toLowerCase()))
+    );
+    const anyLinux = assets.find((a) => /\.AppImage$/i.test(a.name));
+    const chosen = exact ?? anyLinux;
+    return chosen ? { name: chosen.name, url: chosen.browser_download_url } : null;
+  }
   return null;
 }
 

@@ -91,7 +91,7 @@ function isEffectiveDark(): boolean {
 }
 
 function applyTitleBarTheme(): void {
-  if (!mainWindow || process.platform !== "win32") return;
+  if (!mainWindow || process.platform === "darwin") return;
   const dark = isEffectiveDark();
   mainWindow.setTitleBarOverlay({
     color: dark ? "#0a0c12" : "#f3f5f8",
@@ -267,7 +267,6 @@ Write-Output ('FOUND:' + ($svc -as [string]) + ':' + $d.Status)
 
 function createWindow(): void {
   const isMac = process.platform === "darwin";
-  const isWin = process.platform === "win32";
 
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -278,7 +277,7 @@ function createWindow(): void {
     icon: getWindowIconPath(),
     backgroundColor: isEffectiveDark() ? "#0a0c12" : "#f3f5f8",
     titleBarStyle: isMac ? "hiddenInset" : "hidden",
-    ...(isWin
+    ...(!isMac
       ? {
           titleBarOverlay: {
             color: isEffectiveDark() ? "#0a0c12" : "#f3f5f8",
@@ -564,6 +563,21 @@ app.whenReady().then(() => {
     runPythonS5Svc(["bypass-json", `0x${(targetVer ?? 0x0200).toString(16)}`])
   );
   ipcMain.handle("s5:usb-restore", () => runPythonS5Svc(["restore-json"]));
+
+  ipcMain.handle("s5:install-linux-udev", async () => {
+    if (process.platform !== "linux") {
+      return { ok: false, message: "仅支持 Linux 系统。" };
+    }
+    const rule = 'SUBSYSTEM=="usb", ATTR{idVendor}=="04da", ATTR{idProduct}=="2370", MODE="0666"';
+    const cmd = `printf '%s\\n' '${rule}' > /etc/udev/rules.d/99-lumix-s5.rules && udevadm control --reload-rules && udevadm trigger`;
+    try {
+      await execFileAsync("pkexec", ["sh", "-c", cmd], { timeout: 60000 });
+      return { ok: true, message: "已写入 /etc/udev/rules.d/99-lumix-s5.rules 并重载规则。请拔掉并重新插回 USB 线（无需关机）后再点「检测并连接相机」。" };
+    } catch (err) {
+      const msg = String((err as { stderr?: string; message?: string })?.stderr || err).trim();
+      return { ok: false, message: `授权未完成或已取消: ${msg}` };
+    }
+  });
 
   ipcMain.handle("s5:check-release", () => checkLatestRelease(APP_VERSION, process.platform, process.arch));
 

@@ -493,6 +493,31 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleInstallLinuxUdev = async () => {
+    setUsbBusy(true);
+    setUsbLog([
+      isEn
+        ? "Requesting system authorization (pkexec) to install udev rule for 04da:2370..."
+        : "正在请求系统授权（pkexec），写入 04da:2370 的 udev 权限规则...",
+    ]);
+    try {
+      const res = await window.s5Desktop?.installLinuxUdev();
+      if (res?.ok) {
+        setUsbLog([
+          isEn
+            ? "[OK] Installed /etc/udev/rules.d/99-lumix-s5.rules and reloaded udev. Unplug & replug the USB cable (keep camera ON), then click Detect & Connect."
+            : `[OK] ${res.message}`,
+        ]);
+      } else {
+        setUsbLog([`[ERROR] ${res?.message || (isEn ? "Failed to install udev rule." : "写入 udev 规则失败。")}`]);
+      }
+    } catch (err) {
+      setUsbLog([`[ERROR] ${String(err)}`]);
+    } finally {
+      setUsbBusy(false);
+    }
+  };
+
   const handlePickV29 = async () => {
     const files = await window.s5Desktop?.pickFiles({
       title: isEn ? "Select official Panasonic S5___V29.bin" : "请选择松下官方原厂 S5___V29.bin 文件",
@@ -552,7 +577,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <div className={`app-topbar ${platform === "win32" ? "is-win" : ""}`}>
+      <div className={`app-topbar ${platform !== "darwin" ? "is-win" : ""}`}>
         <div className="topbar-title">
           <LumiPrismLogo size={18} />
           <span>
@@ -918,6 +943,11 @@ export const App: React.FC = () => {
                           {platform === "win32" && (
                             <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
                               <ExternalLink size={14} /> {isEn ? "Download Zadig" : "下载 Zadig 驱动"}
+                            </button>
+                          )}
+                          {platform === "linux" && (
+                            <button className="btn" disabled={usbBusy} onClick={handleInstallLinuxUdev}>
+                              <ShieldCheck size={14} /> {isEn ? "Grant USB Permission (udev)" : "授权 USB 权限 (udev)"}
                             </button>
                           )}
                           {usbState && (
@@ -1790,6 +1820,11 @@ export const App: React.FC = () => {
                   {platform === "win32" && (
                     <button className="btn" onClick={() => window.s5Desktop?.openExternal(ZADIG_URL)}>
                       <ExternalLink size={14} /> {isEn ? "Download Zadig Driver" : "下载 Zadig 驱动工具"}
+                    </button>
+                  )}
+                  {platform === "linux" && (
+                    <button className="btn" disabled={usbBusy} onClick={handleInstallLinuxUdev}>
+                      <ShieldCheck size={14} /> {isEn ? "Grant USB Permission (udev)" : "授权 USB 权限 (udev)"}
                     </button>
                   )}
                 </div>

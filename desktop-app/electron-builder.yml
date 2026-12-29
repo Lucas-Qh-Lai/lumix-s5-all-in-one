@@ -44,3 +44,11 @@ nsis:
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
+linux:
+  icon: build/icon.png
+  category: Graphics
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  artifactName: "LumiPrism-${version}-linux-${arch}.${ext}"

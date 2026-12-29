@@ -323,10 +323,12 @@ test("4. Upstream credits completeness, real V2.90 SHA-256 & Windows root ensure
     { name: "LumiPrism-1.2.0-mac-arm64.dmg", browser_download_url: "https://ex/arm64.dmg" },
     { name: "LumiPrism-1.2.0-mac-x64.dmg", browser_download_url: "https://ex/x64.dmg" },
     { name: "LumiPrism-1.2.0-win-x64-Setup.exe", browser_download_url: "https://ex/win.exe" },
+    { name: "LumiPrism-1.2.0-linux-x86_64.AppImage", browser_download_url: "https://ex/linux-x86_64.AppImage" },
   ];
   assert.equal(pickPlatformAsset(assets, "darwin", "x64")?.name, "LumiPrism-1.2.0-mac-x64.dmg");
   assert.equal(pickPlatformAsset(assets, "darwin", "arm64")?.name, "LumiPrism-1.2.0-mac-arm64.dmg");
   assert.equal(pickPlatformAsset(assets, "win32", "x64")?.name, "LumiPrism-1.2.0-win-x64-Setup.exe");
+  assert.equal(pickPlatformAsset(assets, "linux", "x64")?.name, "LumiPrism-1.2.0-linux-x86_64.AppImage");
 });
 
 test("5. WebUSB Service Mode protocol matches s5svc.py byte-for-byte", () => {

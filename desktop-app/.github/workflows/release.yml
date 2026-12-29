@@ -1,4 +1,4 @@
-name: Build & Release Desktop App (macOS arm64 + Windows x64)
+name: Build & Release Desktop App (macOS arm64 + Windows x64 + Linux x64)
 
 on:
   push:
@@ -89,3 +89,36 @@ jobs:
         with:
           name: win-x64-exe
           path: release/*-win-x64-Setup.exe
+
+  package-linux-x64:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Fetch companion firmware assets into resources/dist/
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FW_TAG: ${{ github.event.inputs.firmware_tag || github.ref_name }}
+        run: |
+          mkdir -p resources/dist/S5_MODS resources/dist/MODS
+          TAG_ARG=""
+          if [ -n "$FW_TAG" ] && [ "$FW_TAG" != "latest" ] && [ "$FW_TAG" != "main" ]; then
+            TAG_ARG="$FW_TAG"
+          fi
+          gh release download $TAG_ARG -R Lucas-Qh-Lai/lumix-s5-all-in-one -D resources/dist --clobber
+          if [ -f resources/dist/SHA256SUMS.txt ]; then
+            (cd resources/dist && sha256sum -c SHA256SUMS.txt --ignore-missing || true)
+          fi
+          test -f resources/dist/S5_MOD.BIN
+      - run: npm ci
+      - run: npm run build
+      - name: Package Linux x86_64 AppImage
+        run: npx electron-builder --linux AppImage --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-appimage
+          path: release/*-linux-*.AppImage
