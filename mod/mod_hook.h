@@ -62,6 +62,30 @@ static inline int mod_hook_find_slot(uint32_t low_va, uint8_t len) {
     return -1;
 }
 
+/* Caller holds mod_hook_lock; retain the existing halfword/word write
+ * and cache-sync paths for instruction patches. */
+static inline void mod_hook_write_locked(uint32_t lo, const uint8_t *bytes, uint8_t len) {
+    if (len == 2u) {
+        uint16_t v = (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+        mod_write_u16_dual(lo, v);
+    } else if (len == 4u) {
+        uint32_t v = (uint32_t)bytes[0] |
+                     ((uint32_t)bytes[1] << 8) |
+                     ((uint32_t)bytes[2] << 16) |
+                     ((uint32_t)bytes[3] << 24);
+        mod_write_u32_dual(lo, v);
+    } else {
+        mod_write_bytes_dual(lo, bytes, len);
+    }
+}
+
+static inline int mod_hook_matches_uncached(uint32_t lo, const uint8_t *bytes, uint8_t len) {
+    const volatile uint8_t *hi = (const volatile uint8_t *)(uintptr_t)(lo | 0x80000000u);
+    for (uint8_t k = 0u; k < len; ++k)
+        if (hi[k] != bytes[k]) return 0;
+    return 1;
+}
+
 static inline int mod_hook_patch_bytes(uint8_t mod_id, uint32_t va, const uint8_t *new_bytes, uint8_t len) {
     if (!new_bytes || len == 0u || len > 8u) return 0;
     if (mod_addr_is_redline(va, len)) {
@@ -78,6 +102,12 @@ static inline int mod_hook_patch_bytes(uint8_t mod_id, uint32_t va, const uint8_
     if (idx >= 0 && g_mod_hooks[idx].mod_id != mod_id) {
         mod_hook_unlock(irq_flags);
         return 0; /* Do not steal active patch ownership from another module */
+    }
+    const int already_active = idx >= 0;
+    uint8_t before[8], desired[8];
+    for (uint8_t k = 0u; k < len; ++k) {
+        before[k] = *(const volatile uint8_t *)(uintptr_t)(lo + k);
+        desired[k] = new_bytes[k];
     }
     if (idx < 0) {
         for (uint32_t i = 0; i < g_mod_hook_count; ++i) {
@@ -96,25 +126,26 @@ static inline int mod_hook_patch_bytes(uint8_t mod_id, uint32_t va, const uint8_
         g_mod_hooks[idx].low_va = lo;
         g_mod_hooks[idx].len = len;
         for (uint8_t k = 0; k < len; ++k) {
-            g_mod_hooks[idx].orig_bytes[k] = *(const volatile uint8_t *)(uintptr_t)(lo + k);
+            g_mod_hooks[idx].orig_bytes[k] = before[k];
         }
     }
     g_mod_hooks[idx].mod_id = mod_id;
     __asm__ volatile("dmb sy" ::: "memory");
     g_mod_hooks[idx].active = 1u;
 
-    /* Dual-alias coherent write (IRQ already masked by mod_hook_lock for tear-free Thumb-2 writes). */
-    if (len == 2u) {
-        uint16_t v = (uint16_t)new_bytes[0] | ((uint16_t)new_bytes[1] << 8);
-        mod_write_u16_dual(lo, v);
-    } else if (len == 4u) {
-        uint32_t v = (uint32_t)new_bytes[0] |
-                     ((uint32_t)new_bytes[1] << 8) |
-                     ((uint32_t)new_bytes[2] << 16) |
-                     ((uint32_t)new_bytes[3] << 24);
-        mod_write_u32_dual(lo, v);
-    } else {
-        mod_write_bytes_dual(lo, new_bytes, len);
+    /* Dual-alias coherent write (IRQ already masked by mod_hook_lock for tear-free Thumb-2 writes).
+     * A requested write is not success until uncached readback confirms it. */
+    mod_hook_write_locked(lo, desired, len);
+    if (!mod_hook_matches_uncached(lo, desired, len)) {
+        /* For a repeated same-owner patch, restore the previous effective
+         * bytes, not the original stock snapshot. Preserve the original
+         * rollback record. If restoring fails, keep that record active so
+         * Reset All can still attempt stock recovery; return failure. */
+        mod_hook_write_locked(lo, before, len);
+        if (!already_active && mod_hook_matches_uncached(lo, before, len))
+            g_mod_hooks[idx].active = 0u;
+        mod_hook_unlock(irq_flags);
+        return 0;
     }
     mod_hook_unlock(irq_flags);
     return 1;

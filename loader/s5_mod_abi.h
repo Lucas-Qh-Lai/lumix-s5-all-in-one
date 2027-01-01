@@ -216,7 +216,7 @@ typedef void (*s5_mod_entry_fn)(volatile S5ModTable *tbl);
 #define S5_PSTAT_ACTIVE         2u /* Loaded & actively patched/running */
 #define S5_PSTAT_WAITING        3u /* Enabled, waiting for trigger condition (e.g. still mode / flash / SD mount) */
 #define S5_PSTAT_CONFLICT_PAUSE 4u /* Paused due to mutual exclusion with another feature */
-#define S5_PSTAT_LOAD_ERROR     5u /* Header/CRC/slot validation failed */
+#define S5_PSTAT_LOAD_ERROR     5u /* Header/CRC/slot validation or INIT failed */
 
 /* 64-byte header at offset 0 of each A:\S5_MODS\*.S5P */
 typedef struct {
@@ -238,7 +238,7 @@ typedef struct {
 _Static_assert(sizeof(S5PluginHeader) == 64, "S5PluginHeader must be 64 bytes");
 
 /* Plugin entry commands */
-#define S5_PCMD_INIT           1u /* arg = CcState* (register/probe only, respect default-all-off) */
+#define S5_PCMD_INIT           1u /* arg = CcState* (register/probe only, respect default-all-off; >0 = ready) */
 #define S5_PCMD_APPLY          2u /* arg = CcState* (apply or rollback according to state fields) */
 #define S5_PCMD_UNLOAD         3u /* arg = CcState* (rollback all hooks & restore stock) */
 #define S5_PCMD_TICK           4u /* arg = CcState* (lightweight periodic / raw-input / frame tick) */
@@ -246,10 +246,10 @@ _Static_assert(sizeof(S5PluginHeader) == 64, "S5PluginHeader must be 64 bytes");
 #define S5_PCMD_CUSTOM         6u /* arg = plugin-specific action struct */
 
 typedef struct {
-    uint8_t  loaded;       /* 1 if binary loaded & verified */
+    uint8_t  loaded;       /* 1 if binary verified and INIT succeeded */
     uint8_t  enabled;      /* 1 if enabled in plugin_enable_mask */
     uint8_t  state_code;   /* S5_PSTAT_* */
-    uint8_t  reason_code;  /* 0=none, 1=mut_excl, 2=wait_still_mode, 3=wait_pb1, 4=crc_err, 5=missing_file, 6=hss_warn, 7=wait_card */
+    uint8_t  reason_code;  /* 0=none, 1=mut_excl, 2=wait_still_mode, 3=wait_pb1, 4=crc_err, 5=missing_file, 6=hss_warn, 7=wait_card, 8=init_failed */
     uint32_t version_u32;  /* from S5PluginHeader */
     uint32_t payload_bytes;/* binary payload + bss size */
     uint32_t hit_count;    /* real runtime hits (e.g., skips, af clamps, live wraps, lut bakes) */
