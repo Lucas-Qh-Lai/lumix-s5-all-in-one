@@ -414,14 +414,20 @@ static void pvid_rollback_all(const S5CoreApi *api) {
     g_s5d_pal_50p_guarded = 0u;
 }
 
+/* A busy APPLY is not a settled configuration. Keep only a pending bit,
+ * never a stale copy of CcState: the latest user setting wins on retry. */
+static uint8_t g_vid_apply_pending = 0u;
+
 static int pvid_apply(const S5CoreApi *api, const CcState *st) {
     /* Refuse table/bitrate mutation mid-recording to protect encoder buffers */
     if (*(const volatile uint8_t *)(uintptr_t)VID_REC_ACTIVE_U8 != 0u) {
-        api->report_status(S5_PID_VIDEO, S5_PSTAT_CONFLICT_PAUSE, 1u,
+        g_vid_apply_pending = 1u;
+        api->report_status(S5_PID_VIDEO, S5_PSTAT_WAITING, 1u,
                            g_vid_apply_hits, g_vid_ui_entries, g_vid_wl_entries, 0u);
         return 0;
     }
 
+    g_vid_apply_pending = 0u;
     pvid_rollback_all(api);
 
     int any_feature = (st->video_unlock || st->video_unlimit_rec || st->video_3k_og || st->video_true24p ||
@@ -774,6 +780,15 @@ static int pvid_apply(const S5CoreApi *api, const CcState *st) {
 
 /* Periodic tick: self-heal PB1/PB3 3K OG patches + enforce Issue #123 still-photo aspect guard */
 static void pvid_tick(const S5CoreApi *api, const CcState *st) {
+    /* Core calls TICK in clean live view, outside native menus. A pending
+     * setting must be retried even if no old video feature was active.
+     * Do not call APPLY until the recording guard is clear, and let APPLY
+     * re-check the guard to cover a recording start between the two reads. */
+    if (g_vid_apply_pending) {
+        if (*(const volatile uint8_t *)(uintptr_t)VID_REC_ACTIVE_U8 != 0u) return;
+        (void)pvid_apply(api, st);
+        return;
+    }
     if (!g_vid_3k_og_active && !g_vid_desqueeze_active) return;
     /* Never run live PB1/PB3 code-patching + ICIALLUIS while native menu or Playback is open */
     const volatile uint8_t *osd = (const volatile uint8_t *)(uintptr_t)0x0B392E90u;
@@ -797,11 +812,13 @@ int s5_plugin_entry(const S5CoreApi *api, uint32_t cmd, void *arg) {
     const CcState *st = (const CcState *)arg;
     switch (cmd) {
         case S5_PCMD_INIT:
+            g_vid_apply_pending = 0u;
             api->report_status(S5_PID_VIDEO, S5_PSTAT_IDLE_OFF, 0u, 0u, 0u, 0u, 0u);
             return 1;
         case S5_PCMD_APPLY:
             return st ? pvid_apply(api, st) : 0;
         case S5_PCMD_UNLOAD:
+            g_vid_apply_pending = 0u;
             pvid_rollback_all(api);
             api->report_status(S5_PID_VIDEO, S5_PSTAT_IDLE_OFF, 0u, g_vid_apply_hits, 0u, 0u, 0u);
             return 1;

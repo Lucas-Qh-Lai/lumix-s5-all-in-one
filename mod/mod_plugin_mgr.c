@@ -501,20 +501,38 @@ static int pmgr_load_one(uint32_t pid, volatile CcState *st) {
         for (uint32_t i = 0u; i < hdr.bss_size; ++i) dst[hdr.payload_size + i] = 0u;
         mod_sync_icache(spec->slot_addr, hdr.payload_size + hdr.bss_size);
 
-        g_plugin_entries[pid] = (s5_plugin_entry_fn)(uintptr_t)hdr.entry_addr;
-        info->loaded        = 1u;
+        /* INIT is a probe/registration-only operation. Publish the entry
+         * only after it succeeds: otherwise TICK/CUSTOM/APPLY can call into a
+         * plugin that has explicitly rejected initialization. */
+        s5_plugin_entry_fn entry = (s5_plugin_entry_fn)(uintptr_t)hdr.entry_addr;
+        info->state_code = S5_PSTAT_IDLE_OFF;
+        info->reason_code = 0u;
+        if (entry(&g_core_api, S5_PCMD_INIT, (void *)(uintptr_t)st) <= 0) {
+            /* Do not schedule or call UNLOAD on an uninitialized entry.
+             * INIT is responsible for freeing its own failed probe resources. */
+            g_plugin_entries[pid] = 0;
+            fail_reason = 8u;
+            s5_diag_log("plugin init failed");
+            s5_diag_log(spec->filename);
+            break; /* no implicit retry from the other card after INIT failed */
+        }
         info->enabled       = 1u;
         info->version_u32   = hdr.version_u32;
         info->payload_bytes = hdr.payload_size + hdr.bss_size;
-        info->state_code    = S5_PSTAT_IDLE_OFF;
-        info->reason_code   = 0u;
-        g_plugin_entries[pid](&g_core_api, S5_PCMD_INIT, (void *)(uintptr_t)st);
+        g_plugin_entries[pid] = entry;
+        __asm__ volatile("dmb sy" ::: "memory");
+        info->loaded        = 1u;
         s5_diag_log(spec->filename);
         return 1;
     }
 
+    g_plugin_entries[pid] = 0;
     info->loaded = 0u;
-    info->state_code = (fail_reason == 4u) ? S5_PSTAT_LOAD_ERROR : S5_PSTAT_NOT_LOADED;
+    info->version_u32 = 0u;
+    info->payload_bytes = 0u;
+    info->hit_count = info->aux0 = info->aux1 = info->aux2 = 0u;
+    info->state_code = (fail_reason == 4u || fail_reason == 8u)
+        ? S5_PSTAT_LOAD_ERROR : S5_PSTAT_NOT_LOADED;
     info->reason_code = fail_reason;
     return 0;
 }
@@ -532,6 +550,9 @@ static void pmgr_unload_one(uint32_t pid, volatile CcState *st) {
     info->state_code = S5_PSTAT_NOT_LOADED;
     info->reason_code = 0u;
     info->hit_count = 0u;
+    info->version_u32 = 0u;
+    info->payload_bytes = 0u;
+    info->aux0 = info->aux1 = info->aux2 = 0u;
 }
 
 static void pmgr_refresh_counts(volatile CcState *st) {
@@ -596,13 +617,7 @@ static int pmgr_call_custom(uint32_t pid, void *arg) {
 
 static void pmgr_unload_all(volatile CcState *st) {
     for (uint32_t pid = 0u; pid < S5_PLUGIN_COUNT; ++pid) {
-        volatile S5PluginLiveInfo *info = &pmgr_status_table()->slots[pid];
-        if (g_plugin_entries[pid] && info->loaded) {
-            g_plugin_entries[pid](&g_core_api, S5_PCMD_UNLOAD, (void *)(uintptr_t)st);
-        }
-        info->loaded = 0u;
-        info->state_code = S5_PSTAT_IDLE_OFF;
-        g_plugin_entries[pid] = 0;
+        pmgr_unload_one(pid, st);
     }
     g_plugin_load_attempted_mask = 0u;
     mod_hook_rollback_all();
